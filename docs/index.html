@@ -47,7 +47,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .zoom{right:12px;top:12px;display:flex;flex-direction:column;overflow:hidden}
 .zoom button{border:0;background:none;width:44px;height:44px;font-size:20px}
 .zoom button+button{border-top:1px solid var(--line)}
-.zoom #d3,.zoom #xr{font-size:13px;font-weight:700}.zoom #d3[aria-pressed=true],.zoom #xr[aria-pressed=true]{background:var(--acc);color:#fff}
+.zoom #d3,.zoom #xr,.zoom #tn{font-size:13px;font-weight:700}.zoom #d3[aria-pressed=true],.zoom #xr[aria-pressed=true],.zoom #tn[aria-pressed=true]{background:var(--acc);color:#fff}
 .zoom #north svg{width:20px;height:20px;transition:transform .2s}
 #toast{left:50%;top:76px;transform:translateX(-50%);padding:8px 14px;font-size:13px;pointer-events:none}
 #toast[hidden]{display:none}
@@ -109,6 +109,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button>
  <button id="d3" aria-pressed="false" aria-label="切換 3D 視角">3D</button>
  <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下列車透視">透</button>
+ <button id="tn" aria-pressed="false" aria-label="地形起伏" title="地形起伏（3D 模式）">山</button>
  <button id="north" aria-label="轉回正北"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#e3002c"/><path d="M12 22l-5-10h10z" fill="currentColor" opacity=".45"/></svg></button></div>
 <div id="toast" class="pnl" hidden></div>
 
@@ -257,19 +258,51 @@ function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
  TRIPS.forEach((T,id)=>{T.id=id;const L=NET.lines[T.ln];T.c=L?L.c:SYSC[T.sys][0];T.cd=L?L.cd:SYSC[T.sys][1];
   T.start=T.stops[0].a;T.end=T.stops[T.stops.length-1].a;T.orig=NET.stations[T.stops[0].i].name});
  // 依分鐘分桶：每次更新只檢查這一分鐘內可能在跑的車，不用掃全部班次
+ computeHeights();
  ACT=Array.from({length:1440},()=>[]);
  for(const T of TRIPS)for(let m=Math.floor(T.start);m<=Math.floor(T.end);m++)ACT[m%1440].push(T)}
 
 // ---------- 幾何 ----------
 // 每個頂點帶 hv（軌道離地高度，公尺；高架前後各有 330 公尺坡道）與 ug（是否在地下）
 const LEV={e:10,k:6},RAMP=.33,GEO=new Map(); // 坡道 330 公尺（約 3% 坡度）
+// prep：只算幾何（累積距離）；高度另外由 computeHeights 整個路網一起算
 function prep(co,z){const n=co.length,cum=[0];for(let i=1;i<n;i++)cum.push(cum[i-1]+hav(co[i-1],co[i]));
- const ug=new Array(n),hv=new Array(n).fill(0);for(let i=0;i<n;i++)ug[i]=!!z&&z[i]==='u';
- if(z)for(const c of['e','k']){if(z.indexOf(c)<0)continue;const H=LEV[c],df=new Array(n);let last=-1e9;
-  for(let i=0;i<n;i++){if(z[i]===c)last=cum[i];df[i]=cum[i]-last}
-  last=1e9;for(let i=n-1;i>=0;i--){if(z[i]===c)last=cum[i];const h=z[i]===c?H:H*Math.max(0,1-Math.min(df[i],last-cum[i])/RAMP);if(h>hv[i])hv[i]=h}}
- return{co,cum,len:cum[n-1],hv,ug}}
+ const ug=new Array(n);for(let i=0;i<n;i++)ug[i]=!!z&&z[i]==='u';
+ return{co,cum,len:cum[n-1],hv:new Array(n).fill(0),ug}}
 const segGeo=s=>s.g||(s.g=prep(s.co,s.z));
+// 每 20 公尺補一個點，讓高度曲線有足夠的點可以平順變化
+function densifyZ(co,z){const oc=[co[0]],oz=[z[0]];
+ for(let i=1;i<co.length;i++){const a=co[i-1],b=co[i],n=Math.max(1,Math.ceil(hav(a,b)/.02));
+  for(let j=1;j<=n;j++){oc.push(j===n?b:[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);oz.push(j<n/2?z[i-1]:z[i])}}
+ return[oc,oz.join('')]}
+// 到最近一個符合條件頂點的沿線距離（往前、往後都看）
+function distTo(cum,z,pred){const n=cum.length,d=new Array(n);let last=-1e9;
+ for(let i=0;i<n;i++){if(pred(z[i]))last=cum[i];d[i]=cum[i]-last}
+ last=1e9;for(let i=n-1;i>=0;i--){if(pred(z[i]))last=cum[i];d[i]=Math.min(d[i],last-cum[i])}return d}
+const ramp=d=>Math.max(0,1-d/RAMP);
+// 路網高度：
+// 1. 高架（e 10 公尺、路堤 k 6 公尺）往兩側的地面段各有 330 公尺坡道
+// 2. 地下段固定 0，而且越接近隧道口上限越低，所以高架接隧道時，坡道在高架那側先降下來
+// 3. 每個車站取兩側路段的最高值當軌道高度，兩邊都從這個高度起降，車站前後一定接得上
+// 4. 最後做 100 公尺範圍的平滑，去掉折角（兩端點不動，保持接續）
+function computeHeights(){
+ const segs=NET.segs,node=new Map(),up=(k,h)=>node.set(k,Math.max(node.get(k)||0,h));
+ for(const s of segs){if(!s.z)continue;
+  const [c,z]=densifyZ(s.co,s.z);s.co=c;s.z=z;const g=s.g=prep(c,z);
+  s.du=z.indexOf('u')>=0?distTo(g.cum,z,x=>x==='u'):null;
+  for(const k of['e','k']){if(z.indexOf(k)<0)continue;const H=LEV[k],dk=distTo(g.cum,z,x=>x===k);
+   for(let i=0;i<g.hv.length;i++){if(g.ug[i])continue;let h=z[i]===k?H:H*ramp(dk[i]);
+    if(s.du)h=Math.min(h,H*Math.min(1,s.du[i]/RAMP));if(h>g.hv[i])g.hv[i]=h}}
+  up(s.a,g.hv[0]);up(s.b,g.hv[g.hv.length-1])}
+ for(const s of segs){if(!s.z)continue;const G=s.g,m=G.hv.length,Ha=node.get(s.a)||0,Hb=node.get(s.b)||0,Hm=Math.max(Ha,Hb);
+  for(let i=0;i<m;i++){if(G.ug[i])continue;
+   let h=Math.max(Ha*ramp(G.cum[i]),Hb*ramp(G.len-G.cum[i]));if(s.du)h=Math.min(h,Hm*Math.min(1,s.du[i]/RAMP));
+   if(h>G.hv[i])G.hv[i]=h}
+  if(!G.ug[0])G.hv[0]=Ha;if(!G.ug[m-1])G.hv[m-1]=Hb;
+  const sm=G.hv.slice();let lo=0,hi=0,sum=0;
+  for(let i=0;i<m;i++){while(hi<m&&G.cum[hi]<=G.cum[i]+.05){sum+=G.hv[hi];hi++}while(G.cum[lo]<G.cum[i]-.05){sum-=G.hv[lo];lo++}
+   if(i>0&&i<m-1&&!G.ug[i])sm[i]=sum/(hi-lo)}
+  G.hv=sm}}
 function joinGeo(parts){const co=[],hv=[],ug=[];
  for(const [g,rev] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
   const o=co.length?1:0;for(let i=o;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i])}}
@@ -313,7 +346,7 @@ const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
 const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+' 列車':(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
-const state={xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
+const state={terrain:false,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
 const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
@@ -339,7 +372,7 @@ function apply3d(on){
   map.addSource('demh',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
   map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('bld')?'bld':'lines-case')}
  if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on?'visible':'none');
- try{map.setTerrain(on?{source:'dem',exaggeration:1}:null)}catch(e){}}
+ try{map.setTerrain(on&&state.terrain?{source:'dem',exaggeration:1}:null)}catch(e){}}
 function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('#d3').setAttribute('aria-pressed',on);
  if(!ready)return;
  if(on){apply3d(true);
@@ -350,6 +383,11 @@ $('#d3').onclick=()=>set3d(!state.is3d);
 // 透視：地下列車預設半透明，打開後改成實色，地下路線也加深
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
  if(!ready)return;map.setPaintProperty('tr3ug','fill-extrusion-opacity',on?1:.3);map.setPaintProperty('lines-ug','line-opacity',on?.95:.6)}
+// 地形：獨立開關，預設關閉。開啟時地圖會依每個立體物件中心的地面高度把它墊高，山區的橋梁、車廂可能出現落差
+$('#tn').onclick=()=>{state.terrain=!state.terrain;store.set('railtn',state.terrain?'1':'0');$('#tn').setAttribute('aria-pressed',state.terrain);
+ if(!online){toast('目前無法載入地形資料');return}
+ if(state.terrain&&!state.is3d)set3d(true);else if(ready)apply3d(state.is3d);
+ if(state.terrain)toast('地形已開啟：山區的高架橋與列車可能出現些微高低落差')};
 $('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下列車改為實色顯示':'地下列車恢復半透明')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
 
@@ -609,6 +647,7 @@ function init(){addLayers();addLabels();ready=true;applyFilter();themeMap();setZ
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
  if(store.get('rail3d')==='1')set3d(true,false);
  if(store.get('railxr')==='1')setXray(true);
+ if(store.get('railtn')==='1'){state.terrain=true;$('#tn').setAttribute('aria-pressed',true);if(state.is3d)apply3d(true)}
  map.on('moveend',()=>{if(!state.play)update()});
  $('#msg').hidden=true;
  map.on('click',e=>{const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
