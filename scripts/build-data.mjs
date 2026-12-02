@@ -90,8 +90,34 @@ async function tdxGet(p, tok) {
   }
 }
 
+// OpenStreetMap 鐵道（用來判斷隧道／橋梁），走 Overpass API，不耗 TDX 點數，每 7 天抓一次
+const OSM_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
+const OSM_QUERY = '[out:json][timeout:300];way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge)$"][!"service"](21.8,119.9,25.4,122.05);out tags geom;';
+async function fetchOSM(meta) {
+  const at = meta['osm-rail-v2'];
+  if (!FULL && at && Date.now() - at < STATIC_MAX_AGE && await exists(path.join(RAW, 'osm-rail-v2.json'))) return;
+  console.log('抓 OpenStreetMap 鐵道資料（隧道／橋梁），約 1～2 分鐘…');
+  try {
+    const r = await fetch(OSM_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'taiwan-rail-map build script' }, body: 'data=' + encodeURIComponent(OSM_QUERY) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const ways = (j.elements || []).filter(e => e.type === 'way' && e.geometry?.length > 1).map(e => {
+      const t = e.tags || {};
+      // u 地下、e 高架（橋梁）、k 路堤（畫成較矮的高架）、g 地面
+      const st = (t.tunnel && t.tunnel !== 'no') || t.location === 'underground' ? 'u' : (t.bridge && t.bridge !== 'no') ? 'e' : t.embankment === 'yes' ? 'k' : 'g';
+      const ty = /^(subway|light_rail|monorail)$/.test(t.railway) ? 'm' : 'r';
+      return [ty, st, e.geometry.map(g => [R5(g.lon), R5(g.lat)])];
+    });
+    if (!ways.length) throw new Error('沒有取得任何鐵道資料');
+    await writeJSON(path.join(RAW, 'osm-rail-v2.json'), ways);
+    meta['osm-rail-v2'] = Date.now(); await writeJSON(META, meta);
+    console.log(`  ✓ osm-rail（${ways.length} 段鐵道）`);
+  } catch (e) { console.warn(`  ✗ osm-rail：${e.message}（略過，沿用舊資料；沒有資料時全部視為地面）`); }
+}
+
 async function fetchAll() {
   const meta = (await readJSON(META)) || {};
+  await fetchOSM(meta);
   const today = taipeiDate(new Date());
   const need = [];
   for (const [k, p, kind] of EP) {
@@ -178,10 +204,103 @@ function simplify(co, tol = 0.006) { // 公里
   return co.filter((_, i) => keep[i]);
 }
 
+// 圓滑化：限制切角距離的 Chaikin，轉角最多偏離原路線約 15～20 公尺，直線不動，起訖點固定
+function smoothBounded(co) {
+  for (const maxCut of [0.04, 0.02, 0.01, 0.005]) {
+    if (co.length < 3) return co;
+    const out = [co[0]];
+    for (let i = 1; i < co.length - 1; i++) {
+      const p = co[i - 1], c = co[i], n = co[i + 1];
+      const ax = (c[0] - p[0]) * KX, ay = (c[1] - p[1]) * KY, bx = (n[0] - c[0]) * KX, by = (n[1] - c[1]) * KY;
+      const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+      if (!la || !lb) continue;
+      const turn = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb))));
+      if (turn < 0.012) { out.push(c); continue; } // 小於約 0.7 度視為直線
+      const ca = Math.min(la * 0.25, maxCut) / la, cb = Math.min(lb * 0.25, maxCut) / lb;
+      out.push([c[0] + (p[0] - c[0]) * ca, c[1] + (p[1] - c[1]) * ca], [c[0] + (n[0] - c[0]) * cb, c[1] + (n[1] - c[1]) * cb]);
+    }
+    out.push(co[co.length - 1]);
+    co = out;
+  }
+  return co;
+}
+
+function densify(co, step = 0.025) {
+  const out = [co[0]];
+  for (let i = 1; i < co.length; i++) {
+    const a = co[i - 1], b = co[i], n = Math.ceil(km(a, b) / step);
+    for (let j = 1; j < n; j++) out.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]);
+    out.push(b);
+  }
+  return out;
+}
+
+// OSM 鐵道的空間索引：每段切成 50 公尺以內的小段，依中點放進 100 公尺的格子
+class OsmIndex {
+  constructor(ways) {
+    this.g = new Map(); this.n = 0;
+    for (const [ty, st, co] of ways) {
+      const d = densify(co, 0.05);
+      for (let i = 1; i < d.length; i++) {
+        const a = [d[i - 1][0] * KX, d[i - 1][1] * KY], b = [d[i][0] * KX, d[i][1] * KY];
+        const k = Math.floor((a[0] + b[0]) / 0.2) + ',' + Math.floor((a[1] + b[1]) / 0.2);
+        if (!this.g.has(k)) this.g.set(k, []);
+        this.g.get(k).push([a[0], a[1], b[0], b[1], ty, st]); this.n++;
+      }
+    }
+  }
+  near(p, ty) {
+    const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1);
+    let best = null, bs = Infinity;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of this.g.get((cx + i) + ',' + (cy + j)) || []) {
+      const dx = s[2] - s[0], dy = s[3] - s[1], L2 = dx * dx + dy * dy;
+      const t = L2 ? Math.max(0, Math.min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / L2)) : 0;
+      const d = Math.hypot(x - s[0] - dx * t, y - s[1] - dy * t);
+      if (d > 0.04) continue;
+      const score = d + (s[4] === ty ? 0 : 0.015);
+      if (score < bs) { bs = score; best = s; }
+    }
+    return best ? best[5] : null;
+  }
+}
+
+// 每個頂點標上 g 地面／e 高架／k 路堤／u 地下，再清掉太短的片段（短橋、地下道）
+function assignStructure(co, osm, ty) {
+  const n = co.length;
+  if (!osm) return 'g'.repeat(n);
+  let z = co.map(p => osm.near(p, ty));
+  let last = null; for (let i = 0; i < n; i++) z[i] = z[i] ?? last, last = z[i];
+  last = null; for (let i = n - 1; i >= 0; i--) z[i] = z[i] ?? last, last = z[i];
+  z = z.map(c => c || 'g');
+  const cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + km(co[i - 1], co[i]));
+  const runs = () => { const r = []; let s = 0; for (let i = 1; i <= n; i++) if (i === n || z[i] !== z[s]) { r.push([s, i - 1]); s = i; } return r; };
+  for (const [a, b] of runs()) { const L = cum[b] - cum[a]; if (((z[a] === 'e' || z[a] === 'k') && L < 0.15) || (z[a] === 'u' && L < 0.06)) for (let i = a; i <= b; i++) z[i] = 'g'; }
+  const r2 = runs();
+  r2.forEach(([a, b], k) => {
+    if (z[a] !== 'g' || k === 0 || k === r2.length - 1) return;
+    const prev = z[r2[k - 1][0]], next = z[r2[k + 1][0]];
+    if (prev === next && cum[b] - cum[a] < 0.05) for (let i = a; i <= b; i++) z[i] = prev;
+  });
+  return z.join('');
+}
+
+// 壓縮：同一種結構的連續頂點各自簡化，保留結構變換的位置
+function compress(co, z) {
+  const oc = [], oz = [];
+  let s = 0;
+  for (let i = 1; i <= co.length; i++) {
+    if (i < co.length && z[i] === z[s]) continue;
+    const part = simplify(co.slice(s, i), 0.0015);
+    for (const p of part) { oc.push(p); oz.push(z[s]); }
+    s = i;
+  }
+  return [oc, oz.join('')];
+}
+
 // ---------------------------------------------------------------- 路網
 
 class Net {
-  constructor() { this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
+  constructor(osm) { this.osm = osm; this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
   addLine(name, sys, c, cd) { this.lines.push({ name, sys, c, cd: cd || lighten(c) }); return this.lines.length - 1; }
   addStation(key, name, pos, sys, tier) {
     const lng = +pos?.PositionLon, lat = +pos?.PositionLat;
@@ -227,10 +346,12 @@ class Net {
       }
       if (best && best.score < 0.8 && Math.abs(best.pa.along - best.pb.along) > 0.02) {
         const s = slice(best.poly, best.pa.along, best.pb.along);
-        if (lengthOf(s) < km(A, B) * 3 + 1) co = simplify([A, ...s.slice(1, -1), B]);
+        if (lengthOf(s) < km(A, B) * 3 + 1) co = simplify([A, ...s.slice(1, -1), B], 0.003);
       }
+      co = densify(smoothBounded(co));
+      const [cc, zz] = compress(co, assignStructure(co, this.osm, this.lines[ln].sys === 'mrt' ? 'm' : 'r'));
       const seg = this.segs.length;
-      this.segs.push({ a, b, l: ln, c: co, km: lengthOf(co) });
+      this.segs.push({ a, b, l: ln, c: cc, z: zz, km: lengthOf(cc) });
       this.segIdx.set(k, seg);
       for (const [u, v, sign] of [[a, b, 1], [b, a, -1]]) {
         if (!this.adj.has(u)) this.adj.set(u, []);
@@ -300,7 +421,7 @@ const normColor = (c, op, lineId) => {
 };
 
 function normalize(raw) {
-  const net = new Net(), warn = [];
+  const net = new Net(raw['osm-rail']?.length ? new OsmIndex(raw['osm-rail']) : null), warn = [];
 
   // 台鐵
   const traLn = net.addLine('台鐵', 'tra', '#1c4f9c', '#7aa6f0');
@@ -342,7 +463,7 @@ function normalize(raw) {
     pk.set(k, id); return id;
   };
   let noPath = 0;
-  const mkTrip = (y, k, n, d, t, ln, b, rawStops) => {
+  const mkTrip = (y, k, n, d, t, ln, b, rawStops, v) => {
     const s = []; let last = -1, add = 0;
     for (const r of rawStops) {
       const i = net.idx.get(r.key); if (i == null) continue;
@@ -356,13 +477,14 @@ function normalize(raw) {
     if (s.length < 2) return;
     const h = s.slice(1).map((x, j) => pathId(s[j][0], x[0]));
     noPath += h.filter(x => x < 0).length;
-    trips.push({ y, k, n: n ?? null, d, t: t || net.stations[s[s.length - 1][0]].name, ln, b, s, h });
+    trips.push({ y, k, n: n ?? null, d, t: t || net.stations[s[s.length - 1][0]].name, ln, b, s, h, ...(v && v !== k ? { v } : {}) });
   };
 
   for (const tt of arr(raw['tra-timetable'], 'TrainTimetables')) {
     const I = tt.TrainInfo || {}, kind = cleanKind(zh(I.TrainTypeName)) || '台鐵';
     mkTrip('tra', kind, I.TrainNo, +I.Direction || 0, zh(I.EndingStationName), traLn, /區間/.test(kind) ? 0 : 1,
-      [...(tt.StopTimes || [])].sort(bySeq).map(x => ({ key: 'tra:' + x.StationID, arr: x.ArrivalTime, dep: x.DepartureTime })));
+      [...(tt.StopTimes || [])].sort(bySeq).map(x => ({ key: 'tra:' + x.StationID, arr: x.ArrivalTime, dep: x.DepartureTime })),
+      zh(I.TrainTypeName)); // 完整車種名稱，例如「自強(3000)(EMU3000 型電車)」，前端用來判斷車型
   }
   for (const it of arr(raw['thsr-timetable'], 'TrainTimetables')) {
     const I = it.DailyTrainInfo || it.TrainInfo || it.GeneralTimetable?.GeneralTrainInfo || {};
@@ -413,6 +535,8 @@ function normalize(raw) {
 if (!OFFLINE) await fetchAll();
 const raw = {};
 for (const [k] of EP) raw[k] = await readJSON(path.join(RAW, k + '.json'));
+raw['osm-rail'] = await readJSON(path.join(RAW, 'osm-rail-v2.json'));
+if (!raw['osm-rail']) console.warn('沒有 OpenStreetMap 鐵道資料，所有路段視為地面');
 const missing = EP.filter(([k]) => !raw[k]).map(([k]) => k);
 if (missing.length) console.warn('缺少原始資料：' + missing.join('、'));
 
@@ -424,10 +548,13 @@ await writeJSON(path.join(OUT, 'network.json'), {
   generated: new Date().toISOString(), source: 'TDX 運輸資料流通服務',
   lines: net.lines,
   stations: net.stations.map(s => [s.name, R5(s.lng), R5(s.lat), s.sys, s.tier]),
-  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]) })),
+  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z })),
 });
 await writeJSON(path.join(OUT, 'trips.json'), { generated: new Date().toISOString(), date: traDate || taipeiDate(new Date()), paths, trips });
 
 for (const w of [...new Set(warn)].slice(0, 20)) console.warn('  注意：' + w);
+const zc = { g: 0, e: 0, k: 0, u: 0 };
+for (const s of net.segs) for (let i = 1; i < s.c.length; i++) zc[s.z[i]] += km(s.c[i - 1], s.c[i]);
+console.log(`路段結構：地面 ${zc.g.toFixed(0)} 公里、高架 ${zc.e.toFixed(0)} 公里、路堤 ${zc.k.toFixed(0)} 公里、地下 ${zc.u.toFixed(0)} 公里`);
 console.log(`完成：${net.stations.length} 站、${net.segs.length} 路段、${paths.length} 條路徑；班次 台鐵 ${counts.tra}、高鐵 ${counts.thsr}、捷運 ${counts.mrt}` +
   (noPath ? `；${noPath} 段找不到路網路徑，以直線代替` : ''));
