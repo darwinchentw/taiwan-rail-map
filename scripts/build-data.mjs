@@ -91,28 +91,46 @@ async function tdxGet(p, tok) {
 }
 
 // OpenStreetMap 鐵道（用來判斷隧道／橋梁），走 Overpass API，不耗 TDX 點數，每 7 天抓一次
-const OSM_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
-const OSM_QUERY = '[out:json][timeout:300];way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge)$"][!"service"](21.8,119.9,25.4,122.05);out tags geom;';
+// Overpass 是免費的公共服務，常常忙碌或逾時，所以準備多個伺服器輪流試
+const OSM_URLS = (process.env.OVERPASS_URL ? [process.env.OVERPASS_URL] : []).concat([
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+]);
+const OSM_QUERY = '[out:json][timeout:600][maxsize:536870912];way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge)$"][!"service"](21.8,119.9,25.4,122.05);out tags geom;';
 async function fetchOSM(meta) {
   const at = meta['osm-rail-v2'];
   if (!FULL && at && Date.now() - at < STATIC_MAX_AGE && await exists(path.join(RAW, 'osm-rail-v2.json'))) return;
-  console.log('抓 OpenStreetMap 鐵道資料（隧道／橋梁），約 1～2 分鐘…');
-  try {
-    const r = await fetch(OSM_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'taiwan-rail-map build script' }, body: 'data=' + encodeURIComponent(OSM_QUERY) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    const ways = (j.elements || []).filter(e => e.type === 'way' && e.geometry?.length > 1).map(e => {
-      const t = e.tags || {};
-      // u 地下、e 高架（橋梁）、k 路堤（畫成較矮的高架）、g 地面
-      const st = (t.tunnel && t.tunnel !== 'no') || t.location === 'underground' ? 'u' : (t.bridge && t.bridge !== 'no') ? 'e' : t.embankment === 'yes' ? 'k' : 'g';
-      const ty = /^(subway|light_rail|monorail)$/.test(t.railway) ? 'm' : 'r';
-      return [ty, st, e.geometry.map(g => [R5(g.lon), R5(g.lat)])];
-    });
-    if (!ways.length) throw new Error('沒有取得任何鐵道資料');
-    await writeJSON(path.join(RAW, 'osm-rail-v2.json'), ways);
-    meta['osm-rail-v2'] = Date.now(); await writeJSON(META, meta);
-    console.log(`  ✓ osm-rail（${ways.length} 段鐵道）`);
-  } catch (e) { console.warn(`  ✗ osm-rail：${e.message}（略過，沿用舊資料；沒有資料時全部視為地面）`); }
+  console.log('抓 OpenStreetMap 鐵道資料（隧道／橋梁／路堤），約 1～3 分鐘…');
+  for (let attempt = 0; attempt < OSM_URLS.length * 2; attempt++) {
+    const url = OSM_URLS[attempt % OSM_URLS.length];
+    try {
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 11 * 60e3);
+      const r = await fetch(url, { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'taiwan-rail-map build script' }, body: 'data=' + encodeURIComponent(OSM_QUERY) });
+      clearTimeout(to);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (j.remark && !(j.elements || []).length) throw new Error(j.remark.slice(0, 120));
+      const ways = (j.elements || []).filter(e => e.type === 'way' && e.geometry?.length > 1).map(e => {
+        const t = e.tags || {};
+        // u 地下、e 高架（橋梁）、k 路堤（畫成較矮的高架）、g 地面
+        const st = (t.tunnel && t.tunnel !== 'no') || t.location === 'underground' ? 'u' : (t.bridge && t.bridge !== 'no') ? 'e' : t.embankment === 'yes' ? 'k' : 'g';
+        const ty = /^(subway|light_rail|monorail)$/.test(t.railway) ? 'm' : 'r';
+        return [ty, st, e.geometry.map(g => [R5(g.lon), R5(g.lat)])];
+      });
+      if (ways.length < 100) throw new Error(`只取得 ${ways.length} 段，資料不完整`);
+      const cnt = { g: 0, e: 0, k: 0, u: 0 }; for (const w of ways) cnt[w[1]]++;
+      await writeJSON(path.join(RAW, 'osm-rail-v2.json'), ways);
+      meta['osm-rail-v2'] = Date.now(); await writeJSON(META, meta);
+      console.log(`  ✓ osm-rail（${ways.length} 段鐵道：地面 ${cnt.g}、橋梁 ${cnt.e}、路堤 ${cnt.k}、隧道 ${cnt.u}；來源 ${new URL(url).host}）`);
+      return;
+    } catch (e) {
+      console.warn(`  ✗ osm-rail（${new URL(url).host}）：${e.name === 'AbortError' ? '逾時' : e.message}`);
+      await sleep(15000);
+    }
+  }
+  console.warn('  ✗ osm-rail：所有伺服器都失敗，沿用舊資料；沒有舊資料時全部視為地面');
 }
 
 async function fetchAll() {
