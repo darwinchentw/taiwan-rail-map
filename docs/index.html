@@ -261,8 +261,8 @@ function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
  for(const T of TRIPS)for(let m=Math.floor(T.start);m<=Math.floor(T.end);m++)ACT[m%1440].push(T)}
 
 // ---------- 幾何 ----------
-// 每個頂點帶 hv（軌道離地高度，公尺；高架前後各有 150 公尺坡道）與 ug（是否在地下）
-const LEV={e:10,k:6},RAMP=.15,GEO=new Map();
+// 每個頂點帶 hv（軌道離地高度，公尺；高架前後各有 330 公尺坡道）與 ug（是否在地下）
+const LEV={e:10,k:6},RAMP=.33,GEO=new Map(); // 坡道 330 公尺（約 3% 坡度）
 function prep(co,z){const n=co.length,cum=[0];for(let i=1;i<n;i++)cum.push(cum[i-1]+hav(co[i-1],co[i]));
  const ug=new Array(n),hv=new Array(n).fill(0);for(let i=0;i<n;i++)ug[i]=!!z&&z[i]==='u';
  if(z)for(const c of['e','k']){if(z.indexOf(c)<0)continue;const H=LEV[c],df=new Array(n);let last=-1e9;
@@ -339,7 +339,7 @@ function apply3d(on){
   map.addSource('demh',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
   map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('bld')?'bld':'lines-case')}
  if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on?'visible':'none');
- try{map.setTerrain(on?{source:'dem',exaggeration:1.3}:null)}catch(e){}}
+ try{map.setTerrain(on?{source:'dem',exaggeration:1}:null)}catch(e){}}
 function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('#d3').setAttribute('aria-pressed',on);
  if(!ready)return;
  if(on){apply3d(true);
@@ -459,10 +459,14 @@ function trainFeats(T,w,out){const C=consist(T);let g,s,k;
  if(s<C.tot){if(k>0){s+=hopGeom(T,k-1).len;g=pairGeom(T,k)}else s=Math.min(g.len,Math.max(s,C.tot))}
  let s1=s;
  for(const c of C.cars){const s0=Math.max(0,s1-c.L/1000);if(s1-s0<.002)break;
-  const ring=carRing(g,s0,s1,c.w,c.front,c.rear),mid=(s0+s1)/2,u=ugAt(g,mid),base=u?0:Math.max(.3,hvAt(g,mid));
+  const u=ugAt(g,(s0+s1)/2),dh=Math.abs(hvAt(g,s1)-hvAt(g,s0));
+  // 立體方塊只能平頂，所以在坡道上把車廂切成幾小段，各自貼著坡度，避免整節錯位
+  const np=u?1:Math.min(6,Math.max(1,Math.ceil(dh/.3)));
   const [body,stripe,roof]=LIVS[c.liv],H=c.H,lo=H*.38,st=H*.47,wt=H*.72;
-  for(const [a,b,col] of[[0,lo,body],[lo,st,stripe||T.c],[st,wt,'#24313a'],[wt,H,roof]])
-   out.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{id:T.id,u:u?1:0,col,b:base+a,h:base+b}});
+  for(let j=0;j<np;j++){const a0=s0+(s1-s0)*j/np,a1=s0+(s1-s0)*(j+1)/np;
+   const ring=carRing(g,a0,a1,c.w,j===np-1?c.front:null,j===0?c.rear:null),base=u?0:Math.max(.3,hvAt(g,(a0+a1)/2));
+   for(const [a,b,col] of[[0,lo,body],[lo,st,stripe||T.c],[st,wt,'#24313a'],[wt,H,roof]])
+    out.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{id:T.id,u:u?1:0,col,b:base+a,h:base+b}})}
   s1=s0-.001}}
 // 在中心線左右 [o0,o1] 公尺的範圍做出長條（o 為負表示左側），用來畫橋墩、隧道口各部件
 function sideRing(g,s0,s1,o0,o1){const pts=subLine(g,s0,s1),n=pts.length,A=[],B=[];
@@ -474,7 +478,9 @@ const widthOf=sys=>sys==='thsr'?12:sys==='mrt'?8:9;
 // 高架橋：上層橋面（全寬）＋下層箱型梁（約一半寬）＋橋墩
 function viaFeats(){const out=[];
  for(const s of NET.segs){if(!s.z||!/[ek]/.test(s.z))continue;const g=segGeo(s),L=NET.lines[s.l],W=widthOf(L.sys);
-  for(let d=0;d<g.len;d+=.06){const e=Math.min(g.len,d+.06),h=hvAt(g,(d+e)/2);if(h<2.5||e-d<.002)continue;const c=subLine(g,d,e);
+  // 坡道上每 10 公尺一塊、平坦處每 40 公尺一塊
+  for(let d=0,e;d<g.len;d=e){const slope=Math.abs(hvAt(g,Math.min(g.len,d+.04))-hvAt(g,d))>.2;e=Math.min(g.len,d+(slope?.01:.04));
+   const h=hvAt(g,(d+e)/2);if(h<1.5||e-d<.002)continue;const c=subLine(g,d,e);
    out.push(poly(ribbon(c,W),{sys:L.sys,b:h-.5,h}),poly(ribbon(c,W*.5),{sys:L.sys,b:Math.max(0,h-2.2),h:h-.5}))}
   for(let d=.02;d<g.len;d+=.04){const h=hvAt(g,d);if(h<3.5)continue;
    out.push(poly(ribbon(subLine(g,Math.max(0,d-.0009),Math.min(g.len,d+.0009)),2.4),{sys:L.sys,b:0,h:h-2.2}))}}
