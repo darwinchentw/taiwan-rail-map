@@ -1,0 +1,46 @@
+name: 更新列車資料
+
+on:
+  schedule:
+    - cron: '20 20 * * *'   # 每天台灣時間 04:20（UTC 20:20）
+  workflow_dispatch:         # 也可以在 Actions 頁面手動執行
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # 保留上次抓的原始資料，靜態資料 7 天內就不重抓，省呼叫次數
+      - uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: tdx-raw-${{ github.run_id }}
+          restore-keys: tdx-raw-
+
+      - name: 抓 TDX 資料並轉檔
+        run: node scripts/build-data.mjs
+        env:
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+          METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC' }}
+
+      - name: 提交更新後的資料
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          git diff --cached --quiet || git commit -m "更新列車資料 $(TZ=Asia/Taipei date +%F)"
+          git push
