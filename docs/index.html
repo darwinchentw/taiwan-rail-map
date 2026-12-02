@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台灣列車動態地圖</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 安靜、精準的運轉調度台，地圖為主角，介面退到邊緣
+   IDEA: 行車調度室的運轉圖板：島嶼底圖上，列車像燈號一樣移動
+   PICTURE: 全螢幕台灣地圖，路線依系統色，列車為帶白邊的圓點
+   COLOUR and TYPE: 海灰綠＋紙白陸地，台鐵藍、高鐵橘、捷運紅藍；Noto Sans TC，數字等寬
+   LAYOUT: 左上浮動站名牌＋系統分頁，右側資訊卡（手機為底部抽屜），底部時間軸 */
+:root{color-scheme:light dark;
+ --bg:light-dark(#cfe0e4,#0b161b);--panel:light-dark(rgba(255,255,255,.94),rgba(20,32,38,.94));
+ --ink:light-dark(#14232b,#e6eef0);--mute:light-dark(#5d6f77,#93a7ae);--line:light-dark(#dbe3e5,#2a3a41);
+ --acc:light-dark(#1c4f9c,#7aa6f0);--chip:light-dark(#eef3f4,#1d2c33)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#map{position:fixed;inset:0}
+.maplibregl-map{position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent}
+.maplibregl-canvas{position:absolute;left:0;top:0}
+.maplibregl-canvas-container.maplibregl-interactive{cursor:grab}
+.maplibregl-canvas-container.maplibregl-interactive:active{cursor:grabbing}
+.maplibregl-marker{position:absolute;top:0;left:0;will-change:transform}
+.lbl{font-size:12px;font-weight:500;color:var(--ink);pointer-events:none;white-space:nowrap;
+ text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 2px var(--bg)}
+.lbl.t1{font-size:13px;font-weight:700}
+#map[data-z="1"] .lbl.t2,#map[data-z="1"] .lbl.t3,#map[data-z="2"] .lbl.t3{display:none}
+#map.f-tra .lbl:not(.s-tra),#map.f-thsr .lbl:not(.s-thsr),#map.f-mrt .lbl:not(.s-mrt){display:none}
+.pnl{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+ box-shadow:0 6px 24px rgba(0,0,0,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.top{top:12px;left:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 8px;flex-wrap:wrap;max-width:calc(100% - 24px)}
+.sign{display:flex;flex-direction:column;align-items:center;background:var(--acc);color:#fff;border-radius:9px;padding:4px 12px 3px;line-height:1.15}
+.sign b{font-size:19px;letter-spacing:.12em}.sign small{font-size:10px;opacity:.85;letter-spacing:.04em}
+.tabs{display:flex;gap:4px;background:var(--chip);padding:3px;border-radius:10px}
+.tabs button{border:0;background:none;border-radius:8px;min-height:36px;padding:0 12px;display:flex;align-items:center;gap:6px;color:var(--mute);font-weight:500}
+.tabs button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.clock{display:flex;flex-direction:column;line-height:1.1}
+.clock b{font-size:22px;font-weight:700}.clock span{font-size:12px;color:var(--mute)}
+.zoom{right:12px;top:12px;display:flex;flex-direction:column;overflow:hidden}
+.zoom button{border:0;background:none;width:44px;height:44px;font-size:20px}
+.zoom button+button{border-top:1px solid var(--line)}
+.bar{left:12px;right:12px;bottom:12px;padding:10px 14px 8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center}
+.play{width:44px;height:44px;border-radius:50%;border:0;background:var(--acc);color:#fff;display:grid;place-items:center}
+.play svg{width:18px;height:18px;fill:currentColor}
+.tl{position:relative}
+.tl input{width:100%;accent-color:var(--acc);height:28px;margin:0}
+.ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);padding:0 6px}
+.spd{display:flex;gap:4px;align-items:center}
+.spd button{border:1px solid var(--line);background:none;border-radius:8px;min-height:36px;min-width:42px;padding:0 8px;font-size:13px}
+.spd button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.spd .now{color:var(--acc);font-weight:700}
+.note{grid-column:1/-1;font-size:11px;color:var(--mute);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#card{right:12px;top:68px;width:340px;max-height:calc(100% - 200px);display:flex;flex-direction:column;overflow:hidden}
+#card[hidden]{display:none}
+.ch{padding:14px 16px 12px;border-bottom:1px solid var(--line);position:relative}
+.ch .band{position:absolute;left:0;top:0;bottom:0;width:5px}
+.ch h2{margin:0;font-size:20px;line-height:1.2}
+.ch p{margin:2px 0 0;color:var(--mute);font-size:13px}
+.ch .x{position:absolute;right:6px;top:6px;border:0;background:none;width:40px;height:40px;font-size:20px;color:var(--mute)}
+.st{padding:10px 16px;font-weight:500;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
+.st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
+.list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:5px 16px;align-items:center}
+.list li i{width:10px;height:10px;border-radius:50%;border:2px solid var(--c);background:var(--panel);justify-self:center}
+.list li.past{color:var(--mute)}.list li.past i{background:var(--c)}
+.list li.cur{font-weight:700;background:var(--chip)}
+.list li time{font-size:13px;white-space:nowrap}
+.list li .tag{font-size:11px;color:var(--mute);font-weight:400;margin-left:6px}
+.empty{padding:16px;color:var(--mute)}
+#msg{left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 20px;max-width:360px;text-align:center}
+#msg[hidden]{display:none}
+@media(max-width:700px){
+ .top{gap:8px;right:12px}.sign small{display:none}.clock b{font-size:18px}
+ .tabs button{padding:0 9px}
+ .zoom{top:auto;bottom:150px}
+ #card{left:12px;right:12px;width:auto;top:auto;bottom:128px;max-height:46vh}
+ .bar{grid-template-columns:auto minmax(0,1fr)}.spd{grid-column:1/-1;justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="map" data-z="1"></div>
+
+<header class="pnl top">
+ <div class="sign"><b>列車地圖</b><small>TAIWAN RAIL · 原型</small></div>
+ <div class="tabs" role="group" aria-label="系統">
+  <button data-sys="all" aria-pressed="true">全部</button>
+  <button data-sys="tra" aria-pressed="false"><span class="dot" style="background:#1c4f9c"></span>台鐵</button>
+  <button data-sys="thsr" aria-pressed="false"><span class="dot" style="background:#e2621b"></span>高鐵</button>
+  <button data-sys="mrt" aria-pressed="false"><span class="dot" style="background:#e3002c"></span>捷運</button>
+ </div>
+ <div class="clock"><b id="clk">--:--:--</b><span id="cnt">載入中…</span></div>
+</header>
+
+<div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button></div>
+
+<aside id="card" class="pnl" hidden aria-live="polite"></aside>
+
+<footer class="pnl bar">
+ <button class="play" id="play" aria-label="暫停"></button>
+ <div class="tl">
+  <input type="range" id="tl" min="0" max="1439" step="1" value="0" aria-label="時間軸">
+  <div class="ticks"><span>0</span><span>3</span><span>6</span><span>9</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>
+ </div>
+ <div class="spd" role="group" aria-label="播放速度">
+  <button data-s="1" aria-pressed="false">1×</button><button data-s="10" aria-pressed="true">10×</button>
+  <button data-s="30" aria-pressed="false">30×</button><button data-s="60" aria-pressed="false">60×</button>
+  <button class="now" id="now">現在</button>
+ </div>
+ <div class="note"><span id="src">載入資料中…</span><span id="attr">底圖：示意海岸線</span></div>
+</footer>
+
+<div id="msg" class="pnl">正在載入地圖…</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+// 路線與車站：[站名, 緯度, 經度, 旗標]  x=自強/直達停靠  m=總覽標示
+const DEMO_LINES=[
+ {id:'thsr',sys:'thsr',name:'台灣高鐵',c:'#e2621b',cd:'#ff8a4a',st:[
+  ['南港',25.0533,121.607,'x'],['台北',25.0478,121.517,'x'],['板橋',25.0136,121.4637,'x'],['桃園',25.0129,121.215,''],
+  ['新竹',24.8081,121.0403,''],['苗栗',24.6055,120.8255,''],['台中',24.1121,120.6158,'x'],['彰化',23.8742,120.5745,''],
+  ['雲林',23.7363,120.4163,''],['嘉義',23.4593,120.3237,''],['台南',22.925,120.2856,'x'],['左營',22.6872,120.3075,'x']]},
+ {id:'traw',sys:'tra',name:'台鐵 西部幹線',c:'#1c4f9c',cd:'#7aa6f0',st:[
+  ['基隆',25.1319,121.7386,'xm'],['七堵',25.093,121.714,'x'],['汐止',25.0686,121.662,''],['南港',25.0533,121.607,''],
+  ['松山',25.0493,121.5779,'x'],['台北',25.0478,121.517,'xm'],['萬華',25.0333,121.5,''],['板橋',25.014,121.4637,'x'],
+  ['樹林',24.9913,121.4248,''],['鶯歌',24.9541,121.355,''],['桃園',24.9894,121.3136,'xm'],['中壢',24.9536,121.2256,'x'],
+  ['楊梅',24.9144,121.1458,''],['湖口',24.9026,121.0441,''],['新竹',24.8016,120.9716,'xm'],['竹南',24.6862,120.8805,'x'],
+  ['苗栗',24.57,120.8227,'xm'],['三義',24.4204,120.7739,''],['豐原',24.2541,120.7234,'x'],['台中',24.1372,120.6869,'xm'],
+  ['新烏日',24.109,120.6153,''],['彰化',24.0817,120.5385,'xm'],['員林',23.9592,120.5701,'x'],['田中',23.8576,120.5911,''],
+  ['二水',23.813,120.6178,''],['斗六',23.7117,120.5413,'xm'],['斗南',23.6727,120.48,''],['嘉義',23.4791,120.441,'xm'],
+  ['新營',23.3066,120.323,'x'],['善化',23.1328,120.3069,''],['台南',22.9971,120.2128,'xm'],['岡山',22.7919,120.2979,'x'],
+  ['新左營',22.6872,120.3075,'x'],['高雄',22.6397,120.3022,'xm'],['鳳山',22.6264,120.358,''],['屏東',22.6694,120.4865,'xm'],
+  ['潮州',22.5502,120.542,'x']]},
+ {id:'trae',sys:'tra',name:'台鐵 宜蘭・北迴・台東線',c:'#1c4f9c',cd:'#7aa6f0',st:[
+  ['八堵',25.1084,121.729,'x'],['瑞芳',25.1088,121.8058,'x'],['福隆',25.016,121.9447,''],['頭城',24.859,121.823,''],
+  ['宜蘭',24.7546,121.7584,'xm'],['羅東',24.6778,121.775,'x'],['蘇澳新',24.6087,121.8277,'x'],['南澳',24.463,121.802,''],
+  ['和平',24.2985,121.7537,''],['新城',24.1275,121.64,''],['花蓮',23.993,121.6015,'xm'],['鳳林',23.7464,121.4521,''],
+  ['玉里',23.3321,121.3115,'xm'],['池上',23.1252,121.2193,'x'],['關山',23.045,121.1631,''],['台東',22.7937,121.1232,'xm']]},
+ {id:'tras',sys:'tra',name:'台鐵 南迴線',c:'#1c4f9c',cd:'#7aa6f0',st:[
+  ['潮州',22.5502,120.542,'x'],['枋寮',22.3667,120.5944,'xm'],['大武',22.357,120.896,'x'],['金崙',22.531,120.969,''],
+  ['知本',22.71,121.06,'x'],['台東',22.7937,121.1232,'x']]},
+ {id:'tpr',sys:'mrt',name:'台北捷運 淡水信義線',c:'#e3002c',cd:'#ff4d6a',st:[
+  ['淡水',25.1677,121.4456,'m'],['紅樹林',25.1544,121.459,''],['北投',25.132,121.4986,''],['石牌',25.1146,121.5155,''],
+  ['芝山',25.103,121.5226,''],['士林',25.0935,121.5262,''],['劍潭',25.0849,121.525,''],['圓山',25.0713,121.52,''],
+  ['民權西路',25.0626,121.5196,''],['中山',25.0527,121.5204,''],['台北車站',25.0461,121.5175,''],['台大醫院',25.0417,121.5163,''],
+  ['中正紀念堂',25.0327,121.5183,''],['東門',25.0339,121.5287,''],['大安森林公園',25.0335,121.5354,''],['大安',25.0331,121.5435,''],
+  ['信義安和',25.0332,121.5527,''],['台北101/世貿',25.033,121.5632,''],['象山',25.0326,121.5697,'']]},
+ {id:'tpb',sys:'mrt',name:'台北捷運 板南線',c:'#0070bd',cd:'#3a9cf0',st:[
+  ['頂埔',24.9593,121.4189,''],['土城',24.9731,121.4442,''],['府中',25.0086,121.4593,''],['板橋',25.0137,121.4625,''],
+  ['新埔',25.023,121.4682,''],['江子翠',25.03,121.4723,''],['龍山寺',25.0353,121.4999,''],['西門',25.0421,121.5081,''],
+  ['台北車站',25.0461,121.5175,''],['善導寺',25.0447,121.5233,''],['忠孝新生',25.0423,121.5329,''],['忠孝復興',25.0416,121.5437,''],
+  ['忠孝敦化',25.0414,121.551,''],['國父紀念館',25.0413,121.5577,''],['市政府',25.0411,121.5651,''],['永春',25.0409,121.5763,''],
+  ['後山埤',25.0451,121.5826,''],['昆陽',25.0503,121.5934,''],['南港',25.0521,121.6068,''],['南港展覽館',25.0553,121.6175,'']]},
+ {id:'khr',sys:'mrt',name:'高雄捷運 紅線',c:'#e20b65',cd:'#ff4d93',st:[
+  ['小港',22.5646,120.354,''],['草衙',22.5807,120.3285,''],['前鎮高中',22.5956,120.3218,''],['凱旋',22.6032,120.3163,''],
+  ['三多商圈',22.6143,120.3049,''],['中央公園',22.6233,120.3012,''],['美麗島',22.6313,120.302,''],['高雄車站',22.6391,120.3024,''],
+  ['凹子底',22.6567,120.303,''],['巨蛋',22.6665,120.3033,''],['生態園區',22.6762,120.3069,''],['左營',22.6872,120.3075,''],
+  ['世運',22.7027,120.3027,''],['油廠國小',22.7234,120.3156,''],['楠梓加工區',22.7336,120.3254,''],['南岡山',22.7896,120.3004,'']]},
+ {id:'kho',sys:'mrt',name:'高雄捷運 橘線',c:'#f39a1e',cd:'#ffb54a',st:[
+  ['西子灣',22.6213,120.2737,''],['鹽埕埔',22.6239,120.2848,''],['市議會',22.6292,120.295,''],['美麗島',22.6313,120.302,''],
+  ['信義國小',22.6312,120.3112,''],['文化中心',22.6301,120.3176,''],['五塊厝',22.6292,120.3289,''],['衛武營',22.6247,120.34,''],
+  ['鳳山西站',22.6255,120.3485,''],['鳳山',22.6271,120.3573,''],['大東',22.6252,120.3626,''],['鳳山國中',22.6215,120.3683,''],
+  ['大寮',22.6213,120.3953,'']]}
+];
+
+// 班次規則：每 every 分鐘一班，first~last 為起站發車時間範圍（分鐘）
+const H=h=>Math.round(h*60);
+const DEMO_SVC=[
+ {line:'thsr',kind:'高鐵',sub:'各站',every:30,first:H(6.25),last:H(22.5),speed:235,dwell:1.5,pen:2,num:801,big:1},
+ {line:'thsr',kind:'高鐵',sub:'直達',f:'x',every:60,first:H(6.5),last:H(21.5),speed:265,dwell:1.5,pen:2,num:101,big:1},
+ {line:'traw',kind:'自強',f:'x',every:60,first:H(6),last:H(21),speed:100,dwell:1.5,pen:2,num:101,big:1},
+ {line:'traw',kind:'區間',from:'基隆',to:'新竹',every:20,first:H(5.5),last:H(23),speed:58,dwell:.5,pen:1,num:1101},
+ {line:'traw',kind:'區間',from:'新竹',to:'彰化',every:40,first:H(5.75),last:H(22),speed:58,dwell:.5,pen:1,num:2101},
+ {line:'traw',kind:'區間',from:'彰化',to:'嘉義',every:30,first:H(5.75),last:H(22.5),speed:58,dwell:.5,pen:1,num:2501},
+ {line:'traw',kind:'區間',from:'嘉義',to:'潮州',every:20,first:H(5.5),last:H(23),speed:58,dwell:.5,pen:1,num:3101},
+ {line:'trae',kind:'自強',f:'x',every:60,first:H(6.5),last:H(20.5),speed:95,dwell:1.5,pen:2,num:401,big:1},
+ {line:'trae',kind:'區間',from:'八堵',to:'蘇澳新',every:40,first:H(5.75),last:H(22),speed:55,dwell:.5,pen:1,num:4101},
+ {line:'trae',kind:'區間',from:'花蓮',to:'台東',every:90,first:H(6),last:H(20.5),speed:60,dwell:.5,pen:1,num:4601},
+ {line:'tras',kind:'莒光',every:120,first:H(6.5),last:H(19),speed:70,dwell:1,pen:1.5,num:701,big:1},
+ {line:'tpr',kind:'捷運',every:6,first:H(6),last:H(23.8),speed:33,dwell:.4,pen:.5},
+ {line:'tpb',kind:'捷運',every:5,first:H(6),last:H(23.8),speed:33,dwell:.4,pen:.5},
+ {line:'khr',kind:'捷運',every:8,first:H(6),last:H(23.5),speed:34,dwell:.4,pen:.5},
+ {line:'kho',kind:'捷運',every:8,first:H(6),last:H(23.5),speed:34,dwell:.4,pen:.5}
+];
+
+// 示意海岸線（簡化）
+const TW=[[121.537,25.297],[121.75,25.155],[121.93,25.125],[122.007,25.01],[121.84,24.85],[121.87,24.6],[121.83,24.45],
+ [121.76,24.3],[121.68,24.2],[121.62,23.98],[121.52,23.6],[121.42,23.1],[121.18,22.76],[121.0,22.6],[120.9,22.35],
+ [120.86,21.9],[120.73,21.93],[120.65,22.25],[120.58,22.37],[120.45,22.46],[120.27,22.6],[120.26,22.7],[120.18,22.88],
+ [120.15,23.0],[120.08,23.15],[120.13,23.45],[120.18,23.7],[120.3,23.92],[120.4,24.07],[120.5,24.25],[120.58,24.38],
+ [120.67,24.5],[120.83,24.7],[120.92,24.83],[121.08,25.05],[121.25,25.12],[121.4,25.18],[121.537,25.297]];
+
+
+const $=s=>document.querySelector(s);
+const SYSN={tra:'台鐵',thsr:'高鐵',mrt:'捷運'};
+const SYSC={tra:['#1c4f9c','#7aa6f0'],thsr:['#e2621b','#ff8a4a'],mrt:['#e3002c','#ff4d6a']};
+const hav=(a,b)=>{const r=Math.PI/180,dl=(b[1]-a[1])*r,dn=(b[0]-a[0])*r,
+ x=Math.sin(dl/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin(dn/2)**2;return 12742*Math.asin(Math.sqrt(x))};
+
+// 統一的資料模型：NET={stations,segs,lines}，PATHS=[[±路段編號+1…]]，TRIPS=[{stops:[{i,a,d}],hops:[路徑編號]}]
+let NET,PATHS,TRIPS,SRC='demo',SRC_DATE=null;
+
+function buildDemo(){
+ const stations=[],segs=[],lines=[],paths=[],pk=new Map(),trips=[];
+ for(const D of DEMO_LINES){D.ln=lines.length;lines.push({name:D.name,sys:D.sys,c:D.c,cd:D.cd});
+  D.sidx=D.st.map(s=>{stations.push({name:s[0],lng:s[2],lat:s[1],sys:D.sys,tier:s[3].includes('m')?1:D.sys==='mrt'?3:2});return stations.length-1});
+  D.seg=[];D.cum=[0];
+  for(let i=1;i<D.sidx.length;i++){const a=stations[D.sidx[i-1]],b=stations[D.sidx[i]];
+   segs.push({a:D.sidx[i-1],b:D.sidx[i],l:D.ln,co:[[a.lng,a.lat],[b.lng,b.lat]]});D.seg.push(segs.length-1);
+   D.cum.push(D.cum[i-1]+hav([a.lng,a.lat],[b.lng,b.lat]))}}
+ const pathFor=(D,i,j)=>{const k=D.ln+':'+i+':'+j;if(pk.has(k))return pk.get(k);const p=[];
+  if(i<j)for(let x=i;x<j;x++)p.push(D.seg[x]+1);else for(let x=i;x>j;x--)p.push(-(D.seg[x-1]+1));
+  paths.push(p);pk.set(k,paths.length-1);return paths.length-1};
+ for(const s of DEMO_SVC){const D=DEMO_LINES.find(x=>x.id===s.line),n=D.st.length;
+  const ia=s.from?D.st.findIndex(x=>x[0]===s.from):0,ib=s.to?D.st.findIndex(x=>x[0]===s.to):n-1;
+  const idx=[];for(let i=ia;i<=ib;i++)if(!s.f||D.st[i][3].includes(s.f)||i===ia||i===ib)idx.push(i);
+  for(const dir of[0,1]){const ord=dir?idx.slice().reverse():idx;let c=0;
+   for(let t0=s.first+(dir?Math.round(s.every/2)%s.every:0);t0<=s.last;t0+=s.every,c++){
+    let t=t0;const stops=[],hops=[];
+    ord.forEach((i,k)=>{const a=t,d=(k===0||k===ord.length-1)?t:t+s.dwell;stops.push({i:D.sidx[i],a,d});
+     if(k<ord.length-1){hops.push(pathFor(D,i,ord[k+1]));t=d+Math.abs(D.cum[ord[k+1]]-D.cum[i])*1.15/s.speed*60+s.pen}});
+    trips.push({sys:D.sys,kind:s.kind,sub:s.sub,num:s.num?s.num+c*2+dir:null,dir,term:D.st[ord[ord.length-1]][0],ln:D.ln,big:s.big?1:0,stops,hops})}}}
+ return{net:{stations,segs,lines},paths,trips}}
+
+async function loadReal(){
+ try{
+  const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u);return r.json()});
+  const [n,t]=await Promise.all([get('data/network.json'),get('data/trips.json')]);
+  return{date:t.date,net:{lines:n.lines,stations:n.stations.map(s=>({name:s[0],lng:s[1],lat:s[2],sys:s[3],tier:s[4]})),
+   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c}))},paths:t.paths,
+   trips:t.trips.map(x=>({sys:x.y,kind:x.k,num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h}))}
+ }catch(e){return null}}
+
+function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
+ const stLine=new Array(NET.stations.length).fill(-1);
+ for(const s of NET.segs){if(stLine[s.a]<0)stLine[s.a]=s.l;if(stLine[s.b]<0)stLine[s.b]=s.l}
+ NET.stations.forEach((s,i)=>{const L=NET.lines[stLine[i]];s.c=L?L.c:SYSC[s.sys][0];s.cd=L?L.cd:SYSC[s.sys][1]});
+ TRIPS.forEach((T,id)=>{T.id=id;const L=NET.lines[T.ln];T.c=L?L.c:SYSC[T.sys][0];T.cd=L?L.cd:SYSC[T.sys][1];
+  T.start=T.stops[0].a;T.end=T.stops[T.stops.length-1].a;T.orig=NET.stations[T.stops[0].i].name})}
+
+// ---------- 幾何 ----------
+const GEO=new Map();
+function prep(co){const cum=[0];for(let i=1;i<co.length;i++)cum.push(cum[i-1]+hav(co[i-1],co[i]));return{co,cum,len:cum[cum.length-1]}}
+function hopGeom(T,k){const pid=T.hops[k];
+ const key=pid>=0?pid:'s'+T.stops[k].i+'-'+T.stops[k+1].i;if(GEO.has(key))return GEO.get(key);
+ let co;
+ if(pid>=0){co=[];for(const sg of PATHS[pid]){const s=NET.segs[Math.abs(sg)-1];const c=sg>0?s.co:s.co.slice().reverse();co.push(...(co.length?c.slice(1):c))}}
+ else{const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];co=[[a.lng,a.lat],[b.lng,b.lat]]}
+ const g=prep(co);GEO.set(key,g);return g}
+const pointAt=(g,d)=>{let i=1;while(i<g.cum.length-1&&g.cum[i]<d)i++;
+ const a=g.cum[i-1],b=g.cum[i],f=b>a?Math.max(0,Math.min(1,(d-a)/(b-a))):0,p=g.co[i-1],q=g.co[i];
+ return[p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f]};
+const tAdj=(T,t)=>T.end>1440&&t<T.end-1440?t+1440:t;
+const where=(T,t0)=>{const t=tAdj(T,t0);if(t<T.start||t>T.end)return null;const S=T.stops;
+ for(let k=0;k<S.length;k++){if(t<=S[k].d){const st=NET.stations[S[k].i];
+  if(t>=S[k].a)return{at:k,next:k,p:[st.lng,st.lat]};
+  const p=S[k-1];let f=(t-p.d)/Math.max(.01,S[k].a-p.d);f=f*f*(3-2*f);const g=hopGeom(T,k-1);
+  return{at:-1,next:k,p:pointAt(g,f*g.len)}}}return null};
+
+const pad=n=>String(n).padStart(2,'0');
+const fmt=m=>{m=((m%1440)+1440)%1440;return pad(Math.floor(m/60))+':'+pad(Math.floor(m%60))};
+const fmtS=m=>fmt(m)+':'+pad(Math.floor((m*60)%60));
+const nowMin=()=>{const d=new Date();return(d.getUTCHours()*60+d.getUTCMinutes()+d.getUTCSeconds()/60+480)%1440};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
+const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+' 列車':(T.kind+(T.num?' '+T.num+' 次':''));
+const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
+
+const state={t:nowMin(),speed:10,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1};
+const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const ck=()=>dark()?'cd':'c';
+let map,ready=false;
+
+// ---------- 介面 ----------
+const ICON={play:'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',pause:'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'};
+const setPlay=()=>{$('#play').innerHTML=state.play?ICON.pause:ICON.play;$('#play').setAttribute('aria-label',state.play?'暫停':'播放')};
+setPlay();
+$('#play').onclick=()=>{state.play=!state.play;setPlay()};
+document.querySelectorAll('.spd [data-s]').forEach(b=>b.onclick=()=>{state.speed=+b.dataset.s;state.play=true;setPlay();
+ document.querySelectorAll('.spd [data-s]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+$('#now').onclick=()=>{state.t=nowMin();refresh()};
+const tl=$('#tl');
+tl.addEventListener('pointerdown',()=>state.drag=true);
+addEventListener('pointerup',()=>state.drag=false);
+tl.addEventListener('input',()=>{state.t=+tl.value;refresh()});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{state.sys=b.dataset.sys;
+ document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));applyFilter();refresh()});
+$('#zi').onclick=()=>map&&map.zoomIn();$('#zo').onclick=()=>map&&map.zoomOut();
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+ if(e.code==='Space'){e.preventDefault();state.play=!state.play;setPlay()}if(e.key==='Escape')closeCard()});
+
+const card=$('#card');
+function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;if(ready)map.setFilter('sel',['==',['get','id'],-1])}
+
+function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
+ card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(T.c)}"></span>
+  <h2>${esc(title(T))}</h2><p>${esc(lineName(T))} · ${esc(dirName(T))}${T.sub?' · '+esc(T.sub):''}</p>
+  <button class="x" aria-label="關閉">×</button></div>
+  <div class="st"><span id="stat"></span><button id="fol" aria-pressed="false">跟車</button></div>
+  <ol class="list" style="--c:${esc(T.c)}">${T.stops.map((s,k)=>`<li data-k="${k}"><i></i><span>${esc(NET.stations[s.i].name)}</span><time>${fmt(k===0?s.d:s.a)}</time></li>`).join('')}</ol>`;
+ card.hidden=false;card.querySelector('.x').onclick=closeCard;
+ const f=$('#fol');f.onclick=()=>{state.follow=!state.follow;f.setAttribute('aria-pressed',state.follow);if(state.follow)map.easeTo({zoom:Math.max(map.getZoom(),11)})};
+ map.setFilter('sel',['==',['get','id'],id]);tickCard()}
+
+function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
+ card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(S.c)}"></span>
+  <h2>${esc(S.name)}${S.sys==='mrt'?'':'站'}</h2><p>${SYSN[S.sys]}</p><button class="x" aria-label="關閉">×</button></div>
+  <div class="st"><span>即將發車</span><span style="color:var(--mute);font-size:13px">往後 90 分鐘</span></div><ol class="list" id="brd"></ol>`;
+ card.hidden=false;card.querySelector('.x').onclick=closeCard;tickCard()}
+
+function tickCard(){
+ if(state.sel!=null){const T=TRIPS[state.sel],t=tAdj(T,state.t),w=where(T,state.t),st=$('#stat');if(!st)return;
+  const S=T.stops,nm=k=>NET.stations[S[k].i].name;
+  if(!w)st.textContent=t<T.start?`尚未發車 · ${fmt(T.start)} 自${T.orig}開出`:`已抵達終點 ${T.term}`;
+  else if(w.at>=0)st.textContent=w.at===S.length-1?`抵達終點 ${nm(w.at)}`:`停靠 ${nm(w.at)} · ${fmt(S[w.at].d)} 開`;
+  else st.textContent=`行駛中 → ${nm(w.next)} ${fmt(S[w.next].a)} 到`;
+  const nx=w?w.next:(t<T.start?0:S.length-1);
+  card.querySelectorAll('.list li').forEach(li=>{const k=+li.dataset.k;
+   li.classList.toggle('past',S[k].d<t&&k!==nx);li.classList.toggle('cur',!!w&&k===nx)});
+  if(nx!==state.lastNext){state.lastNext=nx;const li=card.querySelector(`.list li[data-k="${nx}"]`);if(li)li.scrollIntoView({block:'nearest'})}
+ }else if(state.st){const b=$('#brd');if(!b)return;const {name,sys}=state.st,rows=[];
+  for(const T of TRIPS){if(T.sys!==sys)continue;const t=tAdj(T,state.t);if(T.start>t+90||T.end<t)continue;
+   T.stops.forEach((s,k)=>{if(k<T.stops.length-1&&s.d>=t&&s.d<=t+90&&NET.stations[s.i].name===name)rows.push({T,d:s.d,m:s.d-t})})}
+  rows.sort((a,b)=>a.m-b.m);
+  b.innerHTML=rows.length?rows.slice(0,14).map(r=>`<li style="--c:${esc(r.T.c)}" data-id="${r.T.id}"><i></i><span>${esc(title(r.T))}<span class="tag">往 ${esc(r.T.term)}</span></span><time>${fmt(r.d)}</time></li>`).join('')
+   :'<li class="empty">接下來 90 分鐘沒有班次</li>';
+  b.querySelectorAll('li[data-id]').forEach(li=>{li.style.cursor='pointer';li.onclick=()=>openTrip(+li.dataset.id)})}}
+
+// ---------- 地圖 ----------
+const sysFilter=()=>state.sys==='all'?['has','sys']:['==',['get','sys'],state.sys];
+function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','f-mrt');if(state.sys!=='all')el.classList.add('f-'+state.sys);
+ if(!ready)return;
+ map.setFilter('lines-case',sysFilter());map.setFilter('lines',sysFilter());
+ map.setFilter('stations',['all',['!=',['get','sys'],'mrt'],sysFilter()]);
+ map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
+
+function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0};
+ for(const T of TRIPS){if(state.sys!=='all'&&T.sys!==state.sys)continue;
+  const w=where(T,t);if(!w)continue;n[T.sys]++;
+  feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}})}
+ map.getSource('trains').setData({type:'FeatureCollection',features:feats});
+ $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
+ if(state.follow&&state.sel!=null){const w=where(TRIPS[state.sel],t);if(w)map.jumpTo({center:w.p})}}
+
+function refresh(){update();tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t)}
+
+function themeMap(){if(!ready)return;const dk=dark(),k=ck();
+ if(map.getLayer('bg')){map.setPaintProperty('bg','background-color',dk?'#0b161b':'#cfe0e4');
+  map.setPaintProperty('land','fill-color',dk?'#18242a':'#f6f5f0');map.setPaintProperty('coast','line-color',dk?'#2a3a41':'#b3c7cc')}
+ map.setPaintProperty('lines-case','line-color',dk?'#0b161b':'#ffffff');
+ map.setPaintProperty('lines','line-color',['get',k]);
+ for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
+ map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
+ map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b')}
+new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
+
+function addLayers(){const k=ck(),dk=dark();
+ map.addSource('lines',{type:'geojson',data:{type:'FeatureCollection',features:NET.segs.map(s=>{const L=NET.lines[s.l];
+  return{type:'Feature',geometry:{type:'LineString',coordinates:s.co},properties:{sys:L.sys,c:L.c,cd:L.cd}}})}});
+ map.addSource('stations',{type:'geojson',data:{type:'FeatureCollection',features:NET.stations.map((s,i)=>({type:'Feature',
+  geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))}});
+ map.addSource('trains',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+ const lw=(a,b)=>['interpolate',['linear'],['zoom'],6,a,13,b];
+ map.addLayer({id:'lines-case',type:'line',source:'lines',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
+ map.addLayer({id:'lines',type:'line',source:'lines',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get',k],'line-width':lw(1.6,5)}});
+ const stp={'circle-color':dk?'#18242a':'#fff','circle-stroke-color':['get',k],'circle-stroke-width':1.5,'circle-radius':lw(1.6,5)};
+ map.addLayer({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
+ map.addLayer({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
+ const big=(a,b)=>['case',['==',['get','big'],1],a,b];
+ map.addLayer({id:'sel',type:'circle',source:'trains',filter:['==',['get','id'],-1],paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(9,8),13,big(16,14)],
+  'circle-color':'rgba(0,0,0,0)','circle-stroke-width':2.5,'circle-stroke-color':dk?'#fff':'#14232b'}});
+ map.addLayer({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
+  'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6}})}
+
+function addLabels(){const labs=[],ord={tra:0,thsr:1,mrt:2};
+ const list=NET.stations.map((s,i)=>i).sort((a,b)=>ord[NET.stations[a].sys]-ord[NET.stations[b].sys]);
+ for(const i of list){const s=NET.stations[i],p=[s.lng,s.lat];
+  const hit=labs.find(l=>l.name===s.name&&hav(l.p,p)<1.5);
+  if(hit){hit.sys.add(s.sys);hit.tier=Math.min(hit.tier,s.tier);continue}
+  labs.push({name:s.name,text:s.sys==='thsr'?'高鐵'+s.name:s.name,p,tier:s.tier,sys:new Set([s.sys])})}
+ for(const l of labs){const el=document.createElement('div');el.className=`lbl t${l.tier} `+[...l.sys].map(x=>'s-'+x).join(' ');
+  el.textContent=l.text;new maplibregl.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
+
+function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
+
+function init(){addLayers();addLabels();ready=true;applyFilter();themeMap();setZ();map.on('zoom',setZ);
+ $('#msg').hidden=true;
+ map.on('click',e=>{const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
+  const tr=map.queryRenderedFeatures(b,{layers:['trains']});if(tr.length)return openTrip(tr[0].properties.id);
+  const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
+ for(const id of['trains','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
+  map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
+ map.on('dragstart',()=>{if(state.follow){state.follow=false;const f=$('#fol');if(f)f.setAttribute('aria-pressed','false')}});
+ refresh()}
+
+const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[TW]}}}},
+ layers:[{id:'bg',type:'background',paint:{'background-color':dark()?'#0b161b':'#cfe0e4'}},
+  {id:'land',type:'fill',source:'land',paint:{'fill-color':dark()?'#18242a':'#f6f5f0'}},
+  {id:'coast',type:'line',source:'land',paint:{'line-color':dark()?'#2a3a41':'#b3c7cc','line-width':1.2}}]});
+
+(async()=>{
+ const real=await loadReal();
+ if(real&&real.trips.length){finalize(real);SRC='tdx';SRC_DATE=real.date}else finalize(buildDemo());
+ const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
+ $('#src').textContent=SRC==='tdx'?`資料來源：交通部 TDX · 時刻表 ${SRC_DATE}${SRC_DATE&&SRC_DATE!==today?'（不是今天的時刻表）':''} · 捷運班次依班距推算`
+  :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
+ if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
+ const URL='https://tiles.openfreemap.org/styles/positron';let online=false;
+ try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
+ if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors';
+ const narrow=innerWidth<700;
+ try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[120.95,23.65],zoom:narrow?6.2:7,
+  minZoom:5.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,maxBounds:[[118.5,20.8],[123.5,26.5]]})}
+ catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
+ map.touchZoomRotate.disableRotation();map.on('load',init);
+ let last=performance.now(),lastUp=0,lastUi=0;
+ const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
+  if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
+  if(now-lastUp>50){update();lastUp=now}
+  if(now-lastUi>250){tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t);lastUi=now}
+  requestAnimationFrame(frame)};
+ requestAnimationFrame(frame);
+})();
+}
+</script>
+</body>
+</html>

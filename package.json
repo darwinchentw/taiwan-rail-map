@@ -1,0 +1,12 @@
+{
+  "name": "taiwan-rail-map",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "data": "node scripts/build-data.mjs",
+    "data:full": "node scripts/build-data.mjs --full",
+    "data:offline": "node scripts/build-data.mjs --offline",
+    "serve": "python3 -m http.server 8000 -d docs"
+  }
+}
