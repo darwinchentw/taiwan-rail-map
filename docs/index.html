@@ -47,6 +47,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .zoom{right:12px;top:12px;display:flex;flex-direction:column;overflow:hidden}
 .zoom button{border:0;background:none;width:44px;height:44px;font-size:20px}
 .zoom button+button{border-top:1px solid var(--line)}
+.zoom #d3,.zoom #xr{font-size:13px;font-weight:700}.zoom #d3[aria-pressed=true],.zoom #xr[aria-pressed=true]{background:var(--acc);color:#fff}
+.zoom #north svg{width:20px;height:20px;transition:transform .2s}
+#toast{left:50%;top:76px;transform:translateX(-50%);padding:8px 14px;font-size:13px;pointer-events:none}
+#toast[hidden]{display:none}
 .bar{left:12px;right:12px;bottom:12px;padding:10px 14px 8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center}
 .play{width:44px;height:44px;border-radius:50%;border:0;background:var(--acc);color:#fff;display:grid;place-items:center}
 .play svg{width:18px;height:18px;fill:currentColor}
@@ -102,7 +106,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  <div class="clock"><b id="clk">--:--:--</b><span id="cnt">載入中…</span></div>
 </header>
 
-<div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button></div>
+<div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button>
+ <button id="d3" aria-pressed="false" aria-label="切換 3D 視角">3D</button>
+ <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下列車透視">透</button>
+ <button id="north" aria-label="轉回正北"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#e3002c"/><path d="M12 22l-5-10h10z" fill="currentColor" opacity=".45"/></svg></button></div>
+<div id="toast" class="pnl" hidden></div>
 
 <aside id="card" class="pnl" hidden aria-live="polite"></aside>
 
@@ -113,7 +121,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   <div class="ticks"><span>0</span><span>3</span><span>6</span><span>9</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>
  </div>
  <div class="spd" role="group" aria-label="播放速度">
-  <button data-s="1" aria-pressed="false">1×</button><button data-s="10" aria-pressed="true">10×</button>
+  <button data-s="1" aria-pressed="true">1×</button><button data-s="10" aria-pressed="false">10×</button>
   <button data-s="30" aria-pressed="false">30×</button><button data-s="60" aria-pressed="false">60×</button>
   <button class="now" id="now">現在</button>
  </div>
@@ -209,7 +217,7 @@ const hav=(a,b)=>{const r=Math.PI/180,dl=(b[1]-a[1])*r,dn=(b[0]-a[0])*r,
  x=Math.sin(dl/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin(dn/2)**2;return 12742*Math.asin(Math.sqrt(x))};
 
 // 統一的資料模型：NET={stations,segs,lines}，PATHS=[[±路段編號+1…]]，TRIPS=[{stops:[{i,a,d}],hops:[路徑編號]}]
-let NET,PATHS,TRIPS,SRC='demo',SRC_DATE=null;
+let NET,PATHS,TRIPS,ACT,SRC='demo',SRC_DATE=null;
 
 function buildDemo(){
  const stations=[],segs=[],lines=[],paths=[],pk=new Map(),trips=[];
@@ -238,8 +246,8 @@ async function loadReal(){
   const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u);return r.json()});
   const [n,t]=await Promise.all([get('data/network.json'),get('data/trips.json')]);
   return{date:t.date,net:{lines:n.lines,stations:n.stations.map(s=>({name:s[0],lng:s[1],lat:s[2],sys:s[3],tier:s[4]})),
-   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c}))},paths:t.paths,
-   trips:t.trips.map(x=>({sys:x.y,kind:x.k,num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h}))}
+   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null}))},paths:t.paths,
+   trips:t.trips.map(x=>({sys:x.y,kind:x.k,vt:x.v||'',num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h}))}
  }catch(e){return null}}
 
 function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
@@ -247,26 +255,54 @@ function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
  for(const s of NET.segs){if(stLine[s.a]<0)stLine[s.a]=s.l;if(stLine[s.b]<0)stLine[s.b]=s.l}
  NET.stations.forEach((s,i)=>{const L=NET.lines[stLine[i]];s.c=L?L.c:SYSC[s.sys][0];s.cd=L?L.cd:SYSC[s.sys][1]});
  TRIPS.forEach((T,id)=>{T.id=id;const L=NET.lines[T.ln];T.c=L?L.c:SYSC[T.sys][0];T.cd=L?L.cd:SYSC[T.sys][1];
-  T.start=T.stops[0].a;T.end=T.stops[T.stops.length-1].a;T.orig=NET.stations[T.stops[0].i].name})}
+  T.start=T.stops[0].a;T.end=T.stops[T.stops.length-1].a;T.orig=NET.stations[T.stops[0].i].name});
+ // 依分鐘分桶：每次更新只檢查這一分鐘內可能在跑的車，不用掃全部班次
+ ACT=Array.from({length:1440},()=>[]);
+ for(const T of TRIPS)for(let m=Math.floor(T.start);m<=Math.floor(T.end);m++)ACT[m%1440].push(T)}
 
 // ---------- 幾何 ----------
-const GEO=new Map();
-function prep(co){const cum=[0];for(let i=1;i<co.length;i++)cum.push(cum[i-1]+hav(co[i-1],co[i]));return{co,cum,len:cum[cum.length-1]}}
-function hopGeom(T,k){const pid=T.hops[k];
- const key=pid>=0?pid:'s'+T.stops[k].i+'-'+T.stops[k+1].i;if(GEO.has(key))return GEO.get(key);
- let co;
- if(pid>=0){co=[];for(const sg of PATHS[pid]){const s=NET.segs[Math.abs(sg)-1];const c=sg>0?s.co:s.co.slice().reverse();co.push(...(co.length?c.slice(1):c))}}
- else{const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];co=[[a.lng,a.lat],[b.lng,b.lat]]}
- const g=prep(co);GEO.set(key,g);return g}
-const pointAt=(g,d)=>{let i=1;while(i<g.cum.length-1&&g.cum[i]<d)i++;
- const a=g.cum[i-1],b=g.cum[i],f=b>a?Math.max(0,Math.min(1,(d-a)/(b-a))):0,p=g.co[i-1],q=g.co[i];
- return[p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f]};
+// 每個頂點帶 hv（軌道離地高度，公尺；高架前後各有 150 公尺坡道）與 ug（是否在地下）
+const LEV={e:10,k:6},RAMP=.15,GEO=new Map();
+function prep(co,z){const n=co.length,cum=[0];for(let i=1;i<n;i++)cum.push(cum[i-1]+hav(co[i-1],co[i]));
+ const ug=new Array(n),hv=new Array(n).fill(0);for(let i=0;i<n;i++)ug[i]=!!z&&z[i]==='u';
+ if(z)for(const c of['e','k']){if(z.indexOf(c)<0)continue;const H=LEV[c],df=new Array(n);let last=-1e9;
+  for(let i=0;i<n;i++){if(z[i]===c)last=cum[i];df[i]=cum[i]-last}
+  last=1e9;for(let i=n-1;i>=0;i--){if(z[i]===c)last=cum[i];const h=z[i]===c?H:H*Math.max(0,1-Math.min(df[i],last-cum[i])/RAMP);if(h>hv[i])hv[i]=h}}
+ return{co,cum,len:cum[n-1],hv,ug}}
+const segGeo=s=>s.g||(s.g=prep(s.co,s.z));
+function joinGeo(parts){const co=[],hv=[],ug=[];
+ for(const [g,rev] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
+  const o=co.length?1:0;for(let i=o;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i])}}
+ const g=prep(co,null);g.hv=hv;g.ug=ug;return g}
+function hopParts(T,k){const pid=T.hops[k];
+ if(pid>=0)return PATHS[pid].map(sg=>[segGeo(NET.segs[Math.abs(sg)-1]),sg<0]);
+ const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];return[[prep([[a.lng,a.lat],[b.lng,b.lat]],null),false]]}
+const hopKey=(T,k)=>T.hops[k]>=0?T.hops[k]:'s'+T.stops[k].i+'-'+T.stops[k+1].i;
+function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
+function pairGeom(T,k){const key=hopKey(T,k-1)+'|'+hopKey(T,k);if(GEO.has(key))return GEO.get(key);
+ const g=joinGeo([...hopParts(T,k-1),...hopParts(T,k)]);GEO.set(key,g);return g}
+const idxAt=(g,d)=>{let lo=1,hi=g.cum.length-1;while(lo<hi){const m=(lo+hi)>>1;if(g.cum[m]<d)lo=m+1;else hi=m}return lo};
+const fracAt=(g,i,d)=>{const a=g.cum[i-1],b=g.cum[i];return b>a?Math.max(0,Math.min(1,(d-a)/(b-a))):0};
+const pointAt=(g,d)=>{const i=idxAt(g,d),f=fracAt(g,i,d),p=g.co[i-1],q=g.co[i];return[p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f]};
+const hvAt=(g,d)=>{const i=idxAt(g,d),f=fracAt(g,i,d);return g.hv[i-1]+(g.hv[i]-g.hv[i-1])*f};
+const ugAt=(g,d)=>{const i=idxAt(g,d);return g.ug[i-1]&&g.ug[i]};
 const tAdj=(T,t)=>T.end>1440&&t<T.end-1440?t+1440:t;
+// 加減速：依車型的加速度、減速度（m/s²），由站間距離和行駛時間反推巡航速度，
+// 算出「加速→等速→減速」的位置。時間太緊做不到時，退回平滑曲線
+const DYN={thsr:[.72,.9],emu3000:[.75,.8],puyuma:[.8,.85],taroko:[.8,.85],pp:[.5,.7],tze:[.6,.75],chu:[.35,.6],fu:[.35,.6],
+ local:[.9,.9],mrt:[1,1],wenhu:[1,1.1],circ:[1,1],krtc:[1,1],lrt:[.9,1]};
+function prof(T,D,Ts,t){if(D<=0||Ts<=0)return 1;
+ const [a,b]=DYN[T.ty||(T.ty=typeOf(T))]||[.8,.8],k=(1/a+1/b)/2,disc=Ts*Ts-4*k*D;
+ if(disc<0){const f=Math.max(0,Math.min(1,t/Ts));return f*f*(3-2*f)}
+ const v=(Ts-Math.sqrt(disc))/(2*k),ta=v/a,tb=v/b;
+ const d=t<ta?a*t*t/2:t>Ts-tb?D-b*(Ts-t)**2/2:v*v/(2*a)+v*(t-ta);return Math.max(0,Math.min(1,d/D))}
+// 每班車記住上次在第幾站，下一次從那裡往後找，不用每次從頭掃
 const where=(T,t0)=>{const t=tAdj(T,t0);if(t<T.start||t>T.end)return null;const S=T.stops;
- for(let k=0;k<S.length;k++){if(t<=S[k].d){const st=NET.stations[S[k].i];
-  if(t>=S[k].a)return{at:k,next:k,p:[st.lng,st.lat]};
-  const p=S[k-1];let f=(t-p.d)/Math.max(.01,S[k].a-p.d);f=f*f*(3-2*f);const g=hopGeom(T,k-1);
-  return{at:-1,next:k,p:pointAt(g,f*g.len)}}}return null};
+ let k=T._k||0;if(k>=S.length||(k>0&&t<=S[k-1].d))k=0;
+ while(k<S.length&&t>S[k].d)k++;if(k>=S.length)return null;T._k=k;
+ const st=NET.stations[S[k].i];if(t>=S[k].a)return{at:k,next:k,p:[st.lng,st.lat]};
+ const p=S[k-1],g=hopGeom(T,k-1),f=prof(T,g.len*1000,(S[k].a-p.d)*60,(t-p.d)*60);
+ return{at:-1,next:k,f,p:pointAt(g,f*g.len)}};
 
 const pad=n=>String(n).padStart(2,'0');
 const fmt=m=>{m=((m%1440)+1440)%1440;return pad(Math.floor(m/60))+':'+pad(Math.floor(m%60))};
@@ -277,10 +313,45 @@ const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
 const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+' 列車':(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
-const state={t:nowMin(),speed:10,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1};
+const state={xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
 const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 const ck=()=>dark()?'cd':'c';
-let map,ready=false;
+let map,ready=false,online=false;
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)};
+
+// ---------- 3D ----------
+// 建築高度來自 OpenFreeMap 向量圖磚的 building 圖層（render_height / render_min_height，源自 OpenStreetMap）
+const bldColor=()=>{const d=dark();return['interpolate',['linear'],['coalesce',['get','render_height'],6],0,d?'#26343b':'#e4e1d9',80,d?'#33454d':'#d3d7d9',250,d?'#41565f':'#c3ccd1']};
+function addBuildings(){if(!online||map.getLayer('bld'))return;
+ if(!map.getSource('ofm'))map.addSource('ofm',{type:'vector',url:'https://tiles.openfreemap.org/planet'});
+ const z=v=>['interpolate',['linear'],['zoom'],14,0,15,v];
+ map.addLayer({id:'bld',type:'fill-extrusion',source:'ofm','source-layer':'building',minzoom:14,
+  filter:['!=',['get','hide_3d'],true],
+  paint:{'fill-extrusion-color':bldColor(),
+   'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
+   'fill-extrusion-opacity':.88}},'lines-case')}
+// 地形：Mapterhorn 的數值高程圖磚，只在 3D 模式開啟
+function apply3d(on){
+ if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
+ if(!online)return;
+ if(on&&!map.getSource('dem')){map.addSource('dem',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
+  map.addSource('demh',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
+  map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('bld')?'bld':'lines-case')}
+ if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on?'visible':'none');
+ try{map.setTerrain(on?{source:'dem',exaggeration:1.3}:null)}catch(e){}}
+function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('#d3').setAttribute('aria-pressed',on);
+ if(!ready)return;
+ if(on){apply3d(true);
+  const z=map.getZoom(),o={pitch:68,bearing:map.getBearing()||-15,zoom:z<14?14.6:z};animate?map.easeTo({...o,duration:900}):map.jumpTo(o);
+  if(!online)toast('目前無法載入街道圖磚，3D 建築要在可連上 OpenFreeMap 的網站上才看得到')}
+ else{apply3d(false);map.easeTo({pitch:0,bearing:0,duration:700})}}
+$('#d3').onclick=()=>set3d(!state.is3d);
+// 透視：地下列車預設半透明，打開後改成實色，地下路線也加深
+function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
+ if(!ready)return;map.setPaintProperty('tr3ug','fill-extrusion-opacity',on?1:.3);map.setPaintProperty('lines-ug','line-opacity',on?.95:.6)}
+$('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下列車改為實色顯示':'地下列車恢復半透明')};
+$('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
 
 // ---------- 介面 ----------
 const ICON={play:'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',pause:'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'};
@@ -310,7 +381,7 @@ function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=
   <div class="st"><span id="stat"></span><button id="fol" aria-pressed="false">跟車</button></div>
   <ol class="list" style="--c:${esc(T.c)}">${T.stops.map((s,k)=>`<li data-k="${k}"><i></i><span>${esc(NET.stations[s.i].name)}</span><time>${fmt(k===0?s.d:s.a)}</time></li>`).join('')}</ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;
- const f=$('#fol');f.onclick=()=>{state.follow=!state.follow;f.setAttribute('aria-pressed',state.follow);if(state.follow)map.easeTo({zoom:Math.max(map.getZoom(),11)})};
+ const f=$('#fol');f.onclick=()=>{state.follow=!state.follow;f.setAttribute('aria-pressed',state.follow);if(state.follow)map.easeTo(state.is3d?{zoom:16,pitch:70}:{zoom:Math.max(map.getZoom(),11)})};
  map.setFilter('sel',['==',['get','id'],id]);tickCard()}
 
 function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
@@ -337,19 +408,120 @@ function tickCard(){
    :'<li class="empty">接下來 90 分鐘沒有班次</li>';
   b.querySelectorAll('li[data-id]').forEach(li=>{li.style.cursor='pointer';li.onclick=()=>openTrip(+li.dataset.id)})}}
 
+// ---------- 3D 列車與高架橋 ----------
+// 車廂外觀：依車型決定節數、車長、車寬、車頭形狀（p 流線／m 中等／b 平頭，數字為車頭長度公尺）與塗裝
+// 塗裝為示意配色，不是官方色票
+const LIVS={
+ thsr:['#f2f2ef','#e2621b','#f2f2ef'],emu3000:['#f1f2f0','#e8762c','#e2e4e3'],puyuma:['#f3f3f1','#c8232c','#e4e4e4'],
+ taroko:['#f3f3f1','#d04a1f','#e4e4e4'],pp:['#e9e7e0','#e0752a','#d9d7d0'],tze:['#ecebe6','#e07a2e','#d9d9d4'],
+ chu:['#e7d9b8','#d9682a','#cfc3a4'],fu:['#d8dde2','#3b6db3','#c9ced3'],local:['#e3e7ea','#2a63c6','#d2d7da'],
+ loco:['#3a4650','#f0b429','#2c363e'],mrt:['#dde1e3',null,'#e8ebed'],lrt:['#eef0f1',null,'#e1e4e6']};
+const TYPES={
+ thsr:{n:12,L:25,w:3.4,nose:['p',9],liv:'thsr',H:3.6},emu3000:{n:12,L:20,w:3,nose:['m',4],liv:'emu3000',H:3.7},
+ puyuma:{n:8,L:20,w:2.9,nose:['p',6],liv:'puyuma',H:3.6},taroko:{n:8,L:20,w:2.9,nose:['m',5],liv:'taroko',H:3.6},
+ pp:{n:14,L:20,w:3,loco:'both',liv:'pp',H:3.8},tze:{n:9,L:20,w:2.9,nose:['m',3],liv:'tze',H:3.7},
+ chu:{n:10,L:20,w:2.9,loco:'front',liv:'chu',H:3.7},fu:{n:7,L:20,w:2.9,loco:'front',liv:'fu',H:3.7},
+ local:{n:8,L:20,w:2.9,nose:['b',1.5],liv:'local',H:3.6},
+ mrt:{n:6,L:23.5,w:3.18,nose:['b',1.2],liv:'mrt',H:3.5},wenhu:{n:4,L:13.7,w:2.65,nose:['b',1],liv:'mrt',H:3.3},
+ circ:{n:4,L:22,w:3,nose:['m',2],liv:'mrt',H:3.5},krtc:{n:3,L:22,w:3,nose:['b',1.2],liv:'mrt',H:3.5},
+ lrt:{n:5,L:6.8,w:2.65,nose:['m',1.5],liv:'lrt',H:3.4}};
+const TIP={p:.2,m:.45,b:.75};
+function typeOf(T){if(T.sys==='thsr')return'thsr';
+ if(T.sys==='tra'){const v=T.vt||T.kind;return/3000/.test(v)?'emu3000':/普悠瑪/.test(v)?'puyuma':/太魯閣/.test(v)?'taroko':/推拉/.test(v)?'pp':/自強/.test(v)?'tze':/莒光/.test(v)?'chu':/復興/.test(v)?'fu':'local'}
+ const nm=lineName(T);return/文湖/.test(nm)?'wenhu':/輕軌/.test(nm)?'lrt':/環狀/.test(nm)?'circ':/高雄/.test(nm)?'krtc':'mrt'}
+// 編組：每節 {L 長度, liv 塗裝, front 前端車頭, rear 後端車頭}，第 0 節在最前面
+function consist(T){if(T.cs)return T.cs;const t=TYPES[typeOf(T)],cars=[];
+ for(let i=0;i<t.n;i++){const isLoco=(t.loco&&i===0)||(t.loco==='both'&&i===t.n-1);
+  cars.push(isLoco?{L:17,liv:'loco',w:t.w,front:i===0?['b',1.2]:null,rear:i===t.n-1?['b',1.2]:null,H:t.H+.2}
+   :{L:t.L,liv:t.liv,w:t.w,front:i===0&&t.nose?t.nose:null,rear:i===t.n-1&&t.nose?t.nose:null,H:t.H})}
+ const tot=(cars.reduce((a,c)=>a+c.L,0)+cars.length-1)/1000;return T.cs={cars,tot}}
+const M2LAT=1/110574;
+function subLine(g,s0,s1){const out=[pointAt(g,s0)],i1=idxAt(g,s1);for(let i=idxAt(g,s0);i<i1;i++)if(g.cum[i]>s0&&g.cum[i]<s1)out.push(g.co[i]);out.push(pointAt(g,s1));return out}
+// 沿中心線左右外推，做出會跟著彎道彎的輪廓；widths 是每個點的寬度
+function ribbonW(pts,dirs,widths){const L=[],R=[];
+ pts.forEach((p,j)=>{const cl=Math.cos(p[1]*Math.PI/180),[dx,dy]=dirs[j],hw=widths[j]/2,ox=-dy*hw*M2LAT/cl,oy=dx*hw*M2LAT;
+  L.push([p[0]+ox,p[1]+oy]);R.push([p[0]-ox,p[1]-oy])});
+ const ring=[...L,...R.reverse()];ring.push(ring[0]);return ring}
+function dirAt(g,s){const a=pointAt(g,Math.max(0,s-.001)),b=pointAt(g,Math.min(g.len,s+.001)),cl=Math.cos(a[1]*Math.PI/180);
+ let dx=(b[0]-a[0])*cl,dy=b[1]-a[1];const l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]}
+function ribbon(pts,w){const n=pts.length;return ribbonW(pts,pts.map((p,j)=>{const a=pts[Math.max(0,j-1)],b=pts[Math.min(n-1,j+1)],cl=Math.cos(p[1]*Math.PI/180);
+ let dx=(b[0]-a[0])*cl,dy=b[1]-a[1];const l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]}),pts.map(()=>w))}
+// 車廂輪廓：兩端可加車頭（收窄），中間沿軌道彎曲
+function carRing(g,s0,s1,w,front,rear){const S=[],len=s1-s0,ease=t=>1-(1-t)**2;
+ const nl=n=>n?Math.min(n[1]/1000,len*.4):0,lr=nl(rear),lf=nl(front);
+ if(rear){const tip=TIP[rear[0]];for(const t of[0,.35,.7,1])S.push([s0+t*lr,tip+(1-tip)*ease(t)])}else S.push([s0,1]);
+ const a=s0+lr,b=s1-lf;for(let i=idxAt(g,a);i<g.cum.length&&g.cum[i]<b;i++)if(g.cum[i]>a)S.push([g.cum[i],1]);
+ if(front){const tip=TIP[front[0]];for(const t of[1,.7,.35,0])S.push([s1-t*lf,tip+(1-tip)*ease(t)])}else S.push([s1,1]);
+ return ribbonW(S.map(x=>pointAt(g,x[0])),S.map(x=>dirAt(g,x[0])),S.map(x=>x[1]*w))}
+function trainFeats(T,w,out){const C=consist(T);let g,s,k;
+ if(w.at>=0){if(w.at>0){k=w.at-1;g=hopGeom(T,k);s=g.len}else{k=0;g=hopGeom(T,0);s=0}}
+ else{k=w.next-1;g=hopGeom(T,k);s=w.f*g.len}
+ if(s<C.tot){if(k>0){s+=hopGeom(T,k-1).len;g=pairGeom(T,k)}else s=Math.min(g.len,Math.max(s,C.tot))}
+ let s1=s;
+ for(const c of C.cars){const s0=Math.max(0,s1-c.L/1000);if(s1-s0<.002)break;
+  const ring=carRing(g,s0,s1,c.w,c.front,c.rear),mid=(s0+s1)/2,u=ugAt(g,mid),base=u?0:Math.max(.3,hvAt(g,mid));
+  const [body,stripe,roof]=LIVS[c.liv],H=c.H,lo=H*.38,st=H*.47,wt=H*.72;
+  for(const [a,b,col] of[[0,lo,body],[lo,st,stripe||T.c],[st,wt,'#24313a'],[wt,H,roof]])
+   out.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{id:T.id,u:u?1:0,col,b:base+a,h:base+b}});
+  s1=s0-.001}}
+// 在中心線左右 [o0,o1] 公尺的範圍做出長條（o 為負表示左側），用來畫橋墩、隧道口各部件
+function sideRing(g,s0,s1,o0,o1){const pts=subLine(g,s0,s1),n=pts.length,A=[],B=[];
+ pts.forEach((p,j)=>{const ss=s0+(s1-s0)*j/Math.max(1,n-1),[dx,dy]=dirAt(g,ss),cl=Math.cos(p[1]*Math.PI/180),nx=-dy,ny=dx;
+  A.push([p[0]+nx*o1*M2LAT/cl,p[1]+ny*o1*M2LAT]);B.push([p[0]+nx*o0*M2LAT/cl,p[1]+ny*o0*M2LAT])});
+ const ring=[...A,...B.reverse()];ring.push(ring[0]);return ring}
+const poly=(ring,props)=>({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:props});
+const widthOf=sys=>sys==='thsr'?12:sys==='mrt'?8:9;
+// 高架橋：上層橋面（全寬）＋下層箱型梁（約一半寬）＋橋墩
+function viaFeats(){const out=[];
+ for(const s of NET.segs){if(!s.z||!/[ek]/.test(s.z))continue;const g=segGeo(s),L=NET.lines[s.l],W=widthOf(L.sys);
+  for(let d=0;d<g.len;d+=.06){const e=Math.min(g.len,d+.06),h=hvAt(g,(d+e)/2);if(h<2.5||e-d<.002)continue;const c=subLine(g,d,e);
+   out.push(poly(ribbon(c,W),{sys:L.sys,b:h-.5,h}),poly(ribbon(c,W*.5),{sys:L.sys,b:Math.max(0,h-2.2),h:h-.5}))}
+  for(let d=.02;d<g.len;d+=.04){const h=hvAt(g,d);if(h<3.5)continue;
+   out.push(poly(ribbon(subLine(g,Math.max(0,d-.0009),Math.min(g.len,d+.0009)),2.4),{sys:L.sys,b:0,h:h-2.2}))}}
+ return out}
+// 隧道口：在地面和地下交界處畫出兩側柱、上方楣梁、兩階內縮（模擬拱形）、洞內暗面、照明燈、地面側擋土牆
+function portalFeats(){const out=[];
+ for(const s of NET.segs){if(!s.z||s.z.indexOf('u')<0||!/[gek]/.test(s.z))continue;const g=segGeo(s),L=NET.lines[s.l];
+  const W=L.sys==='thsr'?13:L.sys==='mrt'?9:10,hw=W/2;
+  for(let i=1;i<g.co.length;i++){if(g.ug[i]===g.ug[i-1])continue;
+   const sb=g.cum[i-1]+(g.cum[i]-g.cum[i-1])/2,out1=g.ug[i-1]?1:-1; // out1：往地面那一側的方向
+   if(sb<.004||sb>g.len-.004)continue;
+   const at=(d0,d1)=>[Math.max(0,Math.min(sb+d0,sb+d1)),Math.min(g.len,Math.max(sb+d0,sb+d1))];
+   const add=(d0,d1,o0,o1,b,h,k='c')=>{const [x,y]=at(d0,d1);out.push(poly(sideRing(g,x,y,o0,o1),{sys:L.sys,k,b,h}))};
+   const f=[-.0007,.0007];
+   add(...f,-hw-1.8,-hw,0,6.2);add(...f,hw,hw+1.8,0,6.2);           // 兩側柱
+   add(...f,-hw-1.8,hw+1.8,5.4,7.6);                                  // 楣梁
+   add(...f,-hw,-hw+1.2,4.6,5.4);add(...f,hw-1.2,hw,4.6,5.4);         // 拱形第一階
+   add(...f,-hw,-hw+.5,3.8,4.6);add(...f,hw-.5,hw,3.8,4.6);           // 拱形第二階
+   add(-out1*.0012,-out1*.0015,-hw,hw,0,5.4,'d');                     // 洞內暗面
+   add(...f,-hw+1.2,-hw+1.6,5,5.3,'l');add(...f,hw-1.6,hw-1.2,5,5.3,'l'); // 照明
+   add(0,out1*.015,-hw-2.6,-hw-1.8,0,3);add(0,out1*.015,hw+1.8,hw+2.6,0,3)}} // 擋土牆
+ return out}
+const hasStruct=()=>NET.segs.some(s=>s.z&&/[euk]/.test(s.z));
+
 // ---------- 地圖 ----------
 const sysFilter=()=>state.sys==='all'?['has','sys']:['==',['get','sys'],state.sys];
 function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','f-mrt');if(state.sys!=='all')el.classList.add('f-'+state.sys);
  if(!ready)return;
- map.setFilter('lines-case',sysFilter());map.setFilter('lines',sysFilter());
+ const sf=sysFilter(),zs=(op,v)=>['all',sf,[op,['get','s'],v]];
+ map.setFilter('lines-case',sf);map.setFilter('lines-el',['all',sf,['in',['get','s'],['literal',['e','k']]]]);map.setFilter('lines',zs('!=','u'));map.setFilter('lines-ug',zs('==','u'));map.setFilter('via',sf);map.setFilter('portal',sf);
+ for(const [id,tr] of[['lbl1',1],['lbl2',2],['lbl3',3]])if(map.getLayer(id))map.setFilter(id,state.sys==='all'?['==',['get','tier'],tr]:['all',['==',['get','tier'],tr],['get',state.sys]]);
  map.setFilter('stations',['all',['!=',['get','sys'],'mrt'],sysFilter()]);
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
-function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0};
- for(const T of TRIPS){if(state.sys!=='all'&&T.sys!==state.sys)continue;
+let had3d=false;
+function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[];
+ let bb=null,c=null;if(map.getZoom()>=13.5){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
+  bb=[b.getWest()-dx,b.getSouth()-dy,b.getEast()+dx,b.getNorth()+dy];c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2]}
+ for(const T of ACT[Math.floor(t)%1440]){if(state.sys!=='all'&&T.sys!==state.sys)continue;
   const w=where(T,t);if(!w)continue;n[T.sys]++;
-  feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}})}
+  feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}});
+  if(bb&&w.p[0]>bb[0]&&w.p[0]<bb[2]&&w.p[1]>bb[1]&&w.p[1]<bb[3])near.push([T,w,(w.p[0]-c[0])**2+(w.p[1]-c[1])**2])}
  map.getSource('trains').setData({type:'FeatureCollection',features:feats});
+ // 3D 車廂只畫畫面附近的車，最多 60 列（離畫面中心近的優先）
+ if(near.length||had3d){const f3=[];if(near.length>60)near.sort((a,b)=>a[2]-b[2]);
+  for(const [T,w] of near.slice(0,60))trainFeats(T,w,f3);
+  map.getSource('trains3d').setData({type:'FeatureCollection',features:f3});had3d=f3.length>0}
  $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
  if(state.follow&&state.sel!=null){const w=where(TRIPS[state.sel],t);if(w)map.jumpTo({center:w.p})}}
 
@@ -359,48 +531,84 @@ function themeMap(){if(!ready)return;const dk=dark(),k=ck();
  if(map.getLayer('bg')){map.setPaintProperty('bg','background-color',dk?'#0b161b':'#cfe0e4');
   map.setPaintProperty('land','fill-color',dk?'#18242a':'#f6f5f0');map.setPaintProperty('coast','line-color',dk?'#2a3a41':'#b3c7cc')}
  map.setPaintProperty('lines-case','line-color',dk?'#0b161b':'#ffffff');
- map.setPaintProperty('lines','line-color',['get',k]);
+ map.setPaintProperty('lines','line-color',['get',k]);map.setPaintProperty('lines-ug','line-color',['get',k]);
+ map.setPaintProperty('lines-el','line-color',dk?'#8fa3ab':'#55636b');map.setPaintProperty('via','fill-extrusion-color',dk?'#3a474d':'#c7cccf');map.setPaintProperty('portal','fill-extrusion-color',portalColor());
+ for(const id of['lbl1','lbl2','lbl3'])if(map.getLayer(id)){map.setPaintProperty(id,'text-color',dk?'#e6eef0':'#14232b');map.setPaintProperty(id,'text-halo-color',dk?'#0b161b':'#ffffff')}
  for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
  map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
- map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b')}
+ map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b');
+ if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor())}
 new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
-function addLayers(){const k=ck(),dk=dark();
- map.addSource('lines',{type:'geojson',data:{type:'FeatureCollection',features:NET.segs.map(s=>{const L=NET.lines[s.l];
-  return{type:'Feature',geometry:{type:'LineString',coordinates:s.co},properties:{sys:L.sys,c:L.c,cd:L.cd}}})}});
- map.addSource('stations',{type:'geojson',data:{type:'FeatureCollection',features:NET.stations.map((s,i)=>({type:'Feature',
-  geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))}});
- map.addSource('trains',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
- const lw=(a,b)=>['interpolate',['linear'],['zoom'],6,a,13,b];
- map.addLayer({id:'lines-case',type:'line',source:'lines',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
- map.addLayer({id:'lines',type:'line',source:'lines',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get',k],'line-width':lw(1.6,5)}});
+const portalColor=()=>['match',['get','k'],'l','#ffd36b','d','#121719',dark()?'#4a565c':'#b9bdbf'];
+function lineFeats(){const out=[];
+ for(const s of NET.segs){const L=NET.lines[s.l],pr={sys:L.sys,c:L.c,cd:L.cd};
+  if(!s.z){out.push({type:'Feature',geometry:{type:'LineString',coordinates:s.co},properties:{...pr,s:'g'}});continue}
+  let st=0;for(let i=1;i<=s.co.length;i++){if(i<s.co.length&&s.z[i]===s.z[st])continue;
+   const c=s.co.slice(Math.max(0,st-1),i);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:s.z[st]}});st=i}}
+ return out}
+function addLayers(){const k=ck(),dk=dark(),fc=f=>({type:'geojson',data:{type:'FeatureCollection',features:f}});
+ map.addSource('lines',fc(lineFeats()));
+ map.addSource('stations',fc(NET.stations.map((s,i)=>({type:'Feature',geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))));
+ map.addSource('via',fc(viaFeats()));map.addSource('portal',fc(portalFeats()));
+ map.addSource('trains',fc([]));map.addSource('trains3d',fc([]));
+ const lw=(a,b)=>['interpolate',['linear'],['zoom'],6,a,13,b],LO={'line-cap':'round','line-join':'round'};
+ // 放大到街道層級後，高架段的平面線變淡，讓 3D 橋面當主角
+ const elFade=['interpolate',['linear'],['zoom'],14,1,15.5,['case',['in',['get','s'],['literal',['e','k']]],.25,1]];
+ map.addLayer({id:'lines-case',type:'line',source:'lines',layout:LO,paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
+ map.addLayer({id:'lines-el',type:'line',source:'lines',layout:LO,filter:['in',['get','s'],['literal',['e','k']]],paint:{'line-color':dk?'#8fa3ab':'#55636b','line-width':lw(3.8,10),'line-opacity':elFade}});
+ map.addLayer({id:'lines',type:'line',source:'lines',layout:LO,filter:['!=',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':elFade}});
+ map.addLayer({id:'lines-ug',type:'line',source:'lines',layout:{'line-join':'round'},filter:['==',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':.6,'line-dasharray':[1.4,1.1]}});
  const stp={'circle-color':dk?'#18242a':'#fff','circle-stroke-color':['get',k],'circle-stroke-width':1.5,'circle-radius':lw(1.6,5)};
  map.addLayer({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
  map.addLayer({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
- const big=(a,b)=>['case',['==',['get','big'],1],a,b];
+ map.addLayer({id:'via',type:'fill-extrusion',source:'via',minzoom:13.5,paint:{'fill-extrusion-color':dk?'#3a474d':'#c7cccf','fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','h'],'fill-extrusion-opacity':.95}});
+ map.addLayer({id:'portal',type:'fill-extrusion',source:'portal',minzoom:13.5,paint:{'fill-extrusion-color':portalColor(),'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','h'],'fill-extrusion-opacity':1}});
+ const big=(a,b)=>['case',['==',['get','big'],1],a,b],fade=['interpolate',['linear'],['zoom'],13.6,1,14.3,0];
  map.addLayer({id:'sel',type:'circle',source:'trains',filter:['==',['get','id'],-1],paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(9,8),13,big(16,14)],
   'circle-color':'rgba(0,0,0,0)','circle-stroke-width':2.5,'circle-stroke-color':dk?'#fff':'#14232b'}});
  map.addLayer({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
-  'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6}})}
+  'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6,'circle-opacity':fade,'circle-stroke-opacity':fade}});
+ // 3D 車廂：地面與高架用實色，地下用半透明
+ const ex={'fill-extrusion-color':['get','col'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','h']};
+ map.addLayer({id:'tr3ug',type:'fill-extrusion',source:'trains3d',minzoom:13.5,filter:['==',['get','u'],1],paint:{...ex,'fill-extrusion-opacity':.3}});
+ map.addLayer({id:'tr3',type:'fill-extrusion',source:'trains3d',minzoom:13.5,filter:['==',['get','u'],0],paint:{...ex,'fill-extrusion-opacity':1}})}
 
-function addLabels(){const labs=[],ord={tra:0,thsr:1,mrt:2};
+function labelList(){const labs=[],ord={tra:0,thsr:1,mrt:2};
  const list=NET.stations.map((s,i)=>i).sort((a,b)=>ord[NET.stations[a].sys]-ord[NET.stations[b].sys]);
  for(const i of list){const s=NET.stations[i],p=[s.lng,s.lat];
   const hit=labs.find(l=>l.name===s.name&&hav(l.p,p)<1.5);
   if(hit){hit.sys.add(s.sys);hit.tier=Math.min(hit.tier,s.tier);continue}
   labs.push({name:s.name,text:s.sys==='thsr'?'高鐵'+s.name:s.name,p,tier:s.tier,sys:new Set([s.sys])})}
+ return labs}
+// 連得上圖磚時用地圖內建的文字圖層：會自動避開重疊，也比幾百個網頁元素省效能
+function addLabels(){const labs=labelList();
+ if(online){const dk=dark();
+  map.addSource('lbl',{type:'geojson',data:{type:'FeatureCollection',features:labs.map(l=>({type:'Feature',geometry:{type:'Point',coordinates:l.p},
+   properties:{t:l.text,tier:l.tier,tra:l.sys.has('tra'),thsr:l.sys.has('thsr'),mrt:l.sys.has('mrt')}}))}});
+  for(const [id,tier,minzoom] of[['lbl1',1,0],['lbl2',2,8.2],['lbl3',3,11.5]])
+   map.addLayer({id,type:'symbol',source:'lbl',minzoom,filter:['==',['get','tier'],tier],
+    layout:{'text-field':['get','t'],'text-font':[tier===1?'Noto Sans Bold':'Noto Sans Regular'],'text-size':tier===1?13:12,
+     'text-anchor':'left','text-offset':[.7,0],'text-padding':3,'symbol-sort-key':tier},
+    paint:{'text-color':dk?'#e6eef0':'#14232b','text-halo-color':dk?'#0b161b':'#ffffff','text-halo-width':1.6}});
+  return}
  for(const l of labs){const el=document.createElement('div');el.className=`lbl t${l.tier} `+[...l.sys].map(x=>'s-'+x).join(' ');
   el.textContent=l.text;new maplibregl.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
 function init(){addLayers();addLabels();ready=true;applyFilter();themeMap();setZ();map.on('zoom',setZ);
+ map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
+ map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
+ if(store.get('rail3d')==='1')set3d(true,false);
+ if(store.get('railxr')==='1')setXray(true);
+ map.on('moveend',()=>{if(!state.play)update()});
  $('#msg').hidden=true;
  map.on('click',e=>{const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
-  const tr=map.queryRenderedFeatures(b,{layers:['trains']});if(tr.length)return openTrip(tr[0].properties.id);
+  const tr=map.queryRenderedFeatures(b,{layers:['tr3','tr3ug','trains']});if(tr.length)return openTrip(tr[0].properties.id);
   const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
- for(const id of['trains','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
+ for(const id of['trains','tr3','tr3ug','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
  map.on('dragstart',()=>{if(state.follow){state.follow=false;const f=$('#fol');if(f)f.setAttribute('aria-pressed','false')}});
  refresh()}
@@ -416,19 +624,22 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
  $('#src').textContent=SRC==='tdx'?`資料來源：交通部 TDX · 時刻表 ${SRC_DATE}${SRC_DATE&&SRC_DATE!==today?'（不是今天的時刻表）':''} · 捷運班次依班距推算`
   :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
+ if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）';
  if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
- const URL='https://tiles.openfreemap.org/styles/positron';let online=false;
+ const URL='https://tiles.openfreemap.org/styles/positron';
  try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
- if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors';
+ if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn';
  const narrow=innerWidth<700;
  try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[120.95,23.65],zoom:narrow?6.2:7,
-  minZoom:5.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,maxBounds:[[118.5,20.8],[123.5,26.5]]})}
+  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:85,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]})}
  catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
- map.touchZoomRotate.disableRotation();map.on('load',init);
+ map.on('load',init);
  let last=performance.now(),lastUp=0,lastUi=0;
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
-  if(now-lastUp>50){update();lastUp=now}
+  // 更新頻率依縮放與速度調整：看全台時列車移動不到 1 像素，不必每 50 毫秒重畫
+  const z=ready?map.getZoom():7;let iv=z<9?220:z<12?110:50;if(state.speed>=30)iv=Math.min(iv,70);if(!state.play)iv=1000;
+  if(now-lastUp>iv){update();lastUp=now}
   if(now-lastUi>250){tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t);lastUi=now}
   requestAnimationFrame(frame)};
  requestAnimationFrame(frame);
