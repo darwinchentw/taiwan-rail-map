@@ -546,17 +546,18 @@ function dirS(g,s){const d=dirAt(g,s);
 function sweep(mb,g,S,opt){const n=S.length;if(n<2)return;
  const P=S.map(s=>{const c=pointAt(g,s),[dx,dy]=dirS(g,s),cl=Math.cos(c[1]*Math.PI/180),E=eAt(g,s),b=opt.base?opt.base(s):0;
   const o0=opt.o0(s),o1=opt.o1(s);
-  return{L:[c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT],R:[c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT],z:E+b}});
- const lv=opt.levels,top=lv[lv.length-1];
- for(const [a,b,col0] of lv){const col=col0||opt.color,C=typeof col==='function'?null:col;
-  for(let i=0;i<n-1;i++){const p=P[i],q=P[i+1],cc=C||col(S[i]);
-   const Lb0=mb.v(p.L[0],p.L[1],p.z+a),Lt0=mb.v(p.L[0],p.L[1],p.z+b),Lb1=mb.v(q.L[0],q.L[1],q.z+a),Lt1=mb.v(q.L[0],q.L[1],q.z+b);
-   const Rb0=mb.v(p.R[0],p.R[1],p.z+a),Rt0=mb.v(p.R[0],p.R[1],p.z+b),Rb1=mb.v(q.R[0],q.R[1],q.z+a),Rt1=mb.v(q.R[0],q.R[1],q.z+b);
+  return{s,L:[c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT],R:[c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT],z:E+b}});
+ // 分層的上下緣可以是固定值，也可以是隨位置變化的函式（例如從地面一路填到橋面）
+ const lv=opt.levels,val=(v,s)=>typeof v==='function'?v(s):v;
+ lv.forEach(([a0,b0,col0],li)=>{const col=col0||opt.color,C=typeof col==='function'?null:col;
+  for(let i=0;i<n-1;i++){const p=P[i],q=P[i+1],cc=C||col(S[i]),ap=val(a0,p.s),bp=val(b0,p.s),aq=val(a0,q.s),bq=val(b0,q.s);
+   const Lb0=mb.v(p.L[0],p.L[1],p.z+ap),Lt0=mb.v(p.L[0],p.L[1],p.z+bp),Lb1=mb.v(q.L[0],q.L[1],q.z+aq),Lt1=mb.v(q.L[0],q.L[1],q.z+bq);
+   const Rb0=mb.v(p.R[0],p.R[1],p.z+ap),Rt0=mb.v(p.R[0],p.R[1],p.z+bp),Rb1=mb.v(q.R[0],q.R[1],q.z+aq),Rt1=mb.v(q.R[0],q.R[1],q.z+bq);
    mb.quad(Lb0,Lb1,Lt1,Lt0,cc);mb.quad(Rb0,Rb1,Rt1,Rt0,cc);
-   if(opt.top!==false&&b===top[1])mb.quad(Lt0,Lt1,Rt1,Rt0,cc);
-   if(opt.bottom&&a===lv[0][0])mb.quad(Lb0,Lb1,Rb1,Rb0,cc)}
-  if(opt.caps!==false)for(const p of[P[0],P[n-1]]){const cc=C||col(S[0]);
-   mb.quad(mb.v(p.L[0],p.L[1],p.z+a),mb.v(p.L[0],p.L[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+a),cc)}}}
+   if(opt.top!==false&&li===lv.length-1)mb.quad(Lt0,Lt1,Rt1,Rt0,cc);
+   if(opt.bottom&&li===0)mb.quad(Lb0,Lb1,Rb1,Rb0,cc)}
+  if(opt.caps!==false)for(const p of[P[0],P[n-1]]){const cc=C||col(S[0]),a=val(a0,p.s),b=val(b0,p.s);
+   mb.quad(mb.v(p.L[0],p.L[1],p.z+a),mb.v(p.L[0],p.L[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+a),cc)}})}
 // 取樣點：幾何頂點＋坡道細分＋直線段合併（高度和方向都沒變的點可以省略）
 function samples(g,s0,s1,hfun,maxStep){const S=[s0];
  for(let i=idxAt(g,s0);i<g.cum.length&&g.cum[i]<s1;i++)if(g.cum[i]>s0)S.push(g.cum[i]);S.push(s1);
@@ -620,7 +621,7 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
- const BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
+ const WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
  const haveTracks=TRK.ways.length>0;
  for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
@@ -632,9 +633,12 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
    const S=samples(g,a,b,hz);
    sweep(mb,g,S,{o0:()=>o0,o1:()=>o1,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
+   // 坡道與路堤：橋面以下一路填到地面（擋土牆），不會懸空
+   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||(s.z&&s.z[i]==='k'))).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
+    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>o0+.3,o1:()=>o1-.3,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
    for(const [c,d] of runs(g,i=>g.hv[i]>2.6).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>mid-half/2,o1:()=>mid+half/2,base:x=>hv(x),levels:[[-2.2,-.5,GIR]],top:false,bottom:true});
-   for(let x=a+.02;x<b;x+=.05){const h=hv(x);if(h<3.6)continue;
+   for(let x=a+.015;x<b;x+=.035){const h=hv(x);if(h<4)continue; // 橋墩每 35 公尺一支，從地面頂到箱型梁
     sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[0,h-2.2,PIER]]})}}
   // 沒有實際軌道資料的路段：照原本的方式畫雙線
   if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
@@ -659,7 +663,9 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   // 不在我們路網旁邊的高架軌道（例如路網沒有的路線），自己補一段橋面
   if(!W.near&&(W.st==='e'||W.st==='k'))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz);
    sweep(mb,g,S,{o0:()=>-2.4,o1:()=>2.4,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
-   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>3.6)sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-.9,o1:()=>.9,base:()=>0,levels:[[0,h-.5,PIER]]})}}
+   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||W.st==='k')).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
+    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
+   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>=4)sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-.9,o1:()=>.9,base:()=>0,levels:[[0,h-.5,PIER]]})}}
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
   for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
