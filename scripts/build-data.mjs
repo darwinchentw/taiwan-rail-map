@@ -335,18 +335,19 @@ class CorridorIndex {
   }
 }
 // 把路線中心線移到實際軌道群的正中間（兩端車站位置不動，位移做平滑避免抖動）
-function snapLine(co, corr, ty) {
+function snapLine(co, corr, ty, freeEnds = false) {
   const n = co.length, m = new Array(n).fill(null), ext = [], dirs = [];
   for (let i = 0; i < n; i++) {
     const d = dirOf(co[Math.max(0, i - 1)], co[Math.min(n - 1, i + 1)]); dirs.push(d);
-    if (i === 0 || i === n - 1) { m[i] = 0; continue; }
+    if ((i === 0 || i === n - 1) && !freeEnds) { m[i] = 0; continue; }
     const cl = corr.cluster(co[i], d, ty);
     if (cl && Math.abs(cl.mean) < 0.025) { m[i] = cl.mean; ext[i] = [cl.lo, cl.hi]; }
   }
   let found = 0; for (let i = 1; i < n - 1; i++) if (m[i] != null) found++;
   let last = 0;
   for (let i = 1; i < n; i++) if (m[i] != null) { for (let j = last + 1; j < i; j++) m[j] = m[last] + (m[i] - m[last]) * (j - last) / (i - last); last = i; }
-  const sm = m.map((_, i) => { if (i === 0 || i === n - 1) return 0; let t = 0, c = 0; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) { t += m[k]; c++; } return t / c; });
+  if (freeEnds) { if (m[0] == null) m[0] = 0; if (m[n - 1] == null) m[n - 1] = 0; }
+  const sm = m.map((_, i) => { if ((i === 0 || i === n - 1) && !freeEnds) return 0; let t = 0, c = 0; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) { t += m[k]; c++; } return t / c; });
   const lo = [], hi = [];
   for (let i = 1; i < n - 1; i++) if (ext[i]) { lo.push(ext[i][0] - sm[i]); hi.push(ext[i][1] - sm[i]); }
   lo.sort((a, b) => a - b); hi.sort((a, b) => a - b);
@@ -451,43 +452,51 @@ class Net {
   // 所有路段建好後：車站與路線移到實際軌道上，再判斷隧道／高架並壓縮
   finish() {
     const tyOf = ln => ({ tra: 'r', thsr: 'h', mrt: 'm' })[this.lines[ln].sys], corr = this.corr;
-    let moved = 0;
-    if (corr) {
-      const done = new Set();
-      for (const s of this.segs) for (const [n, end] of [[s.a, 0], [s.b, 1]]) {
-        if (done.has(n)) continue; done.add(n);
-        const st = this.stations[n], c = s.c, d = end ? dirOf(c[c.length - 2], c[c.length - 1]) : dirOf(c[0], c[1]);
-        const cl = corr.cluster([st.lng, st.lat], d, tyOf(s.l));
-        if (cl && Math.abs(cl.mean) < 0.08) { const p = offsetPt([st.lng, st.lat], d, cl.mean); st.lng = p[0]; st.lat = p[1]; moved++; }
-      }
-    }
-    let covered = 0, routed = 0, tried = 0;
+    let moved = 0, covered = 0, routed = 0, tried = 0;
     const side = ln => this.lines[ln].sys === 'mrt' ? -1 : 1; // 行車側：台鐵、高鐵靠左，捷運靠右
+    this.diag = [];
+    // 1. 每個路段貼合實際軌道（兩端也一起移）
     for (const s of this.segs) {
       let co = s.c.slice(); co[0] = [this.stations[s.a].lng, this.stations[s.a].lat]; co[co.length - 1] = [this.stations[s.b].lng, this.stations[s.b].lat];
-      const ty = tyOf(s.l);
-      // 貼合兩次：第一次先拉近，第二次用已經貼近的方向再找一次，結果更準
-      if (corr) { let r = snapLine(co, corr, ty); r = snapLine(densify(r.co, 0.02), corr, ty); co = r.co; s.o = r.cover >= 0.6 ? 1 : 0; s.w = r.w; covered += s.o; }
-      const zs = assignStructure(co, this.osm, ty);
-      // 在實際軌道網上找兩個方向的路徑，並算出沿線高度
+      if (corr) { let r = snapLine(co, corr, tyOf(s.l), true); r = snapLine(densify(r.co, 0.02), corr, tyOf(s.l), true); co = r.co; s.o = r.cover >= 0.6 ? 1 : 0; s.w = r.w; covered += s.o; }
+      s._co = co;
+    }
+    // 2. 車站位置 = 兩側路段貼合後端點的平均（不會再出現路線拐去車站又折回來的 V 字）
+    if (corr) {
+      const acc = new Map(), add = (n, p) => { if (!acc.has(n)) acc.set(n, []); acc.get(n).push(p); };
+      for (const s of this.segs) if (s.o) { add(s.a, s._co[0]); add(s.b, s._co[s._co.length - 1]); }
+      for (const [n, ps] of acc) { const st = this.stations[n], lng = ps.reduce((t, p) => t + p[0], 0) / ps.length, lat = ps.reduce((t, p) => t + p[1], 0) / ps.length;
+        if (km([st.lng, st.lat], [lng, lat]) < 0.3) { st.lng = lng; st.lat = lat; moved++; } }
+      for (const s of this.segs) { s._co[0] = [this.stations[s.a].lng, this.stations[s.a].lat]; s._co[s._co.length - 1] = [this.stations[s.b].lng, this.stations[s.b].lat]; }
+    }
+    // 3. 結構、實際軌道路徑、高度、壓縮
+    for (const s of this.segs) {
+      const co = s._co; delete s._co;
+      const ty = tyOf(s.l), zs = assignStructure(co, this.osm, ty), n = co.length;
       if (this.tnet) {
-        const n = co.length, hA = dirOf(co[0], co[Math.min(3, n - 1)]), hB = dirOf(co[Math.max(0, n - 4)], co[n - 1]), neg = d => [-d[0], -d[1]];
-        const maxKm = lengthOf(co) * 2.5 + 1.5;
-        s.tp = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb]) => {
-          tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm); if (!r) return null; routed++;
+        // 車站附近的行進方向取約 150 公尺的範圍，避免路線在車站附近的小彎讓方向判斷出錯
+        const idxAt = (from, back) => { let d = 0, i = from; while (back ? i > 0 : i < n - 1) { const j = back ? i - 1 : i + 1; d += km(co[i], co[j]); i = j; if (d > 0.15) break; } return i; };
+        const hA = dirOf(co[0], co[idxAt(0, false)]), hB = dirOf(co[idxAt(n - 1, true)], co[n - 1]), neg = d => [-d[0], -d[1]];
+        const maxKm = lengthOf(co) * 2.5 + 1.5, nm = this.stations[s.a].name + '-' + this.stations[s.b].name;
+        s.tp = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb], dir) => {
+          tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm);
+          if (!r || r.fail) { this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
+          routed++;
           const pf = profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h);
           return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, full: pf };
         });
         if (!s.tp[0] && !s.tp[1]) s.tp = null;
       }
-      // 路線中心線的高度：取兩個方向實際軌道路徑在附近的平均
       let hz = null;
       if (s.tp) {
+        // 路線中心線的高度：取兩個方向實際軌道路徑在附近的平均
         hz = co.map(p => { let t = 0, c = 0; for (const tp of s.tp) { if (!tp) continue; let bd = 0.015, bh = null; for (let i = 0; i < tp.full.co.length; i++) { const d = km(p, tp.full.co[i]); if (d < bd) { bd = d; bh = tp.full.h[i]; } } if (bh != null) { t += bh; c++; } } return c ? t / c : null; });
         let last = -1; for (let i = 0; i < hz.length; i++) if (hz[i] != null) { for (let j = last + 1; j < i; j++) hz[j] = last < 0 ? hz[i] : hz[last] + (hz[i] - hz[last]) * (j - last) / (i - last); last = i; }
         if (last < 0) hz = null; else for (let j = last + 1; j < hz.length; j++) hz[j] = hz[last];
         for (const tp of s.tp) if (tp) delete tp.full;
       }
+      // 沒有實際軌道路徑的路段：用同一套高度模型直接算路線中心線，讓橋面、軌道、列車的高度一致
+      if (!hz && this.dem) { const pf = profile({ co, st: zs.split(''), layer: co.map(() => 0) }, this.dem, ty); hz = pf.orig.map(i => pf.h[i]); }
       if (hz) {
         // 依結構分段壓縮，保留結構變換的位置
         const oc = [], oz = [], oh = []; let st0 = 0;
@@ -711,8 +720,12 @@ if (osm) {
   // 軌道高度：取旁邊列車路徑的高度（15 公尺內），沒有的話依結構給預設值
   const pg = new Map(), pk = p => Math.floor(p[0] * KX / 0.05) + ',' + Math.floor(p[1] * KY / 0.05);
   for (const s of net.segs) for (const tp of s.tp || []) if (tp) tp.c.forEach((p, i) => { const k = pk(p); if (!pg.has(k)) pg.set(k, []); pg.get(k).push([p, tp.h[i]]); });
+  // 沒有列車路徑的地方，用路線中心線的高度（同一套高度模型），軌道才會貼在橋面上
+  const rg = new Map(); for (const s of net.segs) if (s.hz) for (let i = 1; i < s.c.length; i++) { const a = s.c[i - 1], b = s.c[i], n = Math.max(1, Math.ceil(km(a, b) / 0.02)); for (let j = 0; j <= n; j++) { const p = [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n], k = pk(p); if (!rg.has(k)) rg.set(k, []); rg.get(k).push([p, s.hz[i - 1] + (s.hz[i] - s.hz[i - 1]) * j / n]); } }
   const hAt = (p, st) => { const x = Math.floor(p[0] * KX / 0.05), y = Math.floor(p[1] * KY / 0.05); let bd = 0.015, bh = null;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [q, h] of pg.get((x + i) + ',' + (y + j)) || []) { const d = km(p, q); if (d < bd) { bd = d; bh = h; } }
+    if (bh != null) return bh;
+    bd = 0.02; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [q, h] of rg.get((x + i) + ',' + (y + j)) || []) { const d = km(p, q); if (d < bd) { bd = d; bh = h; } }
     return bh ?? ({ e: 8, k: 5, u: -12, g: 0 })[st]; };
   for (const [ty, st, co0, svc, gauge] of osm) {
     const co = simplify(co0, 0.0008); nTrk++;
@@ -734,6 +747,12 @@ if (osm) {
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
 if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+// 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
+if (net.diag) {
+  await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
+  const by = {}; for (const d of net.diag) { const k = d.sys + ' ' + d.fail; by[k] = (by[k] || 0) + 1; }
+  if (net.diag.length) console.log('找不到路徑的原因：' + Object.entries(by).map(([k, v]) => `${k} ${v}`).join('、') + '（詳細列表在 docs/data/debug/routing.json）');
+}
 if (dem) console.log(`地形高度：${dem.tiles.size - dem.missing.size} 塊地形圖磚可用${dem.missing.size ? `，${dem.missing.size} 塊缺少（那些地方高度只用相對值）` : ''}`);
 
 for (const w of [...new Set(warn)].slice(0, 20)) console.warn('  注意：' + w);

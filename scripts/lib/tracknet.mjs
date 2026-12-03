@@ -51,36 +51,42 @@ export class TrackNet {
     for (const n of adj.keys()) for (const m of adj.get(n)) if (!seen.has(ekey(n, m))) add(walk(n, m)); // 沒有道岔的環狀軌道
   }
   // 沿連結的行進方向（dir +1 由起點往終點）在端點的切線
-  tanEnd(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(c[n - 2], c[n - 1]) : unit(c[1], c[0]); }
-  tanStart(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(c[0], c[1]) : unit(c[n - 1], c[n - 2]); }
+  // 端點切線取約 30 公尺的範圍，避免 OSM 線條在端點的小抖動讓轉角判斷出錯
+  far(L, fromEnd) { const lk = this.links[L], c = lk.co, n = c.length; if (!fromEnd) { let i = 1; while (i < n - 1 && lk.cum[i] < 0.03) i++; return c[i]; } let i = n - 2; while (i > 0 && lk.len - lk.cum[i] < 0.03) i--; return c[i]; }
+  tanEnd(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(this.far(L, 1), c[n - 1]) : unit(this.far(L, 0), c[0]); }
+  tanStart(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(c[0], this.far(L, 0)) : unit(c[n - 1], this.far(L, 1)); }
   // 在車站附近找列車該走的軌道：同類型、和行進方向平行；在同一群平行軌道（中心 8 公尺內）裡，
   // 選最靠行車側的那條（台鐵、高鐵靠左，捷運靠右）。不受路線中心線偏一兩公尺影響。回傳排序後的候選
-  candidates(p, h, ty, side) {
+  candidates(p, h, ty, side, alt) {
     const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), per = new Map();
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
-      const lk = this.links[L]; if (lk.ty !== ty) continue;
+    // 搜尋範圍 150 公尺：TDX 車站座標常在站房，離軌道可能上百公尺
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+      const lk = this.links[L]; if (lk.ty !== ty && lk.ty !== alt) continue;
       const t = unit(a, b), dot = t[0] * h[0] + t[1] * h[1]; if (Math.abs(dot) < 0.85) continue;
       const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy;
       const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), px = ax + dx * u, py = ay + dy * u;
-      const d = Math.hypot(px - x, py - y); if (d > 0.04) continue;
+      const d = Math.hypot(px - x, py - y); if (d > 0.15) continue;
       const o = ((px - x) * -h[1] + (py - y) * h[0]) * 1000; // 公尺，左正
-      const c = { L, s: s0 + Math.sqrt(L2) * u, dir: dot > 0 ? 1 : -1, o, d };
+      const c = { L, s: s0 + Math.sqrt(L2) * u, dir: dot > 0 ? 1 : -1, o, d, alt: lk.ty !== ty };
       if (!per.has(L) || d < per.get(L).d) per.set(L, c);
     }
     const list = [...per.values()]; if (!list.length) return [];
     const mid = list.reduce((m, c) => Math.abs(c.o) < Math.abs(m.o) ? c : m).o; // 最靠近中心的那條當作這群軌道的位置
-    for (const c of list) c.score = (Math.abs(c.o - mid) > 8 ? 200 : 0) - c.o * side + (this.links[c.L].svc ? 40 : 0);
+    for (const c of list) c.score = (Math.abs(c.o - mid) > 8 ? 200 : 0) - c.o * side + (this.links[c.L].svc ? 40 : 0) + (c.alt ? 300 : 0) + c.d * 300;
     return list.sort((a, b) => a.score - b.score);
   }
   project(p, h, ty, side) { return this.candidates(p, h, ty, side)[0] || null; }
   // 兩站之間在實際軌道上的路徑；找不到回傳 null
   // 起點、終點各取前三名候選軌道，依序嘗試，回傳第一個走得通的
+  // 另一種類型也接受（高鐵軌道在 OSM 可能沒標 highspeed、部分捷運標成一般鐵路），但分數較差
   route(A, hA, B, hB, ty, side, maxKm) {
-    const SA = this.candidates(A, hA, ty, side).slice(0, 3), SB = this.candidates(B, hB, ty, side).slice(0, 3);
+    const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null;
+    const SA = this.candidates(A, hA, ty, side, alt).slice(0, 4), SB = this.candidates(B, hB, ty, side, alt).slice(0, 4);
+    if (!SA.length || !SB.length) return { fail: !SA.length ? 'no-start' : 'no-goal', nA: SA.length, nB: SB.length };
     const pairs = []; for (const s of SA) for (const g of SB) pairs.push([s.score + g.score, s, g]);
     pairs.sort((a, b) => a[0] - b[0]);
     for (const [, s, g] of pairs) { const r = this.route1(s, g, maxKm); if (r) return r; }
-    return null;
+    return { fail: 'no-path', nA: SA.length, nB: SB.length, reach: this.lastReach };
   }
   route1(s, g, maxKm) {
     const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1);
@@ -89,8 +95,9 @@ export class TrackNet {
     const dist = new Map(), prev = new Map(), h = [];
     const k0 = s.L + ':' + s.dir, c0 = s.dir > 0 ? len(s.L) - s.s : s.s;
     dist.set(k0, c0); heapPush(h, [c0, s.L, s.dir]);
+    this.lastReach = 0;
     while (h.length) {
-      const [c, L, dir] = heapPop(h);
+      const [c, L, dir] = heapPop(h); this.lastReach = Math.max(this.lastReach, c);
       if (c >= bestCost || c > maxKm) break;
       if (c > dist.get(L + ':' + dir)) continue;
       const lk = this.links[L], n = dir > 0 ? lk.n1 : lk.n0, t = this.tanEnd(L, dir);
@@ -141,10 +148,10 @@ const DEPTH = layer => layer <= -3 ? 28 : layer === -2 ? 20 : 12;               
 // 都市高架／地下：地面高度＋固定高度，前後用坡度上限做坡道
 // 山區橋梁／隧道：軌道用直線連接兩端的地面高度（跨過山谷、穿過山體）
 export function profile(path, dem, ty) {
-  const P = [], C = [], LY = [];
+  const P = [], C = [], LY = [], orig = [];
   for (let i = 0; i < path.co.length; i++) {
     if (i) { const a = path.co[i - 1], b = path.co[i], n = Math.max(1, Math.ceil(km(a, b) / 0.02)); for (let j = 1; j < n; j++) { P.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); C.push(path.st[i - 1]); LY.push(path.layer[i - 1]); } }
-    P.push(path.co[i]); C.push(path.st[i]); LY.push(path.layer[i]);
+    orig.push(P.length); P.push(path.co[i]); C.push(path.st[i]); LY.push(path.layer[i]);
   }
   const n = P.length, S = [0]; for (let i = 1; i < n; i++) S.push(S[i - 1] + km(P[i - 1], P[i]) * 1000);
   let G = P.map(p => dem ? dem.elev(p[0], p[1]) : null);
@@ -180,7 +187,7 @@ export function profile(path, dem, ty) {
   const F = T.map((t, i) => !urban[i] ? t : Math.max(Math.min(t, up[i]), dn[i])); // 坡度不超過上限
   const Fs = F.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) { t += F[k]; c++; } return t / c; });
   const h = Fs.map((f, i) => C[i] === 'g' && Math.abs(f - G[i]) < 0.3 ? 0 : Math.round((f - G[i]) * 10) / 10);
-  return { co: P, h, st: C };
+  return { co: P, h, st: C, orig };
 }
 
 // 壓縮路徑：平面誤差 0.5 公尺、高度誤差 0.15 公尺以內的點可以省略
