@@ -1,0 +1,204 @@
+// 實際軌道網：把 OpenStreetMap 的每一條軌道在共用節點（道岔、端點）接起來，
+// 讓列車可以在真的軌道上找路徑；並依地形、結構、坡度上限算出每一點的軌道高度
+
+const KX = 111.32 * Math.cos(23.7 * Math.PI / 180), KY = 110.57; // 經緯度→公里
+const km = (a, b) => Math.hypot((b[0] - a[0]) * KX, (b[1] - a[1]) * KY);
+const unit = (a, b) => { const x = (b[0] - a[0]) * KX, y = (b[1] - a[1]) * KY, l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+const ekey = (a, b) => a < b ? a + '-' + b : b + '-' + a;
+const TURN = Math.cos(35 * Math.PI / 180); // 經過道岔時最多轉 35 度，不能急轉或折返
+
+function heapPush(h, x) { h.push(x); let i = h.length - 1; while (i) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } }
+function heapPop(h) {
+  const top = h[0], last = h.pop();
+  if (h.length) { h[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < h.length && h[l][0] < h[m][0]) m = l; if (r < h.length && h[r][0] < h[m][0]) m = r; if (m === i) break; [h[m], h[i]] = [h[i], h[m]]; i = m; } }
+  return top;
+}
+
+export class TrackNet {
+  // ways：[類型, 結構, 座標, 股道, 軌距, 節點編號, 層數]
+  constructor(ways) {
+    const pos = new Map(), adj = new Map(), info = new Map();
+    for (const [ty, st, co, svc, gauge, nodes, layer] of ways) {
+      if (!nodes || nodes.length !== co.length) continue;
+      for (let i = 0; i < nodes.length; i++) { pos.set(nodes[i], co[i]); if (!adj.has(nodes[i])) adj.set(nodes[i], new Set()); }
+      for (let i = 1; i < nodes.length; i++) {
+        const a = nodes[i - 1], b = nodes[i]; if (a === b) continue;
+        adj.get(a).add(b); adj.get(b).add(a); info.set(ekey(a, b), { st, layer: layer || 0, ty, svc });
+      }
+    }
+    this.links = []; this.ends = new Map(); this.grid = new Map();
+    const isJ = n => adj.get(n).size !== 2, seen = new Set();
+    const walk = (s, nx) => { const nodes = [s, nx]; let prev = s, cur = nx; while (!isJ(cur) && cur !== s) { const nb = [...adj.get(cur)].find(x => x !== prev); prev = cur; cur = nb; nodes.push(cur); } return nodes; };
+    const add = nodes => {
+      for (let i = 1; i < nodes.length; i++) seen.add(ekey(nodes[i - 1], nodes[i]));
+      const co = nodes.map(n => pos.get(n)), E = nodes.slice(1).map((n, i) => info.get(ekey(nodes[i], n)));
+      const cum = [0]; for (let i = 1; i < co.length; i++) cum.push(cum[i - 1] + km(co[i - 1], co[i]));
+      const L = { co, E, cum, len: cum[cum.length - 1], ty: E[0].ty, svc: E.filter(e => e.svc).length > E.length / 2 ? 1 : 0, n0: nodes[0], n1: nodes[nodes.length - 1] };
+      const id = this.links.length; this.links.push(L);
+      for (const [n, end] of [[L.n0, 0], [L.n1, 1]]) { if (!this.ends.has(n)) this.ends.set(n, []); this.ends.get(n).push([id, end]); }
+      // 空間索引：每段切成 50 公尺以內的小段，依中點放進 100 公尺格子
+      for (let i = 1; i < co.length; i++) {
+        const a = co[i - 1], b = co[i], n = Math.max(1, Math.ceil(km(a, b) / 0.05));
+        for (let j = 0; j < n; j++) {
+          const p = [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n], q = [a[0] + (b[0] - a[0]) * (j + 1) / n, a[1] + (b[1] - a[1]) * (j + 1) / n];
+          const k = Math.floor((p[0] + q[0]) / 2 * KX / 0.1) + ',' + Math.floor((p[1] + q[1]) / 2 * KY / 0.1);
+          if (!this.grid.has(k)) this.grid.set(k, []);
+          this.grid.get(k).push([id, i, p, q, cum[i - 1] + km(a, p)]);
+        }
+      }
+    };
+    for (const n of adj.keys()) if (isJ(n)) for (const m of adj.get(n)) if (!seen.has(ekey(n, m))) add(walk(n, m));
+    for (const n of adj.keys()) for (const m of adj.get(n)) if (!seen.has(ekey(n, m))) add(walk(n, m)); // 沒有道岔的環狀軌道
+  }
+  // 沿連結的行進方向（dir +1 由起點往終點）在端點的切線
+  tanEnd(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(c[n - 2], c[n - 1]) : unit(c[1], c[0]); }
+  tanStart(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(c[0], c[1]) : unit(c[n - 1], c[n - 2]); }
+  // 在車站附近找列車該走的軌道：同類型、和行進方向平行；在同一群平行軌道（中心 8 公尺內）裡，
+  // 選最靠行車側的那條（台鐵、高鐵靠左，捷運靠右）。不受路線中心線偏一兩公尺影響。回傳排序後的候選
+  candidates(p, h, ty, side) {
+    const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), per = new Map();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+      const lk = this.links[L]; if (lk.ty !== ty) continue;
+      const t = unit(a, b), dot = t[0] * h[0] + t[1] * h[1]; if (Math.abs(dot) < 0.85) continue;
+      const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy;
+      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), px = ax + dx * u, py = ay + dy * u;
+      const d = Math.hypot(px - x, py - y); if (d > 0.04) continue;
+      const o = ((px - x) * -h[1] + (py - y) * h[0]) * 1000; // 公尺，左正
+      const c = { L, s: s0 + Math.sqrt(L2) * u, dir: dot > 0 ? 1 : -1, o, d };
+      if (!per.has(L) || d < per.get(L).d) per.set(L, c);
+    }
+    const list = [...per.values()]; if (!list.length) return [];
+    const mid = list.reduce((m, c) => Math.abs(c.o) < Math.abs(m.o) ? c : m).o; // 最靠近中心的那條當作這群軌道的位置
+    for (const c of list) c.score = (Math.abs(c.o - mid) > 8 ? 200 : 0) - c.o * side + (this.links[c.L].svc ? 40 : 0);
+    return list.sort((a, b) => a.score - b.score);
+  }
+  project(p, h, ty, side) { return this.candidates(p, h, ty, side)[0] || null; }
+  // 兩站之間在實際軌道上的路徑；找不到回傳 null
+  // 起點、終點各取前三名候選軌道，依序嘗試，回傳第一個走得通的
+  route(A, hA, B, hB, ty, side, maxKm) {
+    const SA = this.candidates(A, hA, ty, side).slice(0, 3), SB = this.candidates(B, hB, ty, side).slice(0, 3);
+    const pairs = []; for (const s of SA) for (const g of SB) pairs.push([s.score + g.score, s, g]);
+    pairs.sort((a, b) => a[0] - b[0]);
+    for (const [, s, g] of pairs) { const r = this.route1(s, g, maxKm); if (r) return r; }
+    return null;
+  }
+  route1(s, g, maxKm) {
+    const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1);
+    let best = null, bestCost = Infinity;
+    if (s.L === g.L && s.dir === g.dir && (g.s - s.s) * s.dir > 0) { best = [[s.L, s.dir]]; bestCost = Math.abs(g.s - s.s); }
+    const dist = new Map(), prev = new Map(), h = [];
+    const k0 = s.L + ':' + s.dir, c0 = s.dir > 0 ? len(s.L) - s.s : s.s;
+    dist.set(k0, c0); heapPush(h, [c0, s.L, s.dir]);
+    while (h.length) {
+      const [c, L, dir] = heapPop(h);
+      if (c >= bestCost || c > maxKm) break;
+      if (c > dist.get(L + ':' + dir)) continue;
+      const lk = this.links[L], n = dir > 0 ? lk.n1 : lk.n0, t = this.tanEnd(L, dir);
+      for (const [L2, end2] of this.ends.get(n) || []) {
+        if (L2 === L && (end2 === 1) === (dir > 0)) continue;
+        const d2 = end2 === 0 ? 1 : -1, t2 = this.tanStart(L2, d2);
+        if (t[0] * t2[0] + t[1] * t2[1] < TURN) continue;
+        if (L2 === g.L && d2 === g.dir) {
+          const tot = c + (d2 > 0 ? g.s : len(L2) - g.s);
+          if (tot < bestCost) { bestCost = tot; best = { end: [L2, d2], from: L + ':' + dir }; }
+          continue;
+        }
+        const k2 = L2 + ':' + d2, nc = c + cost(L2);
+        if (nc < (dist.get(k2) ?? Infinity)) { dist.set(k2, nc); prev.set(k2, L + ':' + dir); heapPush(h, [nc, L2, d2]); }
+      }
+    }
+    if (!best) return null;
+    let seq;
+    if (Array.isArray(best)) seq = best;
+    else { seq = [best.end]; for (let k = best.from; k; k = prev.get(k)) { const [L, d] = k.split(':').map(Number); seq.push([L, d]); if (k === k0) break; } seq.reverse(); }
+    // 組出折線與每個頂點的結構、層數
+    const co = [], st = [], layer = [];
+    seq.forEach(([L, d], i) => {
+      const lk = this.links[L], a = i === 0 ? s.s : (d > 0 ? 0 : lk.len), b = i === seq.length - 1 ? g.s : (d > 0 ? lk.len : 0);
+      const pts = this.sub(L, a, b);
+      for (let j = co.length ? 1 : 0; j < pts.length; j++) { co.push(pts[j].p); st.push(pts[j].e.st); layer.push(pts[j].e.layer); }
+    });
+    return co.length > 1 ? { co, st, layer } : null;
+  }
+  // 連結上從 a 到 b（公里）的一段，a>b 表示反方向
+  sub(L, a, b) {
+    const lk = this.links[L], out = [], at = s => { let i = 1; while (i < lk.cum.length - 1 && lk.cum[i] < s) i++; const f = (s - lk.cum[i - 1]) / ((lk.cum[i] - lk.cum[i - 1]) || 1), p = lk.co[i - 1], q = lk.co[i]; return { p: [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f], e: lk.E[i - 1] }; };
+    out.push(at(a));
+    if (a < b) { for (let i = 0; i < lk.co.length; i++) if (lk.cum[i] > a && lk.cum[i] < b) out.push({ p: lk.co[i], e: lk.E[Math.min(i, lk.E.length - 1)] }); }
+    else { for (let i = lk.co.length - 1; i >= 0; i--) if (lk.cum[i] < a && lk.cum[i] > b) out.push({ p: lk.co[i], e: lk.E[Math.max(0, i - 1)] }); }
+    out.push(at(b));
+    return out;
+  }
+}
+
+// ---------------------------------------------------------------- 高度
+
+const GRADE = { r: 0.025, h: 0.035, m: 0.04 }; // 坡度上限（台鐵、高鐵、捷運）
+const ELEV_H = (st, layer) => st === 'k' ? 5 : layer >= 2 ? 15 : 8;                               // 都市高架離地高度
+const DEPTH = layer => layer <= -3 ? 28 : layer === -2 ? 20 : 12;                                  // 都市地下深度
+
+// 沿路徑每 20 公尺取一點，算出軌道離地的相對高度（公尺，地下為負）
+// 都市高架／地下：地面高度＋固定高度，前後用坡度上限做坡道
+// 山區橋梁／隧道：軌道用直線連接兩端的地面高度（跨過山谷、穿過山體）
+export function profile(path, dem, ty) {
+  const P = [], C = [], LY = [];
+  for (let i = 0; i < path.co.length; i++) {
+    if (i) { const a = path.co[i - 1], b = path.co[i], n = Math.max(1, Math.ceil(km(a, b) / 0.02)); for (let j = 1; j < n; j++) { P.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); C.push(path.st[i - 1]); LY.push(path.layer[i - 1]); } }
+    P.push(path.co[i]); C.push(path.st[i]); LY.push(path.layer[i]);
+  }
+  const n = P.length, S = [0]; for (let i = 1; i < n; i++) S.push(S[i - 1] + km(P[i - 1], P[i]) * 1000);
+  let G = P.map(p => dem ? dem.elev(p[0], p[1]) : null);
+  if (G.every(v => v == null)) G = G.map(() => 0);
+  let last = -1; for (let i = 0; i < n; i++) if (G[i] != null) { for (let j = last + 1; j < i; j++) G[j] = last < 0 ? G[i] : G[last] + (G[i] - G[last]) * (j - last) / (i - last); last = i; }
+  for (let j = last + 1; j < n; j++) G[j] = G[last];
+  G = G.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - 5); k <= Math.min(n - 1, i + 5); k++) { t += G[k]; c++; } return t / c; }); // 100 公尺平滑
+  const Gl = G.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - 25); k <= Math.min(n - 1, i + 25); k++) { t += G[k]; c++; } return t / c; });
+  const g = GRADE[ty] || 0.03, T = G.slice(), urban = new Array(n).fill(false);
+  for (let a = 0; a < n;) {
+    let b = a; while (b + 1 < n && C[b + 1] === C[a]) b++;
+    const c = C[a];
+    if (c !== 'g') {
+      const ly = Math.round(LY.slice(a, b + 1).reduce((x, y) => x + y, 0) / (b - a + 1));
+      const H = c === 'u' ? -DEPTH(ly) : ELEV_H(c, ly);
+      const A = a > 0 ? G[a - 1] : G[a] + H, B = b < n - 1 ? G[b + 1] : G[b] + H, sA = a > 0 ? S[a - 1] : S[a], sB = b < n - 1 ? S[b + 1] : S[b];
+      const lin = i => A + (B - A) * (S[i] - sA) / ((sB - sA) || 1);
+      let m = 0; for (let i = a; i <= b; i++) m += (lin(i) - G[i]); m /= (b - a + 1);
+      const natural = c === 'u' ? m < -(DEPTH(ly) + 3) : m > ELEV_H(c, ly);             // 山區：直線本身就已經比固定高度更深／更高
+      for (let i = a; i <= b; i++) {
+        if (natural) T[i] = c === 'u' ? Math.min(lin(i), G[i] - 2) : Math.max(lin(i), G[i] + 3);
+        else { T[i] = c === 'u' ? Math.min(Gl[i], G[i]) + H : Math.max(Gl[i] + H, G[i] + 3); urban[i] = true; } // 都市結構：用約 1 公里平滑的地面，窄谷、河道不會讓橋面跟著陷下去
+      }
+    }
+    a = b + 1;
+  }
+  // 都市結構的坡道：離地面段越近，高度越接近地面（坡度不超過上限）
+  const up = new Array(n), dn = new Array(n);
+  let lu = Infinity, ld = -Infinity;
+  for (let i = 0; i < n; i++) { if (i) { lu += g * (S[i] - S[i - 1]); ld -= g * (S[i] - S[i - 1]); } if (C[i] === 'g') { lu = Math.min(lu, G[i]); ld = Math.max(ld, G[i]); } up[i] = lu; dn[i] = ld; }
+  lu = Infinity; ld = -Infinity;
+  for (let i = n - 1; i >= 0; i--) { if (i < n - 1) { lu += g * (S[i + 1] - S[i]); ld -= g * (S[i + 1] - S[i]); } if (C[i] === 'g') { lu = Math.min(lu, G[i]); ld = Math.max(ld, G[i]); } up[i] = Math.min(up[i], lu); dn[i] = Math.max(dn[i], ld); }
+  const F = T.map((t, i) => !urban[i] ? t : Math.max(Math.min(t, up[i]), dn[i])); // 坡度不超過上限
+  const Fs = F.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) { t += F[k]; c++; } return t / c; });
+  const h = Fs.map((f, i) => C[i] === 'g' && Math.abs(f - G[i]) < 0.3 ? 0 : Math.round((f - G[i]) * 10) / 10);
+  return { co: P, h, st: C };
+}
+
+// 壓縮路徑：平面誤差 0.5 公尺、高度誤差 0.15 公尺以內的點可以省略
+export function compress3(co, h) {
+  const n = co.length; if (n < 3) return { co, h };
+  const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1;
+  const st = [[0, n - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let worst = 0, wi = -1;
+    const ax = co[a][0] * KX, ay = co[a][1] * KY, dx = co[b][0] * KX - ax, dy = co[b][1] * KY - ay, L2 = dx * dx + dy * dy, Lab = km(co[a], co[b]) || 1;
+    let sAcc = 0;
+    for (let i = a + 1; i < b; i++) {
+      const px = co[i][0] * KX, py = co[i][1] * KY, t = L2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2)) : 0;
+      const dxy = Math.hypot(px - ax - dx * t, py - ay - dy * t) * 1000 / 0.5, dh = Math.abs(h[i] - (h[a] + (h[b] - h[a]) * t)) / 0.15;
+      const e = Math.max(dxy, dh); if (e > worst) { worst = e; wi = i; }
+    }
+    if (worst > 1) { keep[wi] = 1; st.push([a, wi], [wi, b]); }
+  }
+  const oc = [], oh = []; for (let i = 0; i < n; i++) if (keep[i]) { oc.push(co[i]); oh.push(h[i]); }
+  return { co: oc, h: oh };
+}
