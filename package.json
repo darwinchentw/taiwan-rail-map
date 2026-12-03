@@ -7,6 +7,6 @@
     "data": "node scripts/build-data.mjs",
     "data:full": "node scripts/build-data.mjs --full",
     "data:offline": "node scripts/build-data.mjs --offline",
-    "serve": "python3 -m http.server 8000 -d docs"
+    "serve": "node scripts/serve.mjs"
   }
 }

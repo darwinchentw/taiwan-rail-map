@@ -1,68 +1,186 @@
-# 台灣列車動態地圖
+# 台灣列車動態地圖：操作教學
 
-台鐵、高鐵、捷運的列車動態地圖。地圖用 MapLibre，資料來自交通部 TDX：每天自動抓一次靜態資料（車站、路線形狀、時刻表），所以 TDX 用免費的基礎會員就夠。
+照著下面的步驟做，最後會得到一個公開網址的列車地圖，資料每天自動更新，不用花錢。
 
-```
-docs/                 網站本體（GitHub Pages 從這裡發布）
-  index.html          地圖頁；有 data/ 就用真實資料，沒有就用內建的示範資料
-  data/               build-data.mjs 產生的 network.json、trips.json
-scripts/build-data.mjs  抓 TDX → 轉檔
-data/raw/             TDX 原始回應（不進 git，重新轉檔用）
-.github/workflows/    每天自動更新資料
-```
+整個流程分成五個階段：
 
-## 第一次設定
-
-1. **申請 TDX 金鑰。** 到 https://tdx.transportdata.tw/register 註冊，等管理員審核通過後，到會員中心建立 API 金鑰（Client Id、Client Secret）。不用訂閱任何方案。
-2. **在自己的電腦上試跑**（需要 Node.js 18 以上）：
-   ```bash
-   cp .env.example .env      # 填入 TDX_CLIENT_ID、TDX_CLIENT_SECRET
-   npm run data              # 第一次約 30 次呼叫，間隔 13 秒，大約 7 分鐘
-   npm run serve             # 打開 http://localhost:8000
-   ```
-   要用網頁伺服器開；直接雙擊 index.html 的話，瀏覽器不讓頁面讀 data/ 裡的檔案，會退回示範資料。
-3. **放上 GitHub。**
-   - 建一個 repo，把這個資料夾推上去（`.env` 已在 `.gitignore` 裡，不會被推上去）。
-   - Settings → Secrets and variables → Actions → 新增 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`。
-   - Settings → Pages → Source 選「Deploy from a branch」，分支 `main`，資料夾 `/docs`。
-   - Actions → 「更新列車資料」→ Run workflow，先手動跑一次。之後每天台灣時間 04:20 會自動跑。
-
-## 呼叫次數（免費方案）
-
-基礎會員每把金鑰每分鐘最多 5 次，腳本每次呼叫間隔 13 秒。
-
-| 資料 | 端點數 | 多久抓一次 |
+| 階段 | 做什麼 | 大約時間 |
 |---|---|---|
-| 台鐵、高鐵當日時刻表 | 2 | 每天 |
-| 台鐵車站／路線／站序／路線形狀 | 4 | 每 7 天 |
-| 高鐵車站／路線形狀 | 2 | 每 7 天 |
-| 每個捷運系統：車站／路線／站序／形狀／站間時間／班距 | 6 | 每 7 天 |
+| 一 | 申請 TDX 帳號和金鑰 | 填表 10 分鐘，審核要等 |
+| 二 | 安裝 Node.js | 5 分鐘 |
+| 三 | 在自己電腦上抓資料、預覽地圖 | 15 分鐘 |
+| 四 | 把專案放上 GitHub | 15 分鐘 |
+| 五 | 設定自動更新和網站 | 10 分鐘 |
 
-預設（北捷＋高捷）一個月大約 60 次每日呼叫加上 80 次左右的靜態呼叫。要加捷運系統，改 `.env` 或 GitHub Actions 變數 `METRO_OPERATORS`（例如 `TRTC,KRTC,TYMC,TMRT`）。
+---
 
-各方案的實際點數和價格以 [TDX 訂閱收費頁](https://tdx.transportdata.tw/pricing) 為準。
+## 階段一：申請 TDX 帳號和金鑰
 
-## 資料怎麼轉
+1. 打開 https://tdx.transportdata.tw/register 註冊會員。
+2. 到信箱點驗證信裡的連結。
+3. **等管理員審核。** 審核通過前不能登入，通常要等一段時間，會再收到通知信。
+4. 審核通過後登入 TDX，進入「會員中心」，找到「API 金鑰」的頁面（網址是 https://tdx.transportdata.tw/user/dataservice/key）。
+5. 建立一組金鑰，畫面上會出現兩串文字：
+   - **Client Id**（像 `xxxxx-12345678-abcd-...`）
+   - **Client Secret**（一長串亂碼）
+6. 把這兩串複製下來，先貼到記事本存著。**Client Secret 不要給別人看，也不要貼到網路上。**
 
-- **路網：** 用每條線的站序，把相鄰兩站接成一個路段，再從 TDX 的路線形狀（WKT）切出兩站之間那一段，所以列車會沿著真實鐵軌走。切不出來（形狀缺漏、站離形狀超過 800 公尺）的話就用直線。
-- **台鐵、高鐵班次：** 直接用當日時刻表。跨午夜的班次會自動處理。
-- **捷運班次：** TDX 的捷運沒有逐班時刻，所以用「站間行駛時間＋班距」推算，畫面頁尾會註明。
-- **路徑：** 自強號這類跳站停靠的車，兩個停靠站之間用最短路徑找出經過的路段。
+不用訂閱任何付費方案，預設的基礎會員就夠用。
 
-## 如果轉檔結果怪怪的
+---
 
-`scripts/build-data.mjs` 裡的欄位名稱（`StationPosition`、`StopTimes`、`TravelTimes`…）是依 TDX 文件寫的，但我沒有用真的金鑰測試過。如果數量對不上或出錯：
+## 階段二：安裝 Node.js
 
-1. 打開 `data/raw/` 裡對應的 JSON，對照 `normalize()` 用到的欄位名稱。
-2. 修改後跑 `npm run data:offline`，只重新轉檔，不呼叫 TDX、不耗點數。
+1. 打開 https://nodejs.org ，下載標示 **LTS** 的版本，一路按「下一步」安裝。
+2. 確認裝好了：
+   - **Windows**：按開始鍵，搜尋「命令提示字元」或「PowerShell」打開。
+   - **Mac**：打開「終端機」（在「應用程式 › 工具程式」裡）。
+3. 輸入下面這行，按 Enter：
+   ```
+   node -v
+   ```
+   出現 `v20.x.x` 或更新的版本號就成功了。出現「找不到指令」的話，把視窗關掉重開再試一次。
 
-TDX 的 API 文件（Swagger）可以在 TDX 網站的「資料服務」頁面找到。
+---
 
-## 之後：即時誤點（要升級銅級）
+## 階段三：在自己電腦上抓資料、預覽地圖
 
-台鐵即時誤點是 `/v3/Rail/TRA/TrainLiveBoard`，每 30 秒更新一次。做法是加一個小後端（例如 Cloudflare Worker）每 60 秒向 TDX 抓一次並快取，前端只向這個後端拿資料。前端不能直接呼叫 TDX，因為 Client Secret 會外洩，點數也會被使用者人數放大。
+### 1. 解壓縮專案
 
-## 授權與標示
+把 `taiwan-rail-map.zip` 解壓縮到你找得到的地方，例如桌面上的 `taiwan-rail-map` 資料夾。
 
-- 運輸資料：交通部 TDX，政府資料開放授權條款。網站上要標示資料來源。
-- 底圖：OpenFreeMap © OpenStreetMap contributors。
+### 2. 建立金鑰設定檔 `.env`
+
+資料夾裡有一個 `.env.example`。複製一份，改名為 `.env`（前面有一個點，沒有其他副檔名）。
+
+- **Mac 看不到 `.env.example`？** 在 Finder 裡按 `Cmd + Shift + .` 顯示隱藏檔。
+- **Windows 改名時多了 `.txt`？** 在檔案總管上方「檢視」勾選「副檔名」，確認檔名是 `.env`，不是 `.env.txt`。
+
+用記事本（Mac 用「文字編輯」）打開 `.env`，把階段一的兩串金鑰貼在等號後面，存檔：
+
+```
+TDX_CLIENT_ID=你的 Client Id
+TDX_CLIENT_SECRET=你的 Client Secret
+METRO_OPERATORS=TRTC,KRTC
+```
+
+等號前後不要加空白。
+
+### 3. 在命令列進入專案資料夾
+
+- **Windows**：打開專案資料夾，在上方網址列輸入 `cmd` 按 Enter，會直接在這個資料夾開啟命令提示字元。
+- **Mac**：打開終端機，輸入 `cd `（cd 後面有一個空白），把專案資料夾從 Finder 拖進終端機視窗，按 Enter。
+
+### 4. 抓資料
+
+```
+npm run data
+```
+
+- 第一次大約要 **7 分鐘**，因為免費方案每分鐘只能呼叫 5 次，腳本會自動慢慢抓。過程中會一行一行出現 `✓ tra-station` 之類的訊息。
+- 最後出現類似這行就成功了：
+  ```
+  完成：1234 站、1300 路段、…；班次 台鐵 900、高鐵 150、捷運 2500
+  ```
+- 抓下來的資料會放在 `docs/data/` 裡。
+
+### 5. 預覽地圖
+
+```
+npm run serve
+```
+
+看到「打開瀏覽器到 http://localhost:8000」後，用瀏覽器打開這個網址。頁面最下面如果寫「資料來源：交通部 TDX · 時刻表 今天的日期」，就是在用真實資料了。
+
+看完回到命令列，按 `Ctrl + C` 關掉預覽。
+
+**注意：** 一定要用 `npm run serve` 開，不要直接雙擊 `index.html`。直接雙擊的話，瀏覽器不讓頁面讀資料檔，會變回示範資料。
+
+### 出問題的話
+
+| 訊息 | 原因和解法 |
+|---|---|
+| `缺少 TDX_CLIENT_ID 或 TDX_CLIENT_SECRET` | `.env` 沒建好：檢查檔名是不是 `.env`、是不是放在專案資料夾最上層、等號後面有沒有貼金鑰。 |
+| `取得 Access Token 失敗：HTTP 401` | 金鑰貼錯，或帳號還沒審核通過。重新複製一次金鑰。 |
+| `呼叫太頻繁（429）` | 腳本會自己等 65 秒重試，不用處理。 |
+| `✗ metro-KRTC-…：HTTP 404` | TDX 沒有這項資料，腳本會跳過，不影響其他資料。 |
+| `轉檔結果沒有車站或班次` | TDX 回傳的欄位名稱和腳本寫的不一樣。把命令列上的訊息貼給 Claude，並附上 `data/raw/` 裡相關的檔案內容。修好後執行 `npm run data:offline`，只重新轉檔，不會再呼叫 TDX。 |
+| 地圖上的路線是直線、沒沿著鐵軌 | 路線形狀資料沒對上，一樣把 `data/raw/tra-shape.json` 的開頭一段貼給 Claude 看。 |
+
+---
+
+## 階段四：把專案放上 GitHub
+
+這裡用 **GitHub Desktop**，不用學 git 指令。
+
+1. 到 https://github.com 註冊帳號（有的話直接登入）。
+2. 下載安裝 GitHub Desktop：https://desktop.github.com ，打開後用 GitHub 帳號登入。
+3. 在 GitHub Desktop 選 **File › Add local repository**，選你的專案資料夾。
+   - 它會說「這個資料夾不是 Git repository」，點 **create a repository**，再按 **Create repository**。
+4. 左下角會看到一堆檔案。在 Summary 欄填「第一次上傳」，按 **Commit to main**。
+5. 按上方的 **Publish repository**：
+   - Name 填 `taiwan-rail-map`（或你喜歡的名字）。
+   - **取消勾選「Keep this code private」**。免費帳號的 GitHub Pages 只能用公開的 repo。
+   - 按 **Publish repository**。
+
+**不用擔心金鑰外洩：** 專案裡的 `.gitignore` 已經排除了 `.env`，它不會被上傳。上傳完可以到 GitHub 網頁上看一下，檔案列表裡不應該有 `.env`。
+
+---
+
+## 階段五：設定自動更新和網站
+
+以下都在 GitHub 網頁上操作，打開你的 repo（`https://github.com/你的帳號/taiwan-rail-map`）。
+
+### 1. 把金鑰存進 GitHub
+
+1. 點上方 **Settings**。
+2. 左邊選 **Secrets and variables › Actions**。
+3. 按 **New repository secret**：
+   - Name：`TDX_CLIENT_ID`
+   - Secret：貼上 Client Id
+   - 按 **Add secret**
+4. 再按一次 **New repository secret**：
+   - Name：`TDX_CLIENT_SECRET`
+   - Secret：貼上 Client Secret
+
+名稱要一字不差，全部大寫。存進去之後別人看不到內容，連你自己也只能覆蓋、不能再看。
+
+### 2. 允許自動更新寫回 repo
+
+1. 還是在 **Settings**，左邊選 **Actions › General**。
+2. 拉到最下面 **Workflow permissions**，選 **Read and write permissions**，按 **Save**。
+
+### 3. 手動跑第一次資料更新
+
+1. 點上方 **Actions**。如果看到要你啟用 workflow 的提示，按綠色按鈕啟用。
+2. 左邊點 **更新列車資料**。
+3. 右邊按 **Run workflow › Run workflow**。
+4. 等大約 7 到 10 分鐘，出現綠色勾勾就成功了。紅色叉叉的話點進去看錯誤訊息，對照階段三的錯誤表，或貼給 Claude。
+
+之後每天台灣時間清晨 04:20 會自動跑一次，不用再手動操作。
+
+### 4. 開啟網站
+
+1. **Settings › Pages**。
+2. **Source** 選 **Deploy from a branch**。
+3. **Branch** 選 `main`，旁邊的資料夾選 `/docs`，按 **Save**。
+4. 等 1 到 2 分鐘重新整理頁面，上方會出現網址，像 `https://你的帳號.github.io/taiwan-rail-map/`。
+
+打開這個網址就是你的列車地圖了，可以分享給別人。
+
+---
+
+## 之後想調整
+
+- **加其他捷運系統**：在 GitHub repo 的 **Settings › Secrets and variables › Actions › Variables** 新增變數 `METRO_OPERATORS`，值填例如 `TRTC,KRTC,TYMC,TMRT`（TYMC 桃園機捷、TMRT 台中捷運、NTDLRT 淡海輕軌、KLRT 高雄輕軌）。每多一個系統，每週多 6 次呼叫。
+- **修改地圖頁**：改 `docs/index.html`，在 GitHub Desktop 按 Commit，再按 **Push origin**，網站一兩分鐘後就會更新。
+- **即時誤點**：要升級成 TDX 銅級方案（每月 200 元），並加一個小後端，之後再做。
+
+## 呼叫次數
+
+預設（北捷＋高捷）每個月大約 140 次：時刻表每天 2 次，車站和路線形狀每 7 天約 20 次。免費方案就夠用。實際點數和價格以 [TDX 訂閱收費頁](https://tdx.transportdata.tw/pricing) 為準。
+
+## 資料來源標示
+
+- 運輸資料：交通部 TDX（政府資料開放授權條款）
+- 底圖：OpenFreeMap © OpenStreetMap contributors
