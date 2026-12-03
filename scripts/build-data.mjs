@@ -481,7 +481,7 @@ class Net {
         s.tp = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb], dir) => {
           tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm);
           if (!r || r.fail) { this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
-          routed++;
+          routed++; if (r.relaxed) this.relaxed = (this.relaxed || 0) + 1;
           const pf = profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h);
           return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, full: pf };
         });
@@ -504,6 +504,31 @@ class Net {
         s.c = oc; s.z = oz.join(''); s.hz = oh;
       } else { const [cc, zz] = compress(co, zs); s.c = cc; s.z = zz; }
     }
+    // 4. 每個車站一個軌道高度（兩側路徑在車站端點的平均），讓列車經過車站時不會上下跳
+    const nh = new Map(), addh = (n, h) => { if (!nh.has(n)) nh.set(n, []); nh.get(n).push(h); };
+    for (const s of this.segs) if (s.tp) { const [f, b] = s.tp; if (f) { addh(s.a, f.h[0]); addh(s.b, f.h[f.h.length - 1]); } if (b) { addh(s.b, b.h[0]); addh(s.a, b.h[b.h.length - 1]); } }
+    const H = n => { const l = nh.get(n); return l ? l.reduce((t, v) => t + v, 0) / l.length : null; };
+    let shortFixed = 0;
+    for (const s of this.segs) {
+      if (s.tp) continue;
+      const A = [this.stations[s.a].lng, this.stations[s.a].lat], B = [this.stations[s.b].lng, this.stations[s.b].lat], L = lengthOf(s.c);
+      const ha = H(s.a), hb = H(s.b);
+      if (L < 0.1 && (ha != null || hb != null)) {
+        // 很短的路段（例如「臺北」和「臺北-環島」這種同一位置的兩個站名）：直接用兩端車站的高度連成一條路徑
+        const a = ha ?? hb, b = hb ?? ha;
+        s.tp = [{ c: [A.map(R5), B.map(R5)], h: [a, b] }, { c: [B.map(R5), A.map(R5)], h: [b, a] }];
+        const cum = [0]; for (let i = 1; i < s.c.length; i++) cum.push(cum[i - 1] + km(s.c[i - 1], s.c[i]));
+        s.hz = s.c.map((_, i) => Math.round((a + (b - a) * (L ? cum[i] / L : 0)) * 10) / 10);
+        s.z = s.hz.map(h => h < -2 ? 'u' : h > 2 ? 'e' : 'g').join(''); shortFixed++;
+      } else if (s.hz) {
+        // 沒有實際路徑的路段：兩端 300 公尺內逐漸接到車站的軌道高度
+        const cum = [0]; for (let i = 1; i < s.c.length; i++) cum.push(cum[i - 1] + km(s.c[i - 1], s.c[i]));
+        const h0 = s.hz[0], h1 = s.hz[s.hz.length - 1];
+        s.hz = s.hz.map((h, i) => { const wa = ha != null ? Math.max(0, 1 - cum[i] / 0.3) : 0, wb = hb != null ? Math.max(0, 1 - (L - cum[i]) / 0.3) : 0;
+          return Math.round((h + (ha != null ? (ha - h0) * wa : 0) + (hb != null ? (hb - h1) * wb : 0)) * 10) / 10; });
+      }
+    }
+    this.shortFixed = shortFixed;
     return { moved, covered, routed, tried };
   }
   // 兩站之間沿路網的最短路徑，回傳帶正負號的路段編號（+ 表示照路段原方向，編號從 1 起算）
@@ -746,7 +771,7 @@ if (osm) {
   }
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
-if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.tnet?.bridged || 0} 處斷開的軌道端點接起來）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
   await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
