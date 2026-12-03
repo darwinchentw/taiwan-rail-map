@@ -94,7 +94,7 @@ export class TrackNet {
   // 起點、終點各取前三名候選軌道，依序嘗試，回傳第一個走得通的
   // 另一種類型也接受（高鐵軌道在 OSM 可能沒標 highspeed、部分捷運標成一般鐵路），但分數較差
   route(A, hA, B, hB, ty, side, maxKm) {
-    const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null;
+    const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null; this.rty = ty;
     // 先用嚴格條件（車站附近 150 公尺、方向相近、道岔最多轉 35 度）；找不到再放寬（280 公尺、轉 55 度）
     let last = null;
     for (const relax of [false, true]) {
@@ -109,7 +109,7 @@ export class TrackNet {
     return last;
   }
   route1(s, g, maxKm) {
-    const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1);
+    const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1) * (this.rty && this.links[L].ty !== this.rty ? 4 : 1); // 盡量走自己類型的軌道（高鐵走高鐵軌道）
     let best = null, bestCost = Infinity;
     if (s.L === g.L && s.dir === g.dir && (g.s - s.s) * s.dir > 0) { best = [[s.L, s.dir]]; bestCost = Math.abs(g.s - s.s); }
     const dist = new Map(), prev = new Map(), h = [];

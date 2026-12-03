@@ -581,7 +581,8 @@ const TRACK=2.1,gauge=sys=>sys==='tra'?1.067:1.435,RAILTOP=.48;
 // ---------- 實際軌道（OpenStreetMap，每條軌道、車站股道都分開） ----------
 // 軌道檔切成小區塊，放大到街道層級時只載入畫面附近的區塊
 const KX=111.32*Math.cos(23.7*Math.PI/180),KY=110.57; // 經緯度→公里（台灣附近）
-const TRK={idx:null,tiles:new Map(),loading:new Set(),ways:[],grid:new Map()};
+const TRK={idx:null,tiles:new Map(),loading:new Set(),ways:[],grid:new Map(),ends:new Map()};
+const endKey=p=>Math.round(p[0]*1e5)+','+Math.round(p[1]*1e5);
 // 路線頂點的格子索引：軌道要知道自己旁邊的路線在多高（高架、坡道），才能和橋面、列車一致
 const RGRID=new Map();
 function buildRouteGrid(){RGRID.clear();NET.segs.forEach((s,si)=>{const g=segGeo(s);
@@ -606,6 +607,7 @@ function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd] of list){const co=[];
   const W={ty,st,svc,gauge:gmm/1000,g,near:nearCnt>n*.5,bb:[180,90,-180,-90],id:TRK.ways.length};
   for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
   TRK.ways.push(W);
+  for(const [e,p] of[[0,co[0]],[1,co[n-1]]]){const k=endKey(p);if(!TRK.ends.has(k))TRK.ends.set(k,[]);TRK.ends.get(k).push([W,e])}
   for(let i=1;i<n;i++){const a=co[i-1],b=co[i],ax=a[0]*KX,ay=a[1]*KY,bx=b[0]*KX,by=b[1]*KY,L=Math.hypot(bx-ax,by-ay);if(!L)continue;
    const k=Math.floor((ax+bx)/.2)+','+Math.floor((ay+by)/.2);if(!TRK.grid.has(k))TRK.grid.set(k,[]);TRK.grid.get(k).push([ax,ay,bx,by,(bx-ax)/L,(by-ay)/L,W.id,ty])}}}
 const sysTy={tra:'r',thsr:'h',mrt:'m'};
@@ -649,7 +651,7 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
     sweep(mb,g,S,{o0:()=>off-1.6,o1:()=>off+1.6,base:x=>Math.max(0,hv(x)),levels:[[0,.3,null]],caps:false,color:x=>hv(x)>.25?SLAB:BAL});
     for(const r of[-G,G])sweep(mb,g,S,{o0:()=>off+r-.04,o1:()=>off+r+.04,base:x=>Math.max(0,hv(x)),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
   // 隧道口
-  if(s.z&&s.z.indexOf('u')>=0&&/[gek]/.test(s.z)){const hw=Math.max(L.sys==='thsr'?6.5:L.sys==='mrt'?4.5:5,half);
+  if(!(haveTracks&&s.o)&&s.z&&s.z.indexOf('u')>=0&&/[gek]/.test(s.z)){const hw=Math.max(L.sys==='thsr'?6.5:L.sys==='mrt'?4.5:5,half);
    for(let i=1;i<g.co.length;i++){if(g.ug[i]===g.ug[i-1])continue;
     const sb=(g.cum[i-1]+g.cum[i])/2,out1=g.ug[i-1]?1:-1;if(sb<.004||sb>g.len-.004)continue;
     const box=(d0,d1,q0,q1,z0,z1,c)=>{const x0=Math.max(0,Math.min(sb+d0,sb+d1)),x1=Math.min(g.len,Math.max(sb+d0,sb+d1));
@@ -671,6 +673,14 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
    for(const [c,d] of runs(g,i=>g.hv[i]>.25&&walled(g.hv[i])).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
    for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(!walled(h))sweep(mb,g,[x-.0007,x+.0007],{o0:()=>-.7,o1:()=>.7,base:()=>0,levels:[[0,h-.5,PIER]]})}}
+  // 隧道口：地下軌道的端點接到地面或高架軌道的地方，每條軌道一個洞口，位置和高度都跟著實際軌道
+  if(W.st==='u')for(const e of[0,1]){const p=e?g.co[g.co.length-1]:g.co[0],nb=TRK.ends.get(endKey(p))||[];
+   if(!nb.some(([V])=>V.st!=='u'))continue;
+   const sb=e?g.len:0,inw=e?-1:1,h=hv(sb)<-3?Math.max(hv(sb),-3):hv(sb),hw=2.7;  // inw：往隧道內的方向
+   const box=(d0,d1,q0,q1,z0,z1,c)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
+    sweep(mb,g,[x0,x1],{o0:()=>q0,o1:()=>q1,base:()=>h,levels:[[z0,z1,c]]})};
+   box(0,.0016,-hw-1,-hw,-.3,6.2,CON);box(0,.0016,hw,hw+1,-.3,6.2,CON);box(0,.0016,-hw-1,hw+1,5.4,7.2,CON);
+   box(.0003,.0012,-hw,hw,0,5.4,DARK);box(0,.0003,-hw+.6,-hw+1,5,5.3,LAMP);box(0,.0003,hw-1,hw-.6,5,5.3,LAMP)}
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
   for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
