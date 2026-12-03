@@ -309,11 +309,11 @@ function computeHeights(){
   G.hv=sm}
  nodeTangents()}
 // 把幾段幾何接起來；兩段接點相距超過 1 公尺時保留接點（實際軌道路徑在車站可能換到另一股道）
-function joinGeo(parts){const co=[],hv=[],ug=[];let on=parts.length>0;
- for(const [g,rev,ot] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
-  if(!ot)on=false;
-  const skip=co.length&&hav(co[co.length-1],c[0])<.001?1:0;for(let i=skip;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i])}}
- const g=prep(co,null);g.hv=hv;g.ug=ug;g.onTrack=on;return g}
+function joinGeo(parts){const co=[],hv=[],ug=[],ot=[];let on=parts.length>0;
+ for(const [g,rev,o] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
+  if(!o)on=false;
+  const skip=co.length&&hav(co[co.length-1],c[0])<.001?1:0;for(let i=skip;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i]);ot.push(!!o)}}
+ const g=prep(co,null);g.hv=hv;g.ug=ug;g.onTrack=on;g.ot=ot;return g}
 // 列車實際行駛的軌道路徑（抓資料時在 OSM 軌道網上找好的，兩個方向各一條）
 function trackGeo(s,d){s.tg=s.tg||[];if(s.tg[d])return s.tg[d];const t=s.tp[d],g=prep(t.c,null);
  g.hv=t.h.slice();for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[d]=g}
@@ -325,6 +325,8 @@ const hopKey=(T,k)=>T.hops[k]>=0?T.hops[k]:'s'+T.stops[k].i+'-'+T.stops[k+1].i;
 function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
 function pairGeom(T,k){const key=hopKey(T,k-1)+'|'+hopKey(T,k);if(GEO.has(key))return GEO.get(key);
  const g=joinGeo([...hopParts(T,k-1),...hopParts(T,k)]);GEO.set(key,g);return g}
+// 這個位置是不是在實際軌道路徑上（路徑上的列車不需要橫向偏移）
+const onTrackAt=(g,x)=>{if(g.onTrack)return true;if(!g.ot)return false;const i=idxAt(g,x);return g.ot[i-1]&&g.ot[i]};
 const idxAt=(g,d)=>{let lo=1,hi=g.cum.length-1;while(lo<hi){const m=(lo+hi)>>1;if(g.cum[m]<d)lo=m+1;else hi=m}return lo};
 const fracAt=(g,i,d)=>{const a=g.cum[i-1],b=g.cum[i];return b>a?Math.max(0,Math.min(1,(d-a)/(b-a))):0};
 const pointAt=(g,d)=>{const i=idxAt(g,d),f=fracAt(g,i,d),p=g.co[i-1],q=g.co[i];return[p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f]};
@@ -629,8 +631,8 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   const g=segGeo(s),hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),G=gauge(L.sys)/2;
   // 橋面寬度：有實際軌道資料時，依實際最外側軌道再往外 2.2 公尺；沒有時用預設寬度
   const [o0,o1]=s.w?[s.w[0]-2.2,s.w[1]+2.2]:[-widthOf(L.sys)/2,widthOf(L.sys)/2],mid=(o0+o1)/2,half=(o1-o0)/2;
-  // 高架橋
-  for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
+  // 高架橋（有實際軌道路徑的路段改由每一條實際軌道自己畫橋面，橋面和軌道才會對齊）
+  if(!(haveTracks&&s.tp))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
    const S=samples(g,a,b,hz);
    sweep(mb,g,S,{o0:()=>o0,o1:()=>o1,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
    // 坡道與路堤：橋面以下一路填到地面（擋土牆），不會懸空
@@ -660,12 +662,12 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  // 實際軌道：每一條正線、車站股道、側線各自畫出道碴（高架上是軌道板）和兩條鋼軌
  const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
  for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
-  // 不在我們路網旁邊的高架軌道（例如路網沒有的路線），自己補一段橋面
-  if(!W.near&&(W.st==='e'||W.st==='k'))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz);
-   sweep(mb,g,S,{o0:()=>-2.4,o1:()=>2.4,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
+  // 每一條高架的實際軌道各自有橋面、擋土牆、橋墩（寬 4.4 公尺，相鄰軌道的橋面會接在一起）
+  for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz),zo=(W.id%3)*.015;
+   sweep(mb,g,S,{o0:()=>-2.2,o1:()=>2.2,base:x=>Math.max(.25,hv(x))-zo,levels:[[-.5,0,CON]],bottom:true});
    for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||W.st==='k')).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
-   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>=4)sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-.9,o1:()=>.9,base:()=>0,levels:[[0,h-.5,PIER]]})}}
+   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>=4)sweep(mb,g,[x-.0007,x+.0007],{o0:()=>-.7,o1:()=>.7,base:()=>0,levels:[[0,h-.5,PIER]]})}}
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
   for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
@@ -679,10 +681,10 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
  let s1=s;const ease=t=>1-(1-t)**2;
  // 行車方向的左側為正：台鐵、高鐵靠左行駛，捷運靠右（沒有實際軌道資料時用這個預設位置）
  // 列車在實際軌道路徑上時不需要橫向偏移；否則用預設行車側，並往旁邊找實際軌道貼過去
- const off0=g.onTrack?0:T.sys==='mrt'?-TRACK:TRACK,ty=sysTy[T.sys],snap=!g.onTrack&&TRK.ways.length>0;
+ const off0=g.onTrack?0:T.sys==='mrt'?-TRACK:TRACK,ty=sysTy[T.sys],snap=!g.onTrack&&TRK.ways.length>0,mixed=!g.onTrack&&g.ot&&g.ot.some(Boolean);
  // 從車頭往後，每個取樣點找最接近上一點橫向位置的實際軌道，讓整列車沿同一條軌道、經過道岔時平順換軌
  let prev=T._off??off0;const offAt=new Map();
- const offFor=x=>{if(!snap)return off0;if(offAt.has(x))return offAt.get(x);const c=tracksAt(pointAt(g,x),dirAt(g,x),ty);
+ const offFor=x=>{if(offAt.has(x))return offAt.get(x);if(mixed&&onTrackAt(g,x)){prev=0;offAt.set(x,0);return 0}if(!snap){offAt.set(x,off0);return off0}const c=tracksAt(pointAt(g,x),dirAt(g,x),ty);
   let best=null;for(const o of c)if(best===null||Math.abs(o-prev)<Math.abs(best-prev))best=o;
   if(best!==null&&Math.abs(best-prev)<3)prev=best;offAt.set(x,prev);return prev};
  let first=true;

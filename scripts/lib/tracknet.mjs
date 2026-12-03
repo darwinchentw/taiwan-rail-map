@@ -49,6 +49,20 @@ export class TrackNet {
     };
     for (const n of adj.keys()) if (isJ(n)) for (const m of adj.get(n)) if (!seen.has(ekey(n, m))) add(walk(n, m));
     for (const n of adj.keys()) for (const m of adj.get(n)) if (!seen.has(ekey(n, m))) add(walk(n, m)); // 沒有道岔的環狀軌道
+    // OSM 有時兩條軌道在端點碰在一起卻沒有共用節點：端點相距 4 公尺內的，視為接在一起
+    const eg = new Map(), ek = p => Math.floor(p[0] * KX / 0.01) + ',' + Math.floor(p[1] * KY / 0.01);
+    for (const n of this.ends.keys()) { const k = ek(pos.get(n)); if (!eg.has(k)) eg.set(k, []); eg.get(k).push(n); }
+    this.bridged = 0;
+    for (const [n, list] of this.ends) {
+      if (list.length !== 1) continue; // 只處理斷頭的端點
+      const p = pos.get(n), [cx, cy] = ek(p).split(',').map(Number);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of eg.get((cx + i) + ',' + (cy + j)) || []) {
+        if (m === n || km(p, pos.get(m)) > 0.004) continue;
+        const ml = this.ends.get(m), mine = list[0];
+        for (const e of ml) if (!list.some(x => x[0] === e[0] && x[1] === e[1]) && e[0] !== mine[0]) { list.push(e); this.bridged++; }
+        if (!ml.some(x => x[0] === mine[0] && x[1] === mine[1])) ml.push(mine); // 兩個方向都接上
+      }
+    }
   }
   // 沿連結的行進方向（dir +1 由起點往終點）在端點的切線
   // 端點切線取約 30 公尺的範圍，避免 OSM 線條在端點的小抖動讓轉角判斷出錯
@@ -57,15 +71,15 @@ export class TrackNet {
   tanStart(L, dir) { const c = this.links[L].co, n = c.length; return dir > 0 ? unit(c[0], this.far(L, 0)) : unit(c[n - 1], this.far(L, 1)); }
   // 在車站附近找列車該走的軌道：同類型、和行進方向平行；在同一群平行軌道（中心 8 公尺內）裡，
   // 選最靠行車側的那條（台鐵、高鐵靠左，捷運靠右）。不受路線中心線偏一兩公尺影響。回傳排序後的候選
-  candidates(p, h, ty, side, alt) {
-    const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), per = new Map();
-    // 搜尋範圍 150 公尺：TDX 車站座標常在站房，離軌道可能上百公尺
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+  candidates(p, h, ty, side, alt, relax = false) {
+    const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), per = new Map(), R = relax ? 3 : 2, MAXD = relax ? 0.28 : 0.15, MINDOT = relax ? 0.5 : 0.85;
+    // 搜尋範圍 150 公尺（放寬時 280 公尺）：TDX 車站座標常在站房，離軌道可能上百公尺
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
       const lk = this.links[L]; if (lk.ty !== ty && lk.ty !== alt) continue;
-      const t = unit(a, b), dot = t[0] * h[0] + t[1] * h[1]; if (Math.abs(dot) < 0.85) continue;
+      const t = unit(a, b), dot = t[0] * h[0] + t[1] * h[1]; if (Math.abs(dot) < MINDOT) continue;
       const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy;
       const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), px = ax + dx * u, py = ay + dy * u;
-      const d = Math.hypot(px - x, py - y); if (d > 0.15) continue;
+      const d = Math.hypot(px - x, py - y); if (d > MAXD) continue;
       const o = ((px - x) * -h[1] + (py - y) * h[0]) * 1000; // 公尺，左正
       const c = { L, s: s0 + Math.sqrt(L2) * u, dir: dot > 0 ? 1 : -1, o, d, alt: lk.ty !== ty };
       if (!per.has(L) || d < per.get(L).d) per.set(L, c);
@@ -81,12 +95,18 @@ export class TrackNet {
   // 另一種類型也接受（高鐵軌道在 OSM 可能沒標 highspeed、部分捷運標成一般鐵路），但分數較差
   route(A, hA, B, hB, ty, side, maxKm) {
     const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null;
-    const SA = this.candidates(A, hA, ty, side, alt).slice(0, 4), SB = this.candidates(B, hB, ty, side, alt).slice(0, 4);
-    if (!SA.length || !SB.length) return { fail: !SA.length ? 'no-start' : 'no-goal', nA: SA.length, nB: SB.length };
-    const pairs = []; for (const s of SA) for (const g of SB) pairs.push([s.score + g.score, s, g]);
-    pairs.sort((a, b) => a[0] - b[0]);
-    for (const [, s, g] of pairs) { const r = this.route1(s, g, maxKm); if (r) return r; }
-    return { fail: 'no-path', nA: SA.length, nB: SB.length, reach: this.lastReach };
+    // 先用嚴格條件（車站附近 150 公尺、方向相近、道岔最多轉 35 度）；找不到再放寬（280 公尺、轉 55 度）
+    let last = null;
+    for (const relax of [false, true]) {
+      const SA = this.candidates(A, hA, ty, side, alt, relax).slice(0, 4), SB = this.candidates(B, hB, ty, side, alt, relax).slice(0, 4);
+      if (!SA.length || !SB.length) { last = { fail: !SA.length ? 'no-start' : 'no-goal', nA: SA.length, nB: SB.length }; continue; }
+      const pairs = []; for (const s of SA) for (const g of SB) pairs.push([s.score + g.score, s, g]);
+      pairs.sort((a, b) => a[0] - b[0]);
+      this.turn = relax ? Math.cos(55 * Math.PI / 180) : TURN;
+      for (const [, s, g] of pairs) { const r = this.route1(s, g, maxKm); if (r) { r.relaxed = relax; return r; } }
+      last = { fail: 'no-path', nA: SA.length, nB: SB.length, reach: this.lastReach };
+    }
+    return last;
   }
   route1(s, g, maxKm) {
     const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1);
@@ -104,7 +124,7 @@ export class TrackNet {
       for (const [L2, end2] of this.ends.get(n) || []) {
         if (L2 === L && (end2 === 1) === (dir > 0)) continue;
         const d2 = end2 === 0 ? 1 : -1, t2 = this.tanStart(L2, d2);
-        if (t[0] * t2[0] + t[1] * t2[1] < TURN) continue;
+        if (t[0] * t2[0] + t[1] * t2[1] < (this.turn ?? TURN)) continue;
         if (L2 === g.L && d2 === g.dir) {
           const tot = c + (d2 > 0 ? g.s : len(L2) - g.s);
           if (tot < bestCost) { bestCost = tot; best = { end: [L2, d2], from: L + ':' + dir }; }
