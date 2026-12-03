@@ -309,11 +309,29 @@ function computeHeights(){
   G.hv=sm}
  nodeTangents()}
 // 把幾段幾何接起來；兩段接點相距超過 1 公尺時保留接點（實際軌道路徑在車站可能換到另一股道）
-function joinGeo(parts){const co=[],hv=[],ug=[],ot=[],gz=[];let on=parts.length>0,allG=parts.length>0;
- for(const [g,rev,o] of parts){let c=g.co,h=g.hv,u=g.ug,z=g.gz;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse();z=z&&z.slice().reverse()}
-  if(!o)on=false;if(!z)allG=false;
-  const skip=co.length&&hav(co[co.length-1],c[0])<.001?1:0;for(let i=skip;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i]);ot.push(!!o);if(z)gz.push(z[i])}}
- const g=prep(co,null);g.hv=hv;g.ug=ug;g.onTrack=on;g.ot=ot;if(allG)g.gz=gz;return g}
+// 把一串點從尾端（或開頭）切掉 L 公里，切點用內插
+function cutPts(P,L,fromEnd){if(L<=0||P.length<2)return P;const Q=fromEnd?P.slice().reverse():P.slice();let acc=0;
+ for(let i=1;i<Q.length;i++){const d=hav(Q[i-1].c,Q[i].c);if(acc+d>=L){const t=d?(L-acc)/d:0,a=Q[i-1],b=Q[i],m=x=>a[x]==null?null:a[x]+(b[x]-a[x])*t;
+   const cut={c:[a.c[0]+(b.c[0]-a.c[0])*t,a.c[1]+(b.c[1]-a.c[1])*t],h:m('h'),z:m('z'),u:t<.5?a.u:b.u,o:a.o};const R=[cut,...Q.slice(i)];return fromEnd?R.reverse():R}acc+=d}
+ return fromEnd?[P[0]]:[P[P.length-1]]}
+function joinGeo(parts){let out=[];let on=parts.length>0,allG=parts.length>0;
+ for(const [g,rev,o] of parts){let P=g.co.map((c,i)=>({c,h:g.hv[i],u:g.ug[i],z:g.gz?g.gz[i]:null,o:!!o}));if(rev)P.reverse();
+  if(!o)on=false;if(!g.gz)allG=false;
+  if(!out.length){out=P;continue}
+  const A=out[out.length-1].c,B=P[0].c,gap=hav(A,B);
+  if(gap<.001){out.push(...P.slice(1));continue}
+  // 前後兩段軌道路徑在車站沒有接在同一點（各自選了不同股道）：兩邊各退 40 公尺，中間用一段平順的渡線接過去，
+  // 前一段超過接點的部分（往回折）一併切掉，列車不會在車站折返或橫跳
+  if(gap<.08&&out.length>1&&P.length>1){const a0=out[Math.max(0,out.length-4)].c,d=[(A[0]-a0[0])*KX,(A[1]-a0[1])*KY],dl=Math.hypot(d[0],d[1])||1;
+   const al=((B[0]-A[0])*KX*d[0]+(B[1]-A[1])*KY*d[1])/dl;  // 下一段起點在前一段終點的前方（正）還是後方（負），公里
+   const back=.04+Math.max(0,-al),fwd=.04;
+   out=cutPts(out,back,true);P=cutPts(P,fwd,false);
+   const a=out[out.length-1],b=P[0],oo=a.o&&b.o;  // 渡線也算在軌道上（不再橫向偏移）
+   const n=6;for(let k=1;k<n;k++){const t=k/n,sm=t*t*(3-2*t);out.push({c:[a.c[0]+(b.c[0]-a.c[0])*t,a.c[1]+(b.c[1]-a.c[1])*t],h:a.h+(b.h-a.h)*sm,u:t<.5?a.u:b.u,z:a.z==null||b.z==null?null:a.z+(b.z-a.z)*t,o:oo})}
+   out.push(...P);continue}
+  out.push(...P)}
+ const co=out.map(p=>p.c),g=prep(co,null);g.hv=out.map(p=>p.h);g.ug=out.map(p=>p.u);g.onTrack=on&&out.every(p=>p.o);g.ot=out.map(p=>p.o);
+ if(allG&&out.every(p=>p.z!=null))g.gz=out.map(p=>p.z);return g}
 // 列車實際行駛的軌道路徑（抓資料時在 OSM 軌道網上找好的，兩個方向各一條）
 function trackGeo(s,d){s.tg=s.tg||[];if(s.tg[d])return s.tg[d];const t=s.tp[d],g=prep(t.c,null);
  g.hv=t.h.slice();if(t.g&&t.g.length===t.c.length)g.gz=t.g;for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[d]=g}
