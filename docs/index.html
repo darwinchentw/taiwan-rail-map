@@ -536,7 +536,7 @@ function gapAt(g,x){if(!g.gz||!terrainOn())return 0;let q=null;try{q=map.queryTe
 // 我們的地面海拔和地圖顯示的地形差多少：每 20 公尺取一點，前後各 200 公尺平滑。整體貼合地圖的山坡，但形狀仍是平順的
 function gzOff(g){if(g._ov===EV)return g._op;const n=Math.max(2,Math.ceil(g.len/.02)+1),d=new Array(n);let any=false;
  for(let i=0;i<n;i++){const s=g.len*i/(n-1),j=idxAt(g,s),f=fracAt(g,j,s),z=g.gz[j-1]+(g.gz[j]-g.gz[j-1])*f;let q=null;
-  try{q=map.queryTerrainElevation(pointAt(g,s))}catch(e){}if(q==null||!isFinite(q)){d[i]=null;elevMiss=true}else{d[i]=q-z;any=true}}
+  try{q=map.queryTerrainElevation(pointAt(g,s))}catch(e){}if(q==null||!isFinite(q)){d[i]=null;elevMiss=true}else{d[i]=q+camElev()-z;any=true}}  // queryTerrainElevation 回傳的是相對畫面中心的高度，要加回 camElev 才是海拔
  if(!any){g._ov=EV;g._op=null;return null}
  let last=-1;for(let i=0;i<n;i++)if(d[i]!=null){if(last<0)for(let j=0;j<i;j++)d[j]=d[i];else for(let j=last+1;j<i;j++)d[j]=d[last]+(d[i]-d[last])*(j-last)/(i-last);last=i}
  for(let j=last+1;j<n;j++)d[j]=d[last];
@@ -544,7 +544,7 @@ function gzOff(g){if(g._ov===EV)return g._op;const n=Math.max(2,Math.ceil(g.len/
  g._ov=EV;g._op=sm;return sm}
 function eAt(g,s){if(g.gz&&terrainOn()){const i=idxAt(g,s),f=fracAt(g,i,s),o=gzOff(g);let off=0;
   if(o){const u=Math.max(0,Math.min(1,s/g.len))*(o.length-1),k=Math.floor(u),t=u-k;off=k>=o.length-1?o[o.length-1]:o[k]*(1-t)+o[k+1]*t}
-  return g.gz[i-1]+(g.gz[i]-g.gz[i-1])*f+off+camElev()}
+  return g.gz[i-1]+(g.gz[i]-g.gz[i-1])*f+off} // 海拔（和 eprof 一樣是絕對高度）
  const p=eprof(g);if(!p)return 0;const f=Math.max(0,Math.min(1,s/g.len))*(p.length-1),i=Math.floor(f),t=f-i;
  return i>=p.length-1?p[p.length-1]:p[i]*(1-t)+p[i+1]*t}
 // 網格建構器：每個頂點 6 個數字（位置 xyz、顏色 rgb），陰影直接算進顏色
