@@ -12,7 +12,7 @@
 const KX = 111.32 * Math.cos(23.7 * Math.PI / 180), KY = 110.57;
 const mDist = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY) * 1000;
 const GRADE = { r: 0.025, h: 0.025, m: 0.04 }, gradeOf = ty => GRADE[ty] ?? 0.04;
-const STEP = 100, CLEAR = 6, GAP = 7, SMOOTH = 16;
+const STEP = 100, CLEAR = 6, GAP = 7, SMOOTH = 24, ROUNDS = 4, GB = 0.008;
 const LIFT = (st, layer) => st === 'e' ? (layer >= 2 ? 15 : 8) : st === 'k' ? 4 : 0;
 const COVER = layer => layer <= -3 ? 26 : layer === -2 ? 18 : layer === -1 ? 10 : 8;
 
@@ -71,7 +71,7 @@ export function solveGrades(osm, dem, log = console.log) {
 
   // 控制點與連線
   const knots = new Map(), links = [];
-  const knot = (id, p) => { let k = knots.get(id); if (!k) knots.set(id, k = { id, p, links: [], n: 0, g: 0, t: 0, b: -Infinity, tun: 0, out: 0, cover: 8 }); return k; };
+  const knot = (id, p) => { let k = knots.get(id); if (!k) knots.set(id, k = { id, p, links: [], n: 0, g: 0, t: 0, b: -Infinity, bb: -Infinity, tun: 0, out: 0, cover: 8 }); return k; };
   for (const w of W) {
     const G = gradeOf(w.ty), ss = new Set([0, w.len, ...w.d, ...w.pins]);
     for (let s = STEP; s < w.len; s += STEP) ss.add(s);
@@ -82,7 +82,7 @@ export function solveGrades(osm, dem, log = console.log) {
       const k = knot(id, p), g = ground(p);
       k.n++; k.g += g;
       if (w.st === 'u') { k.tun++; k.cover = Math.max(k.cover, COVER(w.layer)); }
-      else { k.out++; k.t += g + LIFT(w.st, w.layer); k.b = Math.max(k.b, g + (w.st === 'e' ? CLEAR : 0)); }
+      else { k.out++; k.t += g + LIFT(w.st, w.layer); k.b = Math.max(k.b, g); if (w.st === 'e') k.bb = Math.max(k.bb, g + CLEAR); }
       return { s, k };
     });
     for (let i = 1; i < w.knots.length; i++) {
@@ -96,22 +96,28 @@ export function solveGrades(osm, dem, log = console.log) {
   // ── 露天段 ──
   const isOut = k => k.out > 0;
   const outLinks = k => k.links.filter(l => !l.tun);
-  for (const k of K) if (isOut(k)) { k.U = k.t; k.L = k.t; k.B = k.b; }
+  for (const k of K) if (isOut(k)) { k.U = k.t; k.L = k.t; k.B = k.b; k.BB = k.bb; }
   const outAct = k => isOut(k);
   // 包絡只沿露天連線傳播
   const sub = K.filter(isOut).map(k => ({ k, links: outLinks(k) }));
   const view = new Map(sub.map(x => [x.k, x]));
   const wrap = field => sub.map(x => Object.assign(x, { [field]: x.k[field] }));
-  for (const [f, up] of [['U', true], ['L', false], ['B', true]]) {
-    const V = wrap(f); for (const x of V) x.links = outLinks(x.k).map(l => ({ a: view.get(l.a), b: view.get(l.b), len: l.len, G: l.G }));
+  // 高架的下限（離地 6 公尺）用很緩的坡度（0.8%）往外傳：橋面不會因為底下地面的小起伏跟著上下波動
+  for (const [f, up] of [['U', true], ['L', false], ['B', true], ['BB', true]]) {
+    const V = wrap(f); for (const x of V) x.links = outLinks(x.k).map(l => ({ a: view.get(l.a), b: view.get(l.b), len: l.len, G: f === 'BB' ? Math.min(l.G, GB) : l.G }));
     envelope(V, f, up); for (const x of V) x.k[f] = x[f];
   }
-  for (const k of K) if (isOut(k)) k.h = (k.U + k.L) / 2;
-  for (let p = 0; p < SMOOTH; p++) {
-    for (const k of K) { if (!isOut(k)) continue; let num = 0, den = 0; for (const l of k.links) { if (l.tun) continue; const o = l.a === k ? l.b : l.a, w = 1 / l.len; num += o.h * w; den += w; } if (den) k.nx = k.h + 0.5 * (num / den - k.h); }
-    for (const k of K) if (k.nx !== undefined) { k.h = k.nx; delete k.nx; }
+  for (const k of K) if (isOut(k)) { k.h = (k.U + k.L) / 2; k.F = Math.max(k.B, k.BB); }
+  // 平滑與下限交替幾輪：每輪沿網路平滑（以距離為權重），再抬回下限之上
+  const OK = K.filter(isOut);
+  for (const k of OK) { k.nb = []; for (const l of k.links) if (!l.tun) k.nb.push([l.a === k ? l.b : l.a, 1 / l.len]); }
+  for (let r = 0; r < ROUNDS; r++) {
+    for (let p = 0; p < SMOOTH; p++) {
+      for (const k of OK) { let num = 0, den = 0; for (const [o, w] of k.nb) { num += o.h * w; den += w; } if (den) k.nx = k.h + 0.5 * (num / den - k.h); }
+      for (const k of OK) if (k.nx !== undefined) { k.h = k.nx; k.nx = undefined; }
+    }
+    for (const k of OK) k.h = Math.max(k.h, k.F);
   }
-  for (const k of K) if (isOut(k)) k.h = Math.max(k.h, k.B);
   // 立體交叉：只抬上方（帳篷狀，沿坡度往外遞減）
   const kAt = (w, s) => { const x = w.knots.find(q => Math.abs(q.s - s) < 1e-6); return x && x.k; };
   const raise = (k0, target) => {

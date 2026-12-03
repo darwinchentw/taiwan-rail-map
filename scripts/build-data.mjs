@@ -500,13 +500,21 @@ class Net {
         const idxAt = (from, back) => { let d = 0, i = from; while (back ? i > 0 : i < n - 1) { const j = back ? i - 1 : i + 1; d += km(co[i], co[j]); i = j; if (d > 0.15) break; } return i; };
         const hA = dirOf(co[0], co[idxAt(0, false)]), hB = dirOf(co[idxAt(n - 1, true)], co[n - 1]), neg = d => [-d[0], -d[1]];
         const maxKm = lengthOf(co) * 2.5 + 1.5, nm = this.stations[s.a].name + '-' + this.stations[s.b].name;
+        this.tnet.avoid = null;
         s.tp = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb], dir) => {
           tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm);
+          // 反方向盡量走另一條股道（雙線、多線區間兩個方向不會擠在同一條軌道上）
+          this.tnet.avoid = r && r.links ? new Set(r.links) : null;
           if (!r || r.fail) { this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
           routed++; if (r.relaxed) this.relaxed = (this.relaxed || 0) + 1;
           const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
           return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf };
         });
+        this.tnet.avoid = null;
+        if (s.tp[0] && s.tp[1]) { // 統計：兩個方向有一半以上走在同一條軌道上（多半是單線區間）
+          const f = s.tp[0].c, b = s.tp[1].c, near = p => b.some(q => km(p, q) < 0.002); let same = 0; for (const p of f) if (near(p)) same++;
+          if (same > f.length / 2) this.sameTrack = (this.sameTrack || 0) + 1;
+        }
         if (!s.tp[0] && !s.tp[1]) s.tp = null;
       }
       let hz = null;
@@ -827,7 +835,7 @@ if (osm) {
   }
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
-if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.tnet?.bridged || 0} 處斷開的軌道端點接起來）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
   await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
