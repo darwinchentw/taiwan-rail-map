@@ -309,14 +309,14 @@ function computeHeights(){
   G.hv=sm}
  nodeTangents()}
 // 把幾段幾何接起來；兩段接點相距超過 1 公尺時保留接點（實際軌道路徑在車站可能換到另一股道）
-function joinGeo(parts){const co=[],hv=[],ug=[],ot=[];let on=parts.length>0;
- for(const [g,rev,o] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
-  if(!o)on=false;
-  const skip=co.length&&hav(co[co.length-1],c[0])<.001?1:0;for(let i=skip;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i]);ot.push(!!o)}}
- const g=prep(co,null);g.hv=hv;g.ug=ug;g.onTrack=on;g.ot=ot;return g}
+function joinGeo(parts){const co=[],hv=[],ug=[],ot=[],gz=[];let on=parts.length>0,allG=parts.length>0;
+ for(const [g,rev,o] of parts){let c=g.co,h=g.hv,u=g.ug,z=g.gz;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse();z=z&&z.slice().reverse()}
+  if(!o)on=false;if(!z)allG=false;
+  const skip=co.length&&hav(co[co.length-1],c[0])<.001?1:0;for(let i=skip;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i]);ot.push(!!o);if(z)gz.push(z[i])}}
+ const g=prep(co,null);g.hv=hv;g.ug=ug;g.onTrack=on;g.ot=ot;if(allG)g.gz=gz;return g}
 // 列車實際行駛的軌道路徑（抓資料時在 OSM 軌道網上找好的，兩個方向各一條）
 function trackGeo(s,d){s.tg=s.tg||[];if(s.tg[d])return s.tg[d];const t=s.tp[d],g=prep(t.c,null);
- g.hv=t.h.slice();for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[d]=g}
+ g.hv=t.h.slice();if(t.g&&t.g.length===t.c.length)g.gz=t.g;for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[d]=g}
 function hopParts(T,k){const pid=T.hops[k];
  if(pid>=0)return PATHS[pid].map(sg=>{const s=NET.segs[Math.abs(sg)-1],d=sg>0?0:1;
   return s.tp&&s.tp[d]?[trackGeo(s,d),false,true]:[segGeo(s),sg<0,false]});
@@ -529,7 +529,9 @@ function eprof(g){if(!terrainOn())return null;if(g._ev===EV)return g._ep;
  for(let j=last+1;j<n;j++)e[j]=e[last];
  const sm=e.map((_,i)=>{let t=0,c=0;for(let k=Math.max(0,i-3);k<=Math.min(n-1,i+3);k++){t+=e[k];c++}return t/c});
  g._ev=EV;g._ep=sm;return sm}
-function eAt(g,s){const p=eprof(g);if(!p)return 0;const f=Math.max(0,Math.min(1,s/g.len))*(p.length-1),i=Math.floor(f),t=f-i;
+// 地形高度：資料裡有軌道的地面海拔時直接用（和列車、軌道、橋面同一套），沒有才向地圖查詢
+function eAt(g,s){if(g.gz&&terrainOn()){const i=idxAt(g,s),f=fracAt(g,i,s);return g.gz[i-1]+(g.gz[i]-g.gz[i-1])*f+camElev()}
+ const p=eprof(g);if(!p)return 0;const f=Math.max(0,Math.min(1,s/g.len))*(p.length-1),i=Math.floor(f),t=f-i;
  return i>=p.length-1?p[p.length-1]:p[i]*(1-t)+p[i+1]*t}
 // 網格建構器：每個頂點 6 個數字（位置 xyz、顏色 rgb），陰影直接算進顏色
 class MB{constructor(){this.a=[]}
@@ -597,12 +599,13 @@ function needTiles(){if(!TRK.idx||!ready||map.getZoom()<13.2)return;const B=map.
   const k=x+'_'+y;if(!have.has(k)||TRK.tiles.has(k)||TRK.loading.has(k))continue;TRK.loading.add(k);
   fetch('data/tracks/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{TRK.loading.delete(k);TRK.tiles.set(k,true);if(j)addTrackWays(j.w);rebuildStatic(80,false)}).catch(()=>TRK.loading.delete(k))}}
 // 每條軌道：解碼座標 → 依旁邊路線決定高度 → 放進格子索引（列車要貼哪一條軌道時用）
-function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
   if(co.length<2)continue;const g=prep(co,null),n=co.length;let nearCnt=0;
   if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}} // 抓資料時算好的高度（0.1 公尺）
   else for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
    const r=nearRoute(co[i]),rh=r?r.g.hv[r.i]:0;if(r&&r.d<15)nearCnt++;
    g.hv[i]=st==='e'||st==='k'?(r&&rh>1?rh:LEV[st]):(r&&r.d<15?rh:0)}
+  if(gd&&gd.length===n)g.gz=gd;
   if(!hd&&st!=='u'){const sm=g.hv.slice();for(let i=1;i<n-1;i++)sm[i]=(g.hv[i-1]+g.hv[i]*2+g.hv[i+1])/4;g.hv=sm}
   const W={ty,st,svc,gauge:gmm/1000,g,near:nearCnt>n*.5,bb:[180,90,-180,-90],id:TRK.ways.length};
   for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
