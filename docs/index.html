@@ -759,7 +759,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
-function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG)window.__rail={map,state,TRIPS,NET,where,update};applyFilter();themeMap();setZ();map.on('zoom',setZ);
+function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update}; // 除錯用：網址加 #debugapplyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
  if(store.get('rail3d')==='1')set3d(true,false);
