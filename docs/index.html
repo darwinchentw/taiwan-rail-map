@@ -247,7 +247,7 @@ async function loadReal(){
   const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u);return r.json()});
   const [n,t]=await Promise.all([get('data/network.json'),get('data/trips.json')]);
   return{date:t.date,net:{lines:n.lines,stations:n.stations.map(s=>({name:s[0],lng:s[1],lat:s[2],sys:s[3],tier:s[4]})),
-   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,o:s.o||0,w:s.w||null}))},paths:t.paths,
+   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,o:s.o||0,w:s.w||null,hz:s.hz||null,tp:s.tp||null}))},paths:t.paths,
    trips:t.trips.map(x=>({sys:x.y,kind:x.k,vt:x.v||'',num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h}))}
  }catch(e){return null}}
 
@@ -287,14 +287,18 @@ const ramp=d=>Math.max(0,1-d/RAMP);
 // 4. 最後做 100 公尺範圍的平滑，去掉折角（兩端點不動，保持接續）
 function computeHeights(){
  const segs=NET.segs,node=new Map(),up=(k,h)=>node.set(k,Math.max(node.get(k)||0,h));
- for(const s of segs){if(!s.z)continue;
+ // 有實際高度資料（抓資料時依地形與結構算好）的路段直接用，地下為負值；低於地面 2 公尺以上視為地下
+ for(const s of segs){if(!s.hz||s.hz.length!==s.co.length)continue;
+  const g=s.g=prep(s.co,s.z);g.hv=s.hz.slice();for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;
+  up(s.a,Math.max(0,g.hv[0]));up(s.b,Math.max(0,g.hv[g.hv.length-1]))}
+ for(const s of segs){if(!s.z||s.g)continue;
   const [c,z]=densifyZ(s.co,s.z);s.co=c;s.z=z;const g=s.g=prep(c,z);
   s.du=z.indexOf('u')>=0?distTo(g.cum,z,x=>x==='u'):null;
   for(const k of['e','k']){if(z.indexOf(k)<0)continue;const H=LEV[k],dk=distTo(g.cum,z,x=>x===k);
    for(let i=0;i<g.hv.length;i++){if(g.ug[i])continue;let h=z[i]===k?H:H*ramp(dk[i]);
     if(s.du)h=Math.min(h,H*Math.min(1,s.du[i]/RAMP));if(h>g.hv[i])g.hv[i]=h}}
   up(s.a,g.hv[0]);up(s.b,g.hv[g.hv.length-1])}
- for(const s of segs){if(!s.z)continue;const G=s.g,m=G.hv.length,Ha=node.get(s.a)||0,Hb=node.get(s.b)||0,Hm=Math.max(Ha,Hb);
+ for(const s of segs){if(!s.z||s.hz)continue;const G=s.g,m=G.hv.length,Ha=node.get(s.a)||0,Hb=node.get(s.b)||0,Hm=Math.max(Ha,Hb);
   for(let i=0;i<m;i++){if(G.ug[i])continue;
    let h=Math.max(Ha*ramp(G.cum[i]),Hb*ramp(G.len-G.cum[i]));if(s.du)h=Math.min(h,Hm*Math.min(1,s.du[i]/RAMP));
    if(h>G.hv[i])G.hv[i]=h}
@@ -304,12 +308,18 @@ function computeHeights(){
    if(i>0&&i<m-1&&!G.ug[i])sm[i]=sum/(hi-lo)}
   G.hv=sm}
  nodeTangents()}
-function joinGeo(parts){const co=[],hv=[],ug=[];
- for(const [g,rev] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
-  const o=co.length?1:0;for(let i=o;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i])}}
- const g=prep(co,null);g.hv=hv;g.ug=ug;return g}
+// 把幾段幾何接起來；兩段接點相距超過 1 公尺時保留接點（實際軌道路徑在車站可能換到另一股道）
+function joinGeo(parts){const co=[],hv=[],ug=[];let on=parts.length>0;
+ for(const [g,rev,ot] of parts){let c=g.co,h=g.hv,u=g.ug;if(rev){c=c.slice().reverse();h=h.slice().reverse();u=u.slice().reverse()}
+  if(!ot)on=false;
+  const skip=co.length&&hav(co[co.length-1],c[0])<.001?1:0;for(let i=skip;i<c.length;i++){co.push(c[i]);hv.push(h[i]);ug.push(u[i])}}
+ const g=prep(co,null);g.hv=hv;g.ug=ug;g.onTrack=on;return g}
+// 列車實際行駛的軌道路徑（抓資料時在 OSM 軌道網上找好的，兩個方向各一條）
+function trackGeo(s,d){s.tg=s.tg||[];if(s.tg[d])return s.tg[d];const t=s.tp[d],g=prep(t.c,null);
+ g.hv=t.h.slice();for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[d]=g}
 function hopParts(T,k){const pid=T.hops[k];
- if(pid>=0)return PATHS[pid].map(sg=>[segGeo(NET.segs[Math.abs(sg)-1]),sg<0]);
+ if(pid>=0)return PATHS[pid].map(sg=>{const s=NET.segs[Math.abs(sg)-1],d=sg>0?0:1;
+  return s.tp&&s.tp[d]?[trackGeo(s,d),false,true]:[segGeo(s),sg<0,false]});
  const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];return[[prep([[a.lng,a.lat],[b.lng,b.lat]],null),false]]}
 const hopKey=(T,k)=>T.hops[k]>=0?T.hops[k]:'s'+T.stops[k].i+'-'+T.stops[k+1].i;
 function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
@@ -583,12 +593,13 @@ function needTiles(){if(!TRK.idx||!ready||map.getZoom()<13.2)return;const B=map.
   const k=x+'_'+y;if(!have.has(k)||TRK.tiles.has(k)||TRK.loading.has(k))continue;TRK.loading.add(k);
   fetch('data/tracks/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{TRK.loading.delete(k);TRK.tiles.set(k,true);if(j)addTrackWays(j.w);rebuildStatic(80,false)}).catch(()=>TRK.loading.delete(k))}}
 // 每條軌道：解碼座標 → 依旁邊路線決定高度 → 放進格子索引（列車要貼哪一條軌道時用）
-function addTrackWays(list){for(const [ty,st,svc,gmm,e] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
   if(co.length<2)continue;const g=prep(co,null),n=co.length;let nearCnt=0;
-  for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
+  if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}} // 抓資料時算好的高度（0.1 公尺）
+  else for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
    const r=nearRoute(co[i]),rh=r?r.g.hv[r.i]:0;if(r&&r.d<15)nearCnt++;
    g.hv[i]=st==='e'||st==='k'?(r&&rh>1?rh:LEV[st]):(r&&r.d<15?rh:0)}
-  if(st!=='u'){const sm=g.hv.slice();for(let i=1;i<n-1;i++)sm[i]=(g.hv[i-1]+g.hv[i]*2+g.hv[i+1])/4;g.hv=sm}
+  if(!hd&&st!=='u'){const sm=g.hv.slice();for(let i=1;i<n-1;i++)sm[i]=(g.hv[i-1]+g.hv[i]*2+g.hv[i+1])/4;g.hv=sm}
   const W={ty,st,svc,gauge:gmm/1000,g,near:nearCnt>n*.5,bb:[180,90,-180,-90],id:TRK.ways.length};
   for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
   TRK.ways.push(W);
@@ -603,8 +614,8 @@ function tracksAt(p,d,ty){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.
   const o=((q[0]+dx*t-x)*nx+(q[1]+dy*t-y)*ny)*1000;if(Math.abs(o)<12)out.push(o)}
  return out}
 // 靜態結構：只建畫面附近的高架橋（橋面＋箱型梁＋橋墩）、軌道、隧道口，地圖移動後重建
-function buildStatic(){const mb=new MB(),dk=dark();
- if(!ready||map.getZoom()<13.2){R3.upload('st',mb.f32);return}
+function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
+ if(!ready||map.getZoom()<13.2){R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
  needTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
@@ -626,7 +637,7 @@ function buildStatic(){const mb=new MB(),dk=dark();
    for(let x=a+.02;x<b;x+=.05){const h=hv(x);if(h<3.6)continue;
     sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[0,h-2.2,PIER]]})}}
   // 沒有實際軌道資料的路段：照原本的方式畫雙線
-  if(!(haveTracks&&s.o))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
+  if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
    for(const off of[-TRACK,TRACK]){
     sweep(mb,g,S,{o0:()=>off-1.6,o1:()=>off+1.6,base:x=>Math.max(0,hv(x)),levels:[[0,.3,null]],caps:false,color:x=>hv(x)>.25?SLAB:BAL});
     for(const r of[-G,G])sweep(mb,g,S,{o0:()=>off+r-.04,o1:()=>off+r+.04,base:x=>Math.max(0,hv(x)),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
@@ -649,10 +660,11 @@ function buildStatic(){const mb=new MB(),dk=dark();
   if(!W.near&&(W.st==='e'||W.st==='k'))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz);
    sweep(mb,g,S,{o0:()=>-2.4,o1:()=>2.4,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
    for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>3.6)sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-.9,o1:()=>.9,base:()=>0,levels:[[0,h-.5,PIER]]})}}
-  for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6;
-   sweep(mb,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>Math.max(0,hv(x))+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>hv(x)>.25?SLAB:W.svc?YARD:BAL});
-   for(const r of[-G,G])sweep(mb,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>Math.max(0,hv(x)),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
- R3.upload('st',mb.f32)}
+  // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
+  for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
+   sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
+   for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
+ R3.upload('st',mb.f32);R3.upload('stu',mu.f32)}
 // 列車：每節車廂是一個連續網格，坡道上整節跟著傾斜；兩端車頭依車型收窄
 function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
  if(w.at>=0){if(w.at>0){k=w.at-1;g=hopGeom(T,k);s=g.len}else{k=0;g=hopGeom(T,0);s=0}}
@@ -660,7 +672,8 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
  if(s<C.tot){if(k>0){s+=hopGeom(T,k-1).len;g=pairGeom(T,k)}else s=Math.min(g.len,Math.max(s,C.tot))}
  let s1=s;const ease=t=>1-(1-t)**2;
  // 行車方向的左側為正：台鐵、高鐵靠左行駛，捷運靠右（沒有實際軌道資料時用這個預設位置）
- const off0=T.sys==='mrt'?-TRACK:TRACK,ty=sysTy[T.sys],snap=TRK.ways.length>0;
+ // 列車在實際軌道路徑上時不需要橫向偏移；否則用預設行車側，並往旁邊找實際軌道貼過去
+ const off0=g.onTrack?0:T.sys==='mrt'?-TRACK:TRACK,ty=sysTy[T.sys],snap=!g.onTrack&&TRK.ways.length>0;
  // 從車頭往後，每個取樣點找最接近上一點橫向位置的實際軌道，讓整列車沿同一條軌道、經過道岔時平順換軌
  let prev=T._off??off0;const offAt=new Map();
  const offFor=x=>{if(!snap)return off0;if(offAt.has(x))return offAt.get(x);const c=tracksAt(pointAt(g,x),dirAt(g,x),ty);
@@ -679,7 +692,7 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
   for(let i=SS.length-1;i>=0;i--)offFor(SS[i]);if(first){T._off=offAt.get(SS[SS.length-1]);first=false}
   const wid=x=>{let f=1;if(c.rear&&x<s0+lr){const tip=TIP[c.rear[0]];f=tip+(1-tip)*ease((x-s0)/lr)}else if(c.front&&x>s1-lf){const tip=TIP[c.front[0]];f=tip+(1-tip)*ease((s1-x)/lf)}return f*c.w/2};
   const u=ugAt(g,(s0+s1)/2),[body,stripe,roof]=LIVS[c.liv],H=c.H,lo=H*.38,st=H*.47,wt=H*.72;
-  sweep(u?mbU:mbA,g,SS,{o0:x=>(offAt.get(x)??off0)-wid(x),o1:x=>(offAt.get(x)??off0)+wid(x),base:x=>u?RAILTOP:Math.max(0,hvAt(g,x))+RAILTOP,
+  sweep(u?mbU:mbA,g,SS,{o0:x=>(offAt.get(x)??off0)-wid(x),o1:x=>(offAt.get(x)??off0)+wid(x),base:x=>hvAt(g,x)+RAILTOP,
    levels:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
   s1=s0-.001}}
 // WebGL 自訂圖層
@@ -706,6 +719,7 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
    gl.depthMask(depthWrite);if(alpha<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
    gl.drawArrays(gl.TRIANGLES,0,R3.n[k])};
   draw('st',1,true,true);
+  draw('stu',state.xr?.9:.28,true,false);  // 地下軌道
   draw('dy',.22,false,false);   // 被建築擋住的列車仍會淡淡透出輪廓
   draw('dy',1,true,true);
   draw('ug',state.xr?1:.3,true,false);

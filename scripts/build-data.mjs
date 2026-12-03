@@ -12,6 +12,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEM } from './lib/dem.mjs';
+import { TrackNet, profile, compress3 } from './lib/tracknet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = path.join(ROOT, 'data', 'raw');
@@ -99,8 +101,9 @@ const OSM_URLS = (process.env.OVERPASS_URL ? [process.env.OVERPASS_URL] : []).co
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ]);
 // 連車站股道、側線（service）一起抓，畫出實際的軌道配置
-const OSM_QUERY = '[out:json][timeout:600][maxsize:1073741824];way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge)$"](21.8,119.9,25.4,122.05);out tags geom;';
-const OSM_KEY = 'osm-rail-v3';
+// out body geom：連節點編號一起抓，才知道哪些軌道在道岔接在一起
+const OSM_QUERY = '[out:json][timeout:600][maxsize:1073741824];way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge)$"](21.8,119.9,25.4,122.05);out body geom;';
+const OSM_KEY = 'osm-rail-v4';
 async function fetchOSM(meta) {
   const at = meta[OSM_KEY];
   if (!FULL && at && Date.now() - at < STATIC_MAX_AGE && await exists(path.join(RAW, OSM_KEY + '.json'))) return;
@@ -122,7 +125,7 @@ async function fetchOSM(meta) {
         const ty = /^(subway|light_rail|monorail)$/.test(t.railway) ? 'm' : t.highspeed === 'yes' ? 'h' : 'r';
         const svc = t.service ? 1 : 0;
         const gauge = +t.gauge || (ty === 'r' ? (t.railway === 'narrow_gauge' ? 762 : 1067) : 1435);
-        return [ty, st, e.geometry.map(g => [R5(g.lon), R5(g.lat)]), svc, gauge];
+        return [ty, st, e.geometry.map(g => [R5(g.lon), R5(g.lat)]), svc, gauge, e.nodes || null, parseInt(t.layer) || 0];
       });
       if (ways.length < 100) throw new Error(`只取得 ${ways.length} 段，資料不完整`);
       const cnt = { g: 0, e: 0, k: 0, u: 0 }; for (const w of ways) cnt[w[1]]++;
@@ -387,7 +390,7 @@ function compress(co, z) {
 // ---------------------------------------------------------------- 路網
 
 class Net {
-  constructor(osm, corr) { this.osm = osm; this.corr = corr; this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
+  constructor(osm, corr, tnet, dem) { this.osm = osm; this.corr = corr; this.tnet = tnet; this.dem = dem; this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
   addLine(name, sys, c, cd) { this.lines.push({ name, sys, c, cd: cd || lighten(c) }); return this.lines.length - 1; }
   addStation(key, name, pos, sys, tier) {
     const lng = +pos?.PositionLon, lat = +pos?.PositionLat;
@@ -458,16 +461,41 @@ class Net {
         if (cl && Math.abs(cl.mean) < 0.08) { const p = offsetPt([st.lng, st.lat], d, cl.mean); st.lng = p[0]; st.lat = p[1]; moved++; }
       }
     }
-    let covered = 0;
+    let covered = 0, routed = 0, tried = 0;
+    const side = ln => this.lines[ln].sys === 'mrt' ? -1 : 1; // 行車側：台鐵、高鐵靠左，捷運靠右
     for (const s of this.segs) {
       let co = s.c.slice(); co[0] = [this.stations[s.a].lng, this.stations[s.a].lat]; co[co.length - 1] = [this.stations[s.b].lng, this.stations[s.b].lat];
       const ty = tyOf(s.l);
       // 貼合兩次：第一次先拉近，第二次用已經貼近的方向再找一次，結果更準
       if (corr) { let r = snapLine(co, corr, ty); r = snapLine(densify(r.co, 0.02), corr, ty); co = r.co; s.o = r.cover >= 0.6 ? 1 : 0; s.w = r.w; covered += s.o; }
-      const [cc, zz] = compress(co, assignStructure(co, this.osm, ty));
-      s.c = cc; s.z = zz;
+      const zs = assignStructure(co, this.osm, ty);
+      // 在實際軌道網上找兩個方向的路徑，並算出沿線高度
+      if (this.tnet) {
+        const n = co.length, hA = dirOf(co[0], co[Math.min(3, n - 1)]), hB = dirOf(co[Math.max(0, n - 4)], co[n - 1]), neg = d => [-d[0], -d[1]];
+        const maxKm = lengthOf(co) * 2.5 + 1.5;
+        s.tp = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb]) => {
+          tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm); if (!r) return null; routed++;
+          const pf = profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h);
+          return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, full: pf };
+        });
+        if (!s.tp[0] && !s.tp[1]) s.tp = null;
+      }
+      // 路線中心線的高度：取兩個方向實際軌道路徑在附近的平均
+      let hz = null;
+      if (s.tp) {
+        hz = co.map(p => { let t = 0, c = 0; for (const tp of s.tp) { if (!tp) continue; let bd = 0.015, bh = null; for (let i = 0; i < tp.full.co.length; i++) { const d = km(p, tp.full.co[i]); if (d < bd) { bd = d; bh = tp.full.h[i]; } } if (bh != null) { t += bh; c++; } } return c ? t / c : null; });
+        let last = -1; for (let i = 0; i < hz.length; i++) if (hz[i] != null) { for (let j = last + 1; j < i; j++) hz[j] = last < 0 ? hz[i] : hz[last] + (hz[i] - hz[last]) * (j - last) / (i - last); last = i; }
+        if (last < 0) hz = null; else for (let j = last + 1; j < hz.length; j++) hz[j] = hz[last];
+        for (const tp of s.tp) if (tp) delete tp.full;
+      }
+      if (hz) {
+        // 依結構分段壓縮，保留結構變換的位置
+        const oc = [], oz = [], oh = []; let st0 = 0;
+        for (let i = 1; i <= co.length; i++) { if (i < co.length && zs[i] === zs[st0]) continue; const part = compress3(co.slice(st0, i), hz.slice(st0, i)); for (let j = 0; j < part.co.length; j++) { oc.push(part.co[j]); oz.push(zs[st0]); oh.push(Math.round(part.h[j] * 10) / 10); } st0 = i; }
+        s.c = oc; s.z = oz.join(''); s.hz = oh;
+      } else { const [cc, zz] = compress(co, zs); s.c = cc; s.z = zz; }
     }
-    return { moved, covered };
+    return { moved, covered, routed, tried };
   }
   // 兩站之間沿路網的最短路徑，回傳帶正負號的路段編號（+ 表示照路段原方向，編號從 1 起算）
   route(a, b) {
@@ -530,9 +558,10 @@ const normColor = (c, op, lineId) => {
   return METRO_COL[op]?.[lineId] || METRO_COL[op]?.[String(lineId).replace(/\d+$/, '')] || '#7a7a7a';
 };
 
-function normalize(raw) {
+function normalize(raw, dem) {
   const osm = raw['osm-rail']?.length ? raw['osm-rail'] : null;
-  const net = new Net(osm ? new OsmIndex(osm) : null, osm ? new CorridorIndex(osm) : null), warn = [];
+  const tnet = osm && osm.some(w => w[5]) ? new TrackNet(osm) : null;
+  const net = new Net(osm ? new OsmIndex(osm) : null, osm ? new CorridorIndex(osm) : null, tnet, dem), warn = [];
 
   // 台鐵
   const traLn = net.addLine('台鐵', 'tra', '#1c4f9c', '#7aa6f0');
@@ -652,7 +681,14 @@ if (!raw['osm-rail']) console.warn('沒有 OpenStreetMap 鐵道資料，所有�
 const missing = EP.filter(([k]) => !raw[k]).map(([k]) => k);
 if (missing.length) console.warn('缺少原始資料：' + missing.join('、'));
 
-const { net, trips, paths, counts, noPath, warn, fin } = normalize(raw);
+// 地形高度：下載鐵路經過的地形圖磚（已下載過的不重抓）
+let dem = null;
+if (raw['osm-rail']?.length) {
+  dem = new DEM(path.join(RAW, 'dem'));
+  const pts = []; for (const w of raw['osm-rail']) for (let i = 0; i < w[2].length; i += 4) pts.push(w[2][i]);
+  if (!OFFLINE) { try { await dem.fetchAll(dem.keysFor(pts)); } catch (e) { console.warn('  ✗ 地形圖磚：' + e.message + '（略過，高度只用相對值）'); } }
+}
+const { net, trips, paths, counts, noPath, warn, fin } = normalize(raw, dem);
 if (!net.stations.length || !trips.length) { console.error('轉檔結果沒有車站或班次，不覆寫輸出檔。請檢查 data/raw/ 的內容與欄位名稱。'); process.exit(1); }
 
 const traDate = raw['tra-timetable']?.TrainDate;
@@ -660,7 +696,7 @@ await writeJSON(path.join(OUT, 'network.json'), {
   generated: new Date().toISOString(), source: 'TDX 運輸資料流通服務',
   lines: net.lines,
   stations: net.stations.map(s => [s.name, R5(s.lng), R5(s.lat), s.sys, s.tier]),
-  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}) })),
+  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.tp ? { tp: s.tp } : {}) })),
 });
 await writeJSON(path.join(OUT, 'trips.json'), { generated: new Date().toISOString(), date: traDate || taipeiDate(new Date()), paths, trips });
 
@@ -672,6 +708,12 @@ let nTiles = 0, nTrk = 0;
 const osm = raw['osm-rail']?.length ? raw['osm-rail'] : null;
 if (osm) {
   const tiles = new Map(), key = p => Math.floor(p[0] / TILE) + '_' + Math.floor(p[1] / TILE);
+  // 軌道高度：取旁邊列車路徑的高度（15 公尺內），沒有的話依結構給預設值
+  const pg = new Map(), pk = p => Math.floor(p[0] * KX / 0.05) + ',' + Math.floor(p[1] * KY / 0.05);
+  for (const s of net.segs) for (const tp of s.tp || []) if (tp) tp.c.forEach((p, i) => { const k = pk(p); if (!pg.has(k)) pg.set(k, []); pg.get(k).push([p, tp.h[i]]); });
+  const hAt = (p, st) => { const x = Math.floor(p[0] * KX / 0.05), y = Math.floor(p[1] * KY / 0.05); let bd = 0.015, bh = null;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [q, h] of pg.get((x + i) + ',' + (y + j)) || []) { const d = km(p, q); if (d < bd) { bd = d; bh = h; } }
+    return bh ?? ({ e: 8, k: 5, u: -12, g: 0 })[st]; };
   for (const [ty, st, co0, svc, gauge] of osm) {
     const co = simplify(co0, 0.0008); nTrk++;
     let cur = null, ck = null;
@@ -685,13 +727,14 @@ if (osm) {
     const w = list.filter(x => x[4].length > 1).map(([ty, st, svc, gauge, co]) => {
       const e = []; let px = 0, py = 0;
       for (const p of co) { const x = Math.round(p[0] * 1e5), y = Math.round(p[1] * 1e5); e.push(x - px, y - py); px = x; py = y; }
-      return [ty, st, svc, gauge, e];
+      return [ty, st, svc, gauge, e, co.map(p => Math.round(hAt(p, st) * 10))]; // 高度單位 0.1 公尺
     });
     if (w.length) { await writeJSON(path.join(TDIR, k + '.json'), { w }); nTiles++; }
   }
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
-if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+if (dem) console.log(`地形高度：${dem.tiles.size - dem.missing.size} 塊地形圖磚可用${dem.missing.size ? `，${dem.missing.size} 塊缺少（那些地方高度只用相對值）` : ''}`);
 
 for (const w of [...new Set(warn)].slice(0, 20)) console.warn('  注意：' + w);
 const zc = { g: 0, e: 0, k: 0, u: 0 };
