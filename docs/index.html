@@ -247,7 +247,7 @@ async function loadReal(){
   const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u);return r.json()});
   const [n,t]=await Promise.all([get('data/network.json'),get('data/trips.json')]);
   return{date:t.date,net:{lines:n.lines,stations:n.stations.map(s=>({name:s[0],lng:s[1],lat:s[2],sys:s[3],tier:s[4]})),
-   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null}))},paths:t.paths,
+   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,o:s.o||0,w:s.w||null}))},paths:t.paths,
    trips:t.trips.map(x=>({sys:x.y,kind:x.k,vt:x.v||'',num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h}))}
  }catch(e){return null}}
 
@@ -258,7 +258,7 @@ function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
  TRIPS.forEach((T,id)=>{T.id=id;const L=NET.lines[T.ln];T.c=L?L.c:SYSC[T.sys][0];T.cd=L?L.cd:SYSC[T.sys][1];
   T.start=T.stops[0].a;T.end=T.stops[T.stops.length-1].a;T.orig=NET.stations[T.stops[0].i].name});
  // 依分鐘分桶：每次更新只檢查這一分鐘內可能在跑的車，不用掃全部班次
- computeHeights();
+ computeHeights();buildRouteGrid();
  ACT=Array.from({length:1440},()=>[]);
  for(const T of TRIPS)for(let m=Math.floor(T.start);m<=Math.floor(T.end);m++)ACT[m%1440].push(T)}
 
@@ -565,42 +565,93 @@ function runs(g,pred){const r=[];let a=null;
  return r}
 // 軌道：雙線，左右各偏 2.1 公尺；道碴（高架上是軌道板）＋兩條鋼軌
 const TRACK=2.1,gauge=sys=>sys==='tra'?1.067:1.435,RAILTOP=.48;
+// ---------- 實際軌道（OpenStreetMap，每條軌道、車站股道都分開） ----------
+// 軌道檔切成小區塊，放大到街道層級時只載入畫面附近的區塊
+const KX=111.32*Math.cos(23.7*Math.PI/180),KY=110.57; // 經緯度→公里（台灣附近）
+const TRK={idx:null,tiles:new Map(),loading:new Set(),ways:[],grid:new Map()};
+// 路線頂點的格子索引：軌道要知道自己旁邊的路線在多高（高架、坡道），才能和橋面、列車一致
+const RGRID=new Map();
+function buildRouteGrid(){RGRID.clear();NET.segs.forEach((s,si)=>{const g=segGeo(s);
+ g.co.forEach((p,i)=>{const k=Math.floor(p[0]*1e3)+','+Math.floor(p[1]*1e3);if(!RGRID.has(k))RGRID.set(k,[]);RGRID.get(k).push([si,i])})})}
+function nearRoute(p){const cx=Math.floor(p[0]*1e3),cy=Math.floor(p[1]*1e3);let best=null,bd=.04;
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const [si,vi] of RGRID.get((cx+i)+','+(cy+j))||[]){const q=NET.segs[si].g.co[vi],d=Math.hypot((q[0]-p[0])*KX,(q[1]-p[1])*KY);if(d<bd){bd=d;best=[si,vi]}}
+ return best?{g:NET.segs[best[0]].g,i:best[1],d:bd*1000}:null}
+async function loadTrackIndex(){try{const r=await fetch('data/tracks/index.json',{cache:'no-cache'});if(r.ok)TRK.idx=await r.json()}catch(e){}}
+function needTiles(){if(!TRK.idx||!ready||map.getZoom()<13.2)return;const B=map.getBounds(),T=TRK.idx.tile,have=new Set(TRK.idx.keys);
+ const ex=(B.getEast()-B.getWest())*.5,ey=(B.getNorth()-B.getSouth())*.5;
+ for(let x=Math.floor((B.getWest()-ex)/T);x<=Math.floor((B.getEast()+ex)/T);x++)for(let y=Math.floor((B.getSouth()-ey)/T);y<=Math.floor((B.getNorth()+ey)/T);y++){
+  const k=x+'_'+y;if(!have.has(k)||TRK.tiles.has(k)||TRK.loading.has(k))continue;TRK.loading.add(k);
+  fetch('data/tracks/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{TRK.loading.delete(k);TRK.tiles.set(k,true);if(j)addTrackWays(j.w);rebuildStatic(80,false)}).catch(()=>TRK.loading.delete(k))}}
+// 每條軌道：解碼座標 → 依旁邊路線決定高度 → 放進格子索引（列車要貼哪一條軌道時用）
+function addTrackWays(list){for(const [ty,st,svc,gmm,e] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+  if(co.length<2)continue;const g=prep(co,null),n=co.length;let nearCnt=0;
+  for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
+   const r=nearRoute(co[i]),rh=r?r.g.hv[r.i]:0;if(r&&r.d<15)nearCnt++;
+   g.hv[i]=st==='e'||st==='k'?(r&&rh>1?rh:LEV[st]):(r&&r.d<15?rh:0)}
+  if(st!=='u'){const sm=g.hv.slice();for(let i=1;i<n-1;i++)sm[i]=(g.hv[i-1]+g.hv[i]*2+g.hv[i+1])/4;g.hv=sm}
+  const W={ty,st,svc,gauge:gmm/1000,g,near:nearCnt>n*.5,bb:[180,90,-180,-90],id:TRK.ways.length};
+  for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
+  TRK.ways.push(W);
+  for(let i=1;i<n;i++){const a=co[i-1],b=co[i],ax=a[0]*KX,ay=a[1]*KY,bx=b[0]*KX,by=b[1]*KY,L=Math.hypot(bx-ax,by-ay);if(!L)continue;
+   const k=Math.floor((ax+bx)/.2)+','+Math.floor((ay+by)/.2);if(!TRK.grid.has(k))TRK.grid.set(k,[]);TRK.grid.get(k).push([ax,ay,bx,by,(bx-ax)/L,(by-ay)/L,W.id,ty])}}}
+const sysTy={tra:'r',thsr:'h',mrt:'m'};
+// 某點附近、和行進方向平行的軌道，回傳它們相對路線中心的橫向位置（公尺，左正）
+function tracksAt(p,d,ty){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.floor(y/.1),nx=-d[1],ny=d[0],out=[];
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const q of TRK.grid.get((cx+i)+','+(cy+j))||[]){
+  if(q[7]!==ty||Math.abs(q[4]*d[0]+q[5]*d[1])<.97)continue;
+  const dx=q[2]-q[0],dy=q[3]-q[1],L2=dx*dx+dy*dy,t=((x-q[0])*dx+(y-q[1])*dy)/L2;if(t<-.02||t>1.02)continue;
+  const o=((q[0]+dx*t-x)*nx+(q[1]+dy*t-y)*ny)*1000;if(Math.abs(o)<12)out.push(o)}
+ return out}
 // 靜態結構：只建畫面附近的高架橋（橋面＋箱型梁＋橋墩）、軌道、隧道口，地圖移動後重建
 function buildStatic(){const mb=new MB(),dk=dark();
  if(!ready||map.getZoom()<13.2){R3.upload('st',mb.f32);return}
+ needTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
+ const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
- const BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277');
+ const BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
+ const haveTracks=TRK.ways.length>0;
  for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
-  if(s.bb[2]<bb[0]||s.bb[0]>bb[2]||s.bb[3]<bb[1]||s.bb[1]>bb[3])continue;
-  const g=segGeo(s),W=widthOf(L.sys),hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),G=gauge(L.sys)/2;
+  if(!inView(s.bb))continue;
+  const g=segGeo(s),hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),G=gauge(L.sys)/2;
+  // 橋面寬度：有實際軌道資料時，依實際最外側軌道再往外 2.2 公尺；沒有時用預設寬度
+  const [o0,o1]=s.w?[s.w[0]-2.2,s.w[1]+2.2]:[-widthOf(L.sys)/2,widthOf(L.sys)/2],mid=(o0+o1)/2,half=(o1-o0)/2;
   // 高架橋
   for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
    const S=samples(g,a,b,hz);
-   sweep(mb,g,S,{o0:()=>-W/2,o1:()=>W/2,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
+   sweep(mb,g,S,{o0:()=>o0,o1:()=>o1,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
    for(const [c,d] of runs(g,i=>g.hv[i]>2.6).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
-    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-W/4,o1:()=>W/4,base:x=>hv(x),levels:[[-2.2,-.5,GIR]],top:false,bottom:true});
+    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>mid-half/2,o1:()=>mid+half/2,base:x=>hv(x),levels:[[-2.2,-.5,GIR]],top:false,bottom:true});
    for(let x=a+.02;x<b;x+=.05){const h=hv(x);if(h<3.6)continue;
-    sweep(mb,g,[x-.0009,x+.0009],{o0:()=>-1.2,o1:()=>1.2,base:()=>0,levels:[[0,h-2.2,PIER]]})}}
-  // 軌道（隧道內不畫）
-  for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
+    sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[0,h-2.2,PIER]]})}}
+  // 沒有實際軌道資料的路段：照原本的方式畫雙線
+  if(!(haveTracks&&s.o))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
    for(const off of[-TRACK,TRACK]){
-    sweep(mb,g,S,{o0:()=>off-1.6,o1:()=>off+1.6,base:x=>Math.max(0,hv(x)),levels:[[0,.3,null]],caps:false,
-     color:x=>hv(x)>.25?SLAB:BAL});
+    sweep(mb,g,S,{o0:()=>off-1.6,o1:()=>off+1.6,base:x=>Math.max(0,hv(x)),levels:[[0,.3,null]],caps:false,color:x=>hv(x)>.25?SLAB:BAL});
     for(const r of[-G,G])sweep(mb,g,S,{o0:()=>off+r-.04,o1:()=>off+r+.04,base:x=>Math.max(0,hv(x)),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
   // 隧道口
-  if(s.z&&s.z.indexOf('u')>=0&&/[gek]/.test(s.z)){const hw=(L.sys==='thsr'?13:L.sys==='mrt'?9:10)/2;
+  if(s.z&&s.z.indexOf('u')>=0&&/[gek]/.test(s.z)){const hw=Math.max(L.sys==='thsr'?6.5:L.sys==='mrt'?4.5:5,half);
    for(let i=1;i<g.co.length;i++){if(g.ug[i]===g.ug[i-1])continue;
     const sb=(g.cum[i-1]+g.cum[i])/2,out1=g.ug[i-1]?1:-1;if(sb<.004||sb>g.len-.004)continue;
-    const box=(d0,d1,o0,o1,z0,z1,c)=>{const x0=Math.max(0,Math.min(sb+d0,sb+d1)),x1=Math.min(g.len,Math.max(sb+d0,sb+d1));
-     sweep(mb,g,[x0,x1],{o0:()=>o0,o1:()=>o1,base:()=>0,levels:[[z0,z1,c]]})};
+    const box=(d0,d1,q0,q1,z0,z1,c)=>{const x0=Math.max(0,Math.min(sb+d0,sb+d1)),x1=Math.min(g.len,Math.max(sb+d0,sb+d1));
+     sweep(mb,g,[x0,x1],{o0:()=>mid+q0,o1:()=>mid+q1,base:()=>0,levels:[[z0,z1,c]]})};
     const f=[-.0007,.0007];
     box(...f,-hw-1.8,-hw,0,6.2,CON);box(...f,hw,hw+1.8,0,6.2,CON);box(...f,-hw-1.8,hw+1.8,5.4,7.6,CON);
     box(...f,-hw,-hw+1.2,4.6,5.4,CON);box(...f,hw-1.2,hw,4.6,5.4,CON);box(...f,-hw,-hw+.5,3.8,4.6,CON);box(...f,hw-.5,hw,3.8,4.6,CON);
     box(-out1*.0012,-out1*.0015,-hw,hw,0,5.4,DARK);
     box(...f,-hw+1.2,-hw+1.6,5,5.3,LAMP);box(...f,hw-1.6,hw-1.2,5,5.3,LAMP);
     box(0,out1*.015,-hw-2.6,-hw-1.8,0,3,CON);box(0,out1*.015,hw+1.8,hw+2.6,0,3,CON)}}}
+ // 實際軌道：每一條正線、車站股道、側線各自畫出道碴（高架上是軌道板）和兩條鋼軌
+ const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
+ for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
+  // 不在我們路網旁邊的高架軌道（例如路網沒有的路線），自己補一段橋面
+  if(!W.near&&(W.st==='e'||W.st==='k'))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz);
+   sweep(mb,g,S,{o0:()=>-2.4,o1:()=>2.4,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
+   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>3.6)sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-.9,o1:()=>.9,base:()=>0,levels:[[0,h-.5,PIER]]})}}
+  for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6;
+   sweep(mb,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>Math.max(0,hv(x))+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>hv(x)>.25?SLAB:W.svc?YARD:BAL});
+   for(const r of[-G,G])sweep(mb,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>Math.max(0,hv(x)),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
  R3.upload('st',mb.f32)}
 // 列車：每節車廂是一個連續網格，坡道上整節跟著傾斜；兩端車頭依車型收窄
 function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
@@ -608,8 +659,14 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
  else{k=w.next-1;g=hopGeom(T,k);s=w.f*g.len}
  if(s<C.tot){if(k>0){s+=hopGeom(T,k-1).len;g=pairGeom(T,k)}else s=Math.min(g.len,Math.max(s,C.tot))}
  let s1=s;const ease=t=>1-(1-t)**2;
- // 行車方向的左側為正：台鐵、高鐵靠左行駛，捷運靠右
- const off=T.sys==='mrt'?-TRACK:TRACK;
+ // 行車方向的左側為正：台鐵、高鐵靠左行駛，捷運靠右（沒有實際軌道資料時用這個預設位置）
+ const off0=T.sys==='mrt'?-TRACK:TRACK,ty=sysTy[T.sys],snap=TRK.ways.length>0;
+ // 從車頭往後，每個取樣點找最接近上一點橫向位置的實際軌道，讓整列車沿同一條軌道、經過道岔時平順換軌
+ let prev=T._off??off0;const offAt=new Map();
+ const offFor=x=>{if(!snap)return off0;if(offAt.has(x))return offAt.get(x);const c=tracksAt(pointAt(g,x),dirAt(g,x),ty);
+  let best=null;for(const o of c)if(best===null||Math.abs(o-prev)<Math.abs(best-prev))best=o;
+  if(best!==null&&Math.abs(best-prev)<3)prev=best;offAt.set(x,prev);return prev};
+ let first=true;
  for(const c of C.cars){const s0=Math.max(0,s1-c.L/1000);if(s1-s0<.002)break;
   const len=s1-s0,nl=n=>n?Math.min(n[1]/1000,len*.4):0,lr=nl(c.rear),lf=nl(c.front);
   const S=new Set([s0,s1]);if(c.rear)for(const t of[.35,.7,1])S.add(s0+t*lr);if(c.front)for(const t of[.35,.7,1])S.add(s1-t*lf);
@@ -617,10 +674,12 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
   // 只有在坡道或彎道上才補中間點；直線平地的車廂只需要兩端
   const bend=(()=>{const d0=dirAt(g,s0),d1=dirAt(g,s1);return d0[0]*d1[0]+d0[1]*d1[1]<.9998})();
   if(bend||Math.abs(hvAt(g,s1)-hvAt(g,s0))>.03)for(let x=s0+.005;x<s1;x+=.005)S.add(x);
+  if(snap)for(let x=s0+.008;x<s1;x+=.008)S.add(x); // 貼軌道時每 8 公尺取一點，車廂才跟得上軌道的彎曲
   const SS=[...S].sort((a,b)=>a-b).filter((x,i,a)=>i===0||x-a[i-1]>2e-4);
+  for(let i=SS.length-1;i>=0;i--)offFor(SS[i]);if(first){T._off=offAt.get(SS[SS.length-1]);first=false}
   const wid=x=>{let f=1;if(c.rear&&x<s0+lr){const tip=TIP[c.rear[0]];f=tip+(1-tip)*ease((x-s0)/lr)}else if(c.front&&x>s1-lf){const tip=TIP[c.front[0]];f=tip+(1-tip)*ease((s1-x)/lf)}return f*c.w/2};
   const u=ugAt(g,(s0+s1)/2),[body,stripe,roof]=LIVS[c.liv],H=c.H,lo=H*.38,st=H*.47,wt=H*.72;
-  sweep(u?mbU:mbA,g,SS,{o0:x=>off-wid(x),o1:x=>off+wid(x),base:x=>u?RAILTOP:Math.max(0,hvAt(g,x))+RAILTOP,
+  sweep(u?mbU:mbA,g,SS,{o0:x=>(offAt.get(x)??off0)-wid(x),o1:x=>(offAt.get(x)??off0)+wid(x),base:x=>u?RAILTOP:Math.max(0,hvAt(g,x))+RAILTOP,
    levels:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
   s1=s0-.001}}
 // WebGL 自訂圖層
@@ -759,7 +818,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
-function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update}; // 除錯用：網址加 #debugapplyFilter();themeMap();setZ();map.on('zoom',setZ);
+function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt}; // 除錯用：網址加 #debugapplyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
  if(store.get('rail3d')==='1')set3d(true,false);
@@ -786,7 +845,7 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
 
 (async()=>{
  const real=await loadReal();
- if(real&&real.trips.length){finalize(real);SRC='tdx';SRC_DATE=real.date}else finalize(buildDemo());
+ if(real&&real.trips.length){finalize(real);SRC='tdx';SRC_DATE=real.date;loadTrackIndex()}else finalize(buildDemo());
  const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
  $('#src').textContent=SRC==='tdx'?`資料來源：交通部 TDX · 時刻表 ${SRC_DATE}${SRC_DATE&&SRC_DATE!==today?'（不是今天的時刻表）':''} · 捷運班次依班距推算`
   :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
