@@ -13,6 +13,28 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEM } from './lib/dem.mjs';
+import { TerrainDEM } from './lib/terrain.mjs';
+import { solveGrades } from './lib/grade.mjs';
+
+// 列車路徑的高度：每 20 公尺一點，到求解好的軌道上取軌面海拔（同類型、同方向、1.5 公尺內）
+// 回傳格式和 profile() 一樣：h＝相對地面的高度、G＝地面海拔
+function gradeProfile(r, grades, ty, dem) {
+  const KX_ = 111.32 * Math.cos(23.7 * Math.PI / 180), KY_ = 110.57, P = [], orig = [];
+  for (let i = 0; i < r.co.length; i++) {
+    if (i) { const a = r.co[i - 1], b = r.co[i], L = Math.hypot((b[0] - a[0]) * KX_, (b[1] - a[1]) * KY_), n = Math.max(1, Math.ceil(L / 0.02)); for (let j = 1; j < n; j++) P.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); }
+    orig.push(P.length); P.push(r.co[i]);
+  }
+  const H = [], G = []; let miss = 0;
+  for (let i = 0; i < P.length; i++) {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = (b[0] - a[0]) * KX_, dy = (b[1] - a[1]) * KY_, L = Math.hypot(dx, dy) || 1;
+    const q = grades.heightAt(P[i], [dx / L, dy / L], ty) || grades.heightAt(P[i], [dx / L, dy / L], null, 3);
+    if (q) { H.push(q.h); G.push(q.g); } else { H.push(null); G.push(grades.ground(P[i])); miss++; }
+  }
+  // 少數取不到的點（例如路徑在道岔處稍微離開軌道）用前後內插
+  let last = -1; for (let i = 0; i < H.length; i++) if (H[i] != null) { for (let j = last + 1; j < i; j++) H[j] = last < 0 ? H[i] : H[last] + (H[i] - H[last]) * (j - last) / (i - last); last = i; }
+  if (last < 0) for (let i = 0; i < H.length; i++) H[i] = G[i]; else for (let j = last + 1; j < H.length; j++) H[j] = H[last];
+  return { co: P, h: H.map((h, i) => Math.round((h - G[i]) * 10) / 10), G: G.map(g => Math.round(g * 10) / 10), st: null, orig, miss };
+}
 import { TrackNet, profile, compress3 } from './lib/tracknet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -391,7 +413,7 @@ function compress(co, z) {
 // ---------------------------------------------------------------- 路網
 
 class Net {
-  constructor(osm, corr, tnet, dem) { this.osm = osm; this.corr = corr; this.tnet = tnet; this.dem = dem; this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
+  constructor(osm, corr, tnet, dem, grades) { this.osm = osm; this.corr = corr; this.tnet = tnet; this.dem = dem; this.grades = grades; this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
   addLine(name, sys, c, cd) { this.lines.push({ name, sys, c, cd: cd || lighten(c) }); return this.lines.length - 1; }
   addStation(key, name, pos, sys, tier) {
     const lng = +pos?.PositionLon, lat = +pos?.PositionLat;
@@ -482,7 +504,7 @@ class Net {
           tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm);
           if (!r || r.fail) { this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
           routed++; if (r.relaxed) this.relaxed = (this.relaxed || 0) + 1;
-          const pf = profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
+          const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
           return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf };
         });
         if (!s.tp[0] && !s.tp[1]) s.tp = null;
@@ -496,6 +518,11 @@ class Net {
         for (const tp of s.tp) if (tp) delete tp.full;
       }
       // 沒有實際軌道路徑的路段：用同一套高度模型直接算路線中心線，讓橋面、軌道、列車的高度一致
+      if (!hz && this.grades) {
+        // 沒有實際路徑：路線中心線附近 25 公尺內有同類型的軌道，就用那條軌道的高度
+        const got = co.map((p, i) => { const q = co[Math.min(n - 1, i + 1)], o = co[Math.max(0, i - 1)], d = dirOf(o, q); const r = this.grades.heightAt(p, [d[0], d[1]], ty, 25); return r ? r.h - r.g : null; });
+        if (got.filter(v => v != null).length > n * 0.6) { let last = -1; hz = got.slice(); for (let i = 0; i < n; i++) if (hz[i] != null) { for (let j = last + 1; j < i; j++) hz[j] = last < 0 ? hz[i] : hz[last] + (hz[i] - hz[last]) * (j - last) / (i - last); last = i; } for (let j = last + 1; j < n; j++) hz[j] = hz[last]; }
+      }
       if (!hz && this.dem) { const pf = profile({ co, st: zs.split(''), layer: co.map(() => 0) }, this.dem, ty); hz = pf.orig.map(i => pf.h[i]); }
       if (hz) {
         // 依結構分段壓縮，保留結構變換的位置
@@ -519,7 +546,8 @@ class Net {
       const e0 = h0 == null ? 0 : h0 - Hh[0], e1 = h1 == null ? 0 : h1 - Hh[Hh.length - 1], sm = t => t * t * (3 - 2 * t);
       return { c: C, g: Gg, h: Hh.map((v, i) => Math.round((v + (D0 ? e0 * sm(Math.max(0, 1 - Cu[i] / D0)) : 0) + (D1 ? e1 * sm(Math.max(0, 1 - (L - Cu[i]) / D1)) : 0)) * 10) / 10) };
     };
-    for (const s of this.segs) if (s.tp) {
+    // 有軌道海拔求解時，列車路徑的高度直接取自求解（和軌道同一份），不再另外調整
+    for (const s of this.segs) if (s.tp && !this.grades) {
       const [f, b] = s.tp, ha = H(s.a), hb = H(s.b);
       if (f) { const r = blendEnds(f.c, f.h, ha, hb, f.g); f.c = r.c; f.h = r.h; if (r.g) f.g = r.g; }
       if (b) { const r = blendEnds(b.c, b.h, hb, ha, b.g); b.c = r.c; b.h = r.h; if (r.g) b.g = r.g; }
@@ -614,10 +642,10 @@ const normColor = (c, op, lineId) => {
   return METRO_COL[op]?.[lineId] || METRO_COL[op]?.[String(lineId).replace(/\d+$/, '')] || '#7a7a7a';
 };
 
-function normalize(raw, dem) {
+function normalize(raw, dem, grades) {
   const osm = raw['osm-rail']?.length ? raw['osm-rail'] : null;
   const tnet = osm && osm.some(w => w[5]) ? new TrackNet(osm) : null;
-  const net = new Net(osm ? new OsmIndex(osm) : null, osm ? new CorridorIndex(osm) : null, tnet, dem), warn = [];
+  const net = new Net(osm ? new OsmIndex(osm) : null, osm ? new CorridorIndex(osm) : null, tnet, dem, grades), warn = [];
 
   // 台鐵
   const traLn = net.addLine('台鐵', 'tra', '#1c4f9c', '#7aa6f0');
@@ -740,13 +768,22 @@ const missing = EP.filter(([k]) => !raw[k]).map(([k]) => k);
 if (missing.length) console.warn('缺少原始資料：' + missing.join('、'));
 
 // 地形高度：下載鐵路經過的地形圖磚（已下載過的不重抓）
-let dem = null;
+let dem = null, grades = null;
+const TERRAIN = path.join(ROOT, 'docs', 'terrain');
 if (raw['osm-rail']?.length) {
-  dem = new DEM(path.join(RAW, 'dem'));
-  const pts = []; for (const w of raw['osm-rail']) for (let i = 0; i < w[2].length; i += 4) pts.push(w[2][i]);
-  if (!OFFLINE) { try { await dem.fetchAll(dem.keysFor(pts)); } catch (e) { console.warn('  ✗ 地形圖磚：' + e.message + '（略過，高度只用相對值）'); } }
+  const pts = []; for (const w of raw['osm-rail']) for (let i = 0; i < w[2].length; i += 2) pts.push(w[2][i]);
+  if (TerrainDEM.available(TERRAIN)) {
+    // 和網頁顯示的地形同一份（docs/terrain，Mapterhorn），軌道、橋墩、隧道口才會和畫面上的山坡對齊
+    dem = new TerrainDEM(TERRAIN); await dem.fetchAll(dem.keysFor(pts));
+  } else {
+    console.warn('  ⚠ 還沒有 docs/terrain 地形圖磚（執行 node scripts/fetch-terrain.mjs 下載），暫用 AWS 地形，開啟地形時可能對不齊');
+    dem = new DEM(path.join(RAW, 'dem'));
+    if (!OFFLINE) { try { await dem.fetchAll(dem.keysFor(pts)); } catch (e) { console.warn('  ✗ 地形圖磚：' + e.message + '（略過，高度只用相對值）'); } }
+  }
+  // 全台軌道一次求出軌面海拔；列車路徑、軌道檔都從這一份取高度
+  grades = solveGrades(raw['osm-rail'], dem);
 }
-const { net, trips, paths, counts, noPath, warn, fin } = normalize(raw, dem);
+const { net, trips, paths, counts, noPath, warn, fin } = normalize(raw, dem, grades);
 if (!net.stations.length || !trips.length) { console.error('轉檔結果沒有車站或班次，不覆寫輸出檔。請檢查 data/raw/ 的內容與欄位名稱。'); process.exit(1); }
 
 const traDate = raw['tra-timetable']?.TrainDate;
@@ -766,89 +803,20 @@ let nTiles = 0, nTrk = 0;
 const osm = raw['osm-rail']?.length ? raw['osm-rail'] : null;
 if (osm) {
   const tiles = new Map(), key = p => Math.floor(p[0] / TILE) + '_' + Math.floor(p[1] / TILE);
-  // 軌道高度：取旁邊列車路徑的高度（15 公尺內），沒有的話依結構給預設值
-  const pg = new Map(), pk = p => Math.floor(p[0] * KX / 0.05) + ',' + Math.floor(p[1] * KY / 0.05);
-  // 列車路徑每 10 公尺一點（含行進方向），軌道只採用「同方向、結構相符」的路徑高度，交錯的路線不會互相干擾
-  const sysTy = { tra: 'r', thsr: 'h', mrt: 'm' };
-  for (const s of net.segs) { const sty = sysTy[net.lines[s.l].sys]; for (const tp of s.tp || []) if (tp) for (let i = 1; i < tp.c.length; i++) {
-    const a = tp.c[i - 1], b = tp.c[i], L = km(a, b); if (!L) continue; const d = [(b[0] - a[0]) * KX / L, (b[1] - a[1]) * KY / L], n = Math.max(1, Math.ceil(L / 0.01));
-    for (let j = 0; j <= n; j++) { const p = [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n], k = pk(p), f = j / n, hh = tp.h[i - 1] + (tp.h[i] - tp.h[i - 1]) * f;
-      const gg = tp.g ? tp.g[i - 1] + (tp.g[i] - tp.g[i - 1]) * f : null;
-      if (!pg.has(k)) pg.set(k, []); pg.get(k).push([p, hh, d, sty, gg == null ? null : gg + hh]); } } }
-  // 沒有列車路徑的地方，用路線中心線的高度（同一套高度模型），軌道才會貼在橋面上
-  const rg = new Map(); for (const s of net.segs) if (s.hz) for (let i = 1; i < s.c.length; i++) { const a = s.c[i - 1], b = s.c[i], n = Math.max(1, Math.ceil(km(a, b) / 0.02)); for (let j = 0; j <= n; j++) { const p = [a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n], k = pk(p); if (!rg.has(k)) rg.set(k, []); rg.get(k).push([p, s.hz[i - 1] + (s.hz[i] - s.hz[i - 1]) * j / n]); } }
-  const hAt = (p, st) => { const x = Math.floor(p[0] * KX / 0.05), y = Math.floor(p[1] * KY / 0.05); let bd = 0.015, bh = null;
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [q, h] of pg.get((x + i) + ',' + (y + j)) || []) { const d = km(p, q); if (d < bd) { bd = d; bh = h; } }
-    if (bh != null) return bh;
-    bd = 0.02; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [q, h] of rg.get((x + i) + ',' + (y + j)) || []) { const d = km(p, q); if (d < bd) { bd = d; bh = h; } }
-    return bh ?? ({ e: 8, k: 5, u: -12, g: 0 })[st]; };
-  const fits = (st, h) => st === 'u' ? h < 0.5 : st === 'g' ? Math.abs(h) < 2 : h > -0.5;
-  // 只接「同類型（台鐵／高鐵／捷運）、同方向、結構相符」的列車路徑：高鐵高架旁邊的台鐵軌道不會被拉到高鐵橋面上
-  const pathH = (p, d, st, ty) => { const x = Math.floor(p[0] * KX / 0.05), y = Math.floor(p[1] * KY / 0.05); let bd = 0.006, bh = null;
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [q, h, dd, t, ab] of pg.get((x + i) + ',' + (y + j)) || []) {
-      if (t !== ty || Math.abs(dd[0] * d[0] + dd[1] * d[1]) < 0.94 || !fits(st, h)) continue; const dist = km(p, q); if (dist < bd) { bd = dist; bh = [h, ab]; } }
-    return bh; };
-  let anchored = 0, own = 0;
-  const WAYS = [], nodesOf = null, ends0 = (co, e, _) => { const p = e ? co[co.length - 1] : co[0]; return Math.round(p[0] * 1e5) + ',' + Math.round(p[1] * 1e5); };
-  for (const [ty, st, co0, svc, gauge, , layer] of osm) {
-    let co = simplify(co0, 0.0008); nTrk++;
-    // 這條軌道自己的高度（同一套模型：結構、層數、地形）；有同方向的列車路徑經過的點，改用路徑高度，中間平滑銜接
-    let hs;
-    const pf = dem ? profile({ co, st: co.map(() => st), layer: co.map(() => layer || 0) }, dem, ty) : null;
-    // 每 20 公尺一點計算高度，最後再壓縮：同一座橋的兩條軌道頂點不同，高度曲線也會一致
-    if (pf) co = pf.co;
-    const base = pf ? pf.h.slice() : co.map(() => ({ e: 8, k: 5, u: -12, g: 0 })[st]);
-    const anc = co.map((p, i) => { const a = co[Math.max(0, i - 1)], b = co[Math.min(co.length - 1, i + 1)], L = km(a, b); if (!L) return null; return pathH(p, [(b[0] - a[0]) * KX / L, (b[1] - a[1]) * KY / L], st, ty); });
-    const Gown = pf ? pf.G : co.map(p => (dem && dem.elev(p[0], p[1])) ?? 0);
-    let Gs = Gown;
-    if (anc.some(v => v != null)) {
-      anchored++;
-      const cum = [0]; for (let i = 1; i < co.length; i++) cum.push(cum[i - 1] + km(co[i - 1], co[i]));
-      // 錨點的差值往兩側內插；離路徑 300 公尺內漸漸回到自己的值
-      const spread = dl => dl.map((v, i) => { if (v != null) return v;
-        let l = i - 1; while (l >= 0 && dl[l] == null) l--; let r = i + 1; while (r < co.length && dl[r] == null) r++;
-        const fade = j => Math.max(0, 1 - Math.abs(cum[i] - cum[j]) / 0.3);
-        if (l >= 0 && r < co.length) { const t = (cum[i] - cum[l]) / ((cum[r] - cum[l]) || 1); return cum[r] - cum[l] < 0.6 ? dl[l] * (1 - t) + dl[r] * t : dl[l] * fade(l) * (1 - t) + dl[r] * fade(r) * t; }
-        return l >= 0 ? dl[l] * fade(l) : dl[r] * fade(r); });
-      const dh = spread(anc.map((v, i) => v == null ? null : v[0] - base[i]));
-      // 地面海拔也接路徑的：開啟地形時，軌道和路徑上的列車在同一個絕對高度
-      const dg = spread(anc.map((v, i) => v == null || v[1] == null ? (v == null ? null : 0) : (v[1] - v[0]) - Gown[i]));
-      hs = base.map((b, i) => b + dh[i]); Gs = Gown.map((g, i) => g + dg[i]);
-    } else { own++; hs = base; }
-    const fix = anc.map(v => v != null);
-    // 坡度要用絕對高度（相對高度＋地面）比較，山區的高橋、深隧道才不會被壓平
-    WAYS.push({ ty, st, svc, gauge, co, hs: hs.map((h, i) => h + Gs[i]), G: Gs, fix, ka: ends0(co0, 0, nodesOf), kb: ends0(co0, 1, nodesOf) });
-  }
-  // 相連的軌道在接點高度一致：接點高度優先取列車路徑的高度，其次是地面軌道（0），其他軌道在坡度上限內斜坡接過去
-  // 例如兩段地面軌道中間一小段跨越道路的「橋」，不會整段抬高 8 公尺；沒有列車路徑的高架側線，兩端也會順順地接回地面
-  const GR = { r: 0.025, h: 0.035, m: 0.04 };
-  for (let it = 0; it < 3; it++) {
-    const node = new Map(), put = (k, h, pr) => { if (!node.has(k)) node.set(k, []); node.get(k).push([h, pr]); };
-    for (const W of WAYS) { const n = W.co.length; put(W.ka, W.hs[0], W.fix[0] ? 2 : W.st === 'g' ? 1 : 0); put(W.kb, W.hs[n - 1], W.fix[n - 1] ? 2 : W.st === 'g' ? 1 : 0); }
-    const NH = k => { const l = node.get(k); if (!l || l.length < 2) return null; const pm = Math.max(...l.map(x => x[1])), sel = l.filter(x => x[1] === pm); return sel.reduce((t, x) => t + x[0], 0) / sel.length; };
-    for (const W of WAYS) {
-      const n = W.co.length, ha = NH(W.ka), hb = NH(W.kb); if (ha == null && hb == null) continue;
-      const g = GR[W.ty] || 0.03, cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + km(W.co[i - 1], W.co[i]) * 1000);
-      const L = cum[n - 1];
-      W.hs = W.hs.map((h, i) => { if (W.fix[i]) return h;
-        let lo = -Infinity, hi = Infinity;
-        if (ha != null) { lo = Math.max(lo, ha - g * cum[i]); hi = Math.min(hi, ha + g * cum[i]); }
-        if (hb != null) { lo = Math.max(lo, hb - g * (L - cum[i])); hi = Math.min(hi, hb + g * (L - cum[i])); }
-        if (lo > hi) return ha != null && hb != null ? ha + (hb - ha) * cum[i] / (L || 1) : (lo + hi) / 2;
-        return Math.max(lo, Math.min(hi, h)); });
-    }
-  }
-  for (const W of WAYS) {
-    const { ty, st, svc, gauge } = W, cmp = compress3(W.co, W.hs.map((h, i) => h - W.G[i]), W.G), co = cmp.co;
-    const hd = cmp.h.map(h => Math.round(h * 10)), gd = cmp.idx.map(i => Math.round(W.G[i]));
+  // 軌道高度：全台求解的軌面海拔（和列車路徑同一份），每 20 公尺一點後壓縮
+  // 存相對高度（軌面－地面，0.1 公尺）和地面海拔（公尺）：不開地形時用相對高度，開地形時兩者相加就是海拔
+  osm.forEach(([ty, st, co0, svc, gauge], wi) => {
+    nTrk++;
+    const o = grades ? grades.ways[wi].out : { co: co0, h: co0.map(() => ({ e: 8, k: 5, u: -12, g: 0 })[st]), g: co0.map(() => 0) };
+    const rel = o.h.map((h, i) => h - o.g[i]), cmp = compress3(o.co, rel, o.g), co = cmp.co;
+    const hd = cmp.h.map(h => Math.round(h * 10)), gd = cmp.idx.map(i => Math.round(o.g[i]));
     let cur = null, ck = null;
     for (let i = 0; i < co.length; i++) {
       const k = key(co[i]);
       if (k !== ck) { if (cur) { cur.push(co[i]); cur.h.push(hd[i]); cur.g.push(gd[i]); } ck = k; cur = [co[i]]; cur.h = [hd[i]]; cur.g = [gd[i]]; if (!tiles.has(k)) tiles.set(k, []); tiles.get(k).push([ty, st, svc, gauge, cur]); } // 跨區塊那一小段只放在前一塊
       else { cur.push(co[i]); cur.h.push(hd[i]); cur.g.push(gd[i]); }
     }
-  }
-  console.log(`軌道高度：${anchored} 條軌道接上列車路徑的高度，${own} 條用自己的結構和地形算（相連的軌道在接點高度一致）`);
+  });
   for (const [k, list] of tiles) {
     const w = list.filter(x => x[4].length > 1).map(([ty, st, svc, gauge, co]) => {
       const e = []; let px = 0, py = 0;

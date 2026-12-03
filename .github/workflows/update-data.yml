@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -30,6 +30,15 @@ jobs:
           key: tdx-raw-${{ github.run_id }}
           restore-keys: tdx-raw-
 
+      # 解碼地形圖磚用的 sharp
+      - name: 安裝套件
+        run: npm install --no-audit --no-fund
+
+      # 地形圖磚（Mapterhorn z0–12，台灣範圍）只需要下載一次，之後存在 repo 裡；網頁顯示和軌道高度共用
+      - name: 下載地形圖磚（只有第一次）
+        run: |
+          if [ ! -f docs/terrain/meta.json ]; then node scripts/fetch-terrain.mjs; fi
+
       - name: 抓 TDX 資料並轉檔
         run: node scripts/build-data.mjs
         env:
@@ -41,6 +50,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data
+          git add docs/data docs/terrain
           git diff --cached --quiet || git commit -m "更新列車資料 $(TZ=Asia/Taipei date +%F)"
           git push

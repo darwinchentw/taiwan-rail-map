@@ -396,11 +396,15 @@ function addBuildings(){if(!online||map.getLayer('bld'))return;
    'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
    'fill-extrusion-opacity':.88}},'lines-case')}
 // 地形：Mapterhorn 的數值高程圖磚，只在 3D 模式開啟
+// 優先用網站自己的那一份（docs/terrain，和建資料時算軌道高度的是同一份圖磚，畫面上的山坡和軌道、橋墩才會完全對齊）
+let TERR=null;fetch('terrain/meta.json').then(r=>r.ok?r.json():null).then(m=>{TERR=m}).catch(()=>{});
+const demSrc=()=>TERR?{type:'raster-dem',tiles:[location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'')+'terrain/{z}/{x}/{y}.webp'],tileSize:512,encoding:'terrarium',minzoom:0,maxzoom:TERR.maxzoom||12,bounds:TERR.bounds,attribution:'<a href="https://mapterhorn.com/attribution/">© Mapterhorn</a>'}
+ :{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'};
 function apply3d(on){
  if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
  if(!online)return;
- if(on&&!map.getSource('dem')){map.addSource('dem',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
-  map.addSource('demh',{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'});
+ if(on&&!map.getSource('dem')){map.addSource('dem',demSrc());
+  map.addSource('demh',demSrc());
   map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('bld')?'bld':'lines-case')}
  if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on?'visible':'none');
  try{map.setTerrain(on&&state.terrain?{source:'dem',exaggeration:1}:null)}catch(e){}
@@ -668,7 +672,7 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
- const WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
+ const BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
  const haveTracks=TRK.ways.length>0,PORT=[];
  for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
@@ -708,22 +712,24 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  // 實際軌道：每一條正線、車站股道、側線各自畫出道碴（高架上是軌道板）和兩條鋼軌
  const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
  for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
-  // 每一條高架的實際軌道各自有橋面、擋土牆、橋墩（寬 4.4 公尺，相鄰軌道的橋面會接在一起）
-  for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz,.02),zo=(W.id%3)*.015;
-   // 旁邊 14 公尺內有同高度的高架軌道時，橋面往那一側延伸到中間，雙線、多線高架變成一整片橋面
+  // 高架：OSM 標成橋，或軌面離地 6 公尺以上（高填方照實際做法畫成高架，不畫成一面土牆）
+  // 每股道一片 5 公尺寬的橋面＋下方 2.8 公尺寬的箱梁；旁邊有同高度的高架股道時橋面延伸到中間接成一整片，護欄只畫在外側
+  const isVia=i=>g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6);
+  for(const [a,b] of runs(g,isVia)){const S=samples(g,a,b,hz,.02),zo=(W.id%3)*.015;
    const ext=new Map(),side=x=>{if(ext.has(x))return ext.get(x);const nb=elevNeighbors(pointAt(g,x),dirAt(g,x),W.ty,W.id),h=hv(x);
-    const r=[nb[1]&&nb[1].h>.25&&Math.abs(nb[1].h-h)<2?Math.min(-2.2,nb[1].o/2-.05):-2.2,nb[0]&&nb[0].h>.25&&Math.abs(nb[0].h-h)<2?Math.max(2.2,nb[0].o/2+.05):2.2];ext.set(x,r);return r};
-   sweep(mb,g,S,{o0:x=>side(x)[0],o1:x=>side(x)[1],base:x=>Math.max(.25,hv(x))-zo,levels:[[-.5,0,CON]],bottom:true});
-   // 護欄：只在橋面外側
-   for(const k of[0,1])sweep(mb,g,S,{o0:x=>side(x)[k]+(k?-.25:0),o1:x=>side(x)[k]+(k?0:.25),base:x=>Math.max(.25,hv(x))-zo,levels:[[0,1,CON]],caps:false});
-   // 擋土牆只用在低的坡道（4 公尺以下）和不太高的路堤（7 公尺以下），更高的一律是橋墩，不會出現整片高牆
-   const walled=h=>h<4||(W.st==='k'&&h<7);
-   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&walled(g.hv[i])).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
-    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
-   // 橋墩：每 30 公尺一組，橋面下方的帽梁＋兩支墩柱（照實際高架的樣子）
-   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(walled(h))continue;const gp=gapAt(g,x);
-    sweep(mb,g,[x-.0009,x+.0009],{o0:()=>-2,o1:()=>2,base:()=>0,levels:[[h-1.6,h-.5,PIER]]});
-    for(const o of[-1.2,1.2])sweep(mb,g,[x-.0006,x+.0006],{o0:()=>o-.6,o1:()=>o+.6,base:()=>0,levels:[[gp,h-1.6,PIER]]})}}
+    const R=nb[1]&&nb[1].h>.25&&Math.abs(nb[1].h-h)<2,L=nb[0]&&nb[0].h>.25&&Math.abs(nb[0].h-h)<2;
+    const r=[R?Math.min(-2.5,nb[1].o/2-.05):-2.5,L?Math.max(2.5,nb[0].o/2+.05):2.5,R,L];ext.set(x,r);return r};
+   const top=x=>Math.max(.25,hv(x))-zo;
+   sweep(mb,g,S,{o0:x=>side(x)[0],o1:x=>side(x)[1],base:top,levels:[[-.55,0,CON]],bottom:true});
+   sweep(mb,g,S,{o0:()=>-1.4,o1:()=>1.4,base:top,levels:[[x=>Math.max(-2.35,-Math.max(.25,hv(x))),-.55,GIR]],caps:false});
+   for(const k of[0,1])sweep(mb,g,S,{o0:x=>side(x)[k+2]?side(x)[k]:side(x)[k]+(k?-.35:0),o1:x=>side(x)[k+2]?side(x)[k]:side(x)[k]+(k?0:.35),base:top,levels:[[0,.9,CON]],caps:false});
+   // 橋墩：每 32 公尺一支（1.6×2.2 公尺），上方一顆 5 公尺寬的墩帽頂住箱梁，墩身往下接到地面
+   for(let x=a+.016;x<b;x+=.032){const h=hv(x),cb=h-2.35-1.2;if(cb<.3)continue;const gp=gapAt(g,x);
+    sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-2.5,o1:()=>2.5,base:()=>0,levels:[[cb,h-2.35,PIER]]});
+    sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-1.1,o1:()=>1.1,base:()=>0,levels:[[gp,cb,PIER]]})}}
+  // 路基：比地面高、但不到高架的地面軌道（填方），道碴路基一路接到地面
+  for(const [a,b] of runs(g,i=>g.hv[i]>.25&&!isVia(i)))
+   sweep(mb,g,samples(g,a,b,hz),{o0:()=>-1.8,o1:()=>1.8,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),0,BANK]],top:false});
   // 隧道口：地下軌道的端點接到地面或高架軌道的地方；並排的幾條軌道（14 公尺內）合成一個洞口
   if(W.st==='u')for(const e of[0,1]){const p=e?g.co[g.co.length-1]:g.co[0],nb=TRK.ends.get(endKey(p))||[];
    if(nb.some(([V])=>V.st!=='u'))PORT.push({W,g,e,p,sb:e?g.len:0,hv})}
