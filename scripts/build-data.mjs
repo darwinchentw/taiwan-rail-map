@@ -732,6 +732,8 @@ if (!OFFLINE) await fetchAll();
 const raw = {};
 for (const [k] of EP) raw[k] = await readJSON(path.join(RAW, k + '.json'));
 raw['osm-rail'] = await readJSON(path.join(RAW, OSM_KEY + '.json'));
+// 標準軌（1435 mm）的一般鐵路在台灣就是高鐵（OSM 上台北、板橋地下段常沒標 highspeed），歸成高鐵軌道，高鐵列車才不會跑到台鐵軌道上
+if (raw['osm-rail']) for (const w of raw['osm-rail']) if (w[0] === 'r' && w[4] === 1435) w[0] = 'h';
 if (!raw['osm-rail']) console.warn('沒有 OpenStreetMap 鐵道資料，所有路段視為地面');
 const missing = EP.filter(([k]) => !raw[k]).map(([k]) => k);
 if (missing.length) console.warn('缺少原始資料：' + missing.join('、'));
@@ -782,6 +784,7 @@ if (osm) {
       if (Math.abs(dd[0] * d[0] + dd[1] * d[1]) < 0.94 || !fits(st, h)) continue; const dist = km(p, q); if (dist < bd) { bd = dist; bh = h; } }
     return bh; };
   let anchored = 0, own = 0;
+  const WAYS = [], nodesOf = null, ends0 = (co, e, _) => { const p = e ? co[co.length - 1] : co[0]; return Math.round(p[0] * 1e5) + ',' + Math.round(p[1] * 1e5); };
   for (const [ty, st, co0, svc, gauge, , layer] of osm) {
     let co = simplify(co0, 0.0008); nTrk++;
     // 這條軌道自己的高度（同一套模型：結構、層數、地形）；有同方向的列車路徑經過的點，改用路徑高度，中間平滑銜接
@@ -801,8 +804,33 @@ if (osm) {
         if (l >= 0 && r < co.length) { const t = (cum[i] - cum[l]) / ((cum[r] - cum[l]) || 1); return b + (cum[r] - cum[l] < 0.6 ? dl[l] * (1 - t) + dl[r] * t : dl[l] * fade(l) * (1 - t) + dl[r] * fade(r) * t); }
         if (l >= 0) return b + dl[l] * fade(l); return b + dl[r] * fade(r); });
     } else { own++; hs = base; }
-    const cmp = compress3(co, hs); co = cmp.co; hs = cmp.h;
-    const hd = hs.map(h => Math.round(h * 10));
+    const fix = anc.map(v => v != null);
+    // 坡度要用絕對高度（相對高度＋地面）比較，山區的高橋、深隧道才不會被壓平
+    const G = co.map(p => (dem && dem.elev(p[0], p[1])) ?? 0);
+    WAYS.push({ ty, st, svc, gauge, co, hs: hs.map((h, i) => h + G[i]), G, fix, ka: ends0(co0, 0, nodesOf), kb: ends0(co0, 1, nodesOf) });
+  }
+  // 相連的軌道在接點高度一致：接點高度優先取列車路徑的高度，其次是地面軌道（0），其他軌道在坡度上限內斜坡接過去
+  // 例如兩段地面軌道中間一小段跨越道路的「橋」，不會整段抬高 8 公尺；沒有列車路徑的高架側線，兩端也會順順地接回地面
+  const GR = { r: 0.025, h: 0.035, m: 0.04 };
+  for (let it = 0; it < 3; it++) {
+    const node = new Map(), put = (k, h, pr) => { if (!node.has(k)) node.set(k, []); node.get(k).push([h, pr]); };
+    for (const W of WAYS) { const n = W.co.length; put(W.ka, W.hs[0], W.fix[0] ? 2 : W.st === 'g' ? 1 : 0); put(W.kb, W.hs[n - 1], W.fix[n - 1] ? 2 : W.st === 'g' ? 1 : 0); }
+    const NH = k => { const l = node.get(k); if (!l || l.length < 2) return null; const pm = Math.max(...l.map(x => x[1])), sel = l.filter(x => x[1] === pm); return sel.reduce((t, x) => t + x[0], 0) / sel.length; };
+    for (const W of WAYS) {
+      const n = W.co.length, ha = NH(W.ka), hb = NH(W.kb); if (ha == null && hb == null) continue;
+      const g = GR[W.ty] || 0.03, cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + km(W.co[i - 1], W.co[i]) * 1000);
+      const L = cum[n - 1];
+      W.hs = W.hs.map((h, i) => { if (W.fix[i]) return h;
+        let lo = -Infinity, hi = Infinity;
+        if (ha != null) { lo = Math.max(lo, ha - g * cum[i]); hi = Math.min(hi, ha + g * cum[i]); }
+        if (hb != null) { lo = Math.max(lo, hb - g * (L - cum[i])); hi = Math.min(hi, hb + g * (L - cum[i])); }
+        if (lo > hi) return ha != null && hb != null ? ha + (hb - ha) * cum[i] / (L || 1) : (lo + hi) / 2;
+        return Math.max(lo, Math.min(hi, h)); });
+    }
+  }
+  for (const W of WAYS) {
+    const { ty, st, svc, gauge } = W, cmp = compress3(W.co, W.hs.map((h, i) => h - W.G[i])), co = cmp.co;
+    const hd = cmp.h.map(h => Math.round(h * 10));
     let cur = null, ck = null;
     for (let i = 0; i < co.length; i++) {
       const k = key(co[i]);
@@ -810,7 +838,7 @@ if (osm) {
       else { cur.push(co[i]); cur.h.push(hd[i]); }
     }
   }
-  console.log(`軌道高度：${anchored} 條軌道接上列車路徑的高度，${own} 條用自己的結構和地形算`);
+  console.log(`軌道高度：${anchored} 條軌道接上列車路徑的高度，${own} 條用自己的結構和地形算（相連的軌道在接點高度一致）`);
   for (const [k, list] of tiles) {
     const w = list.filter(x => x[4].length > 1).map(([ty, st, svc, gauge, co]) => {
       const e = []; let px = 0, py = 0;
