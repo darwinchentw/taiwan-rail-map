@@ -529,6 +529,9 @@ function eprof(g){if(!terrainOn())return null;if(g._ev===EV)return g._ep;
  for(let j=last+1;j<n;j++)e[j]=e[last];
  const sm=e.map((_,i)=>{let t=0,c=0;for(let k=Math.max(0,i-3);k<=Math.min(n-1,i+3);k++){t+=e[k];c++}return t/c});
  g._ev=EV;g._ep=sm;return sm}
+// 開啟地形時，地圖顯示的山坡（另一套地形資料）可能比我們的地面低幾公尺：橋墩、擋土牆往下延伸到地圖的地面，才不會懸空
+function gapAt(g,x){if(!g.gz||!terrainOn())return 0;let q=null;try{q=map.queryTerrainElevation(pointAt(g,x))}catch(e){}
+ if(q==null||!isFinite(q)){elevMiss=true;return 0}return Math.min(0,Math.max(-40,q+camElev()-eAt(g,x)))}
 // 地形高度：資料裡有軌道的地面海拔時直接用（和列車、軌道、橋面同一套），沒有才向地圖查詢
 function eAt(g,s){if(g.gz&&terrainOn()){const i=idxAt(g,s),f=fracAt(g,i,s);return g.gz[i-1]+(g.gz[i]-g.gz[i-1])*f+camElev()}
  const p=eprof(g);if(!p)return 0;const f=Math.max(0,Math.min(1,s/g.len))*(p.length-1),i=Math.floor(f),t=f-i;
@@ -643,11 +646,11 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
    sweep(mb,g,S,{o0:()=>o0,o1:()=>o1,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
    // 坡道與路堤：橋面以下一路填到地面（擋土牆），不會懸空
    for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||(s.z&&s.z[i]==='k'&&g.hv[i]<7))).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
-    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>o0+.3,o1:()=>o1-.3,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
+    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>o0+.3,o1:()=>o1-.3,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x))+gapAt(g,x),-.5,WALL]],top:false});
    for(const [c,d] of runs(g,i=>g.hv[i]>2.6).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>mid-half/2,o1:()=>mid+half/2,base:x=>hv(x),levels:[[-2.2,-.5,GIR]],top:false,bottom:true});
    for(let x=a+.015;x<b;x+=.035){const h=hv(x),zi=s.z&&s.z[Math.min(s.z.length-1,idxAt(g,x))];if(h<4||(zi==='k'&&h<7))continue; // 橋墩每 35 公尺一支，從地面頂到箱型梁
-    sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[0,h-2.2,PIER]]})}}
+    sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[gapAt(g,x),h-2.2,PIER]]})}}
   // 沒有實際軌道資料的路段：照原本的方式畫雙線
   if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
    for(const off of[-TRACK,TRACK]){
@@ -674,8 +677,8 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
    // 擋土牆只用在低的坡道（4 公尺以下）和不太高的路堤（7 公尺以下），更高的一律是橋墩，不會出現整片高牆
    const walled=h=>h<4||(W.st==='k'&&h<7);
    for(const [c,d] of runs(g,i=>g.hv[i]>.25&&walled(g.hv[i])).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
-    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
-   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(!walled(h))sweep(mb,g,[x-.0007,x+.0007],{o0:()=>-.7,o1:()=>.7,base:()=>0,levels:[[0,h-.5,PIER]]})}}
+    sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x))+gapAt(g,x),-.5,WALL]],top:false});
+   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(!walled(h))sweep(mb,g,[x-.0007,x+.0007],{o0:()=>-.7,o1:()=>.7,base:()=>0,levels:[[gapAt(g,x),h-.5,PIER]]})}}
   // 隧道口：地下軌道的端點接到地面或高架軌道的地方，每條軌道一個洞口，位置和高度都跟著實際軌道
   if(W.st==='u')for(const e of[0,1]){const p=e?g.co[g.co.length-1]:g.co[0],nb=TRK.ends.get(endKey(p))||[];
    if(!nb.some(([V])=>V.st!=='u'))continue;
