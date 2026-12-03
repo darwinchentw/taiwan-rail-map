@@ -783,11 +783,13 @@ if (osm) {
     return bh; };
   let anchored = 0, own = 0;
   for (const [ty, st, co0, svc, gauge, , layer] of osm) {
-    const co = simplify(co0, 0.0008); nTrk++;
+    let co = simplify(co0, 0.0008); nTrk++;
     // 這條軌道自己的高度（同一套模型：結構、層數、地形）；有同方向的列車路徑經過的點，改用路徑高度，中間平滑銜接
     let hs;
     const pf = dem ? profile({ co, st: co.map(() => st), layer: co.map(() => layer || 0) }, dem, ty) : null;
-    const base = pf ? pf.orig.map(i => pf.h[i]) : co.map(() => ({ e: 8, k: 5, u: -12, g: 0 })[st]);
+    // 每 20 公尺一點計算高度，最後再壓縮：同一座橋的兩條軌道頂點不同，高度曲線也會一致
+    if (pf) co = pf.co;
+    const base = pf ? pf.h.slice() : co.map(() => ({ e: 8, k: 5, u: -12, g: 0 })[st]);
     const anc = co.map((p, i) => { const a = co[Math.max(0, i - 1)], b = co[Math.min(co.length - 1, i + 1)], L = km(a, b); if (!L) return null; return pathH(p, [(b[0] - a[0]) * KX / L, (b[1] - a[1]) * KY / L], st); });
     if (anc.some(v => v != null)) {
       anchored++;
@@ -799,6 +801,7 @@ if (osm) {
         if (l >= 0 && r < co.length) { const t = (cum[i] - cum[l]) / ((cum[r] - cum[l]) || 1); return b + (cum[r] - cum[l] < 0.6 ? dl[l] * (1 - t) + dl[r] * t : dl[l] * fade(l) * (1 - t) + dl[r] * fade(r) * t); }
         if (l >= 0) return b + dl[l] * fade(l); return b + dl[r] * fade(r); });
     } else { own++; hs = base; }
+    const cmp = compress3(co, hs); co = cmp.co; hs = cmp.h;
     const hd = hs.map(h => Math.round(h * 10));
     let cur = null, ck = null;
     for (let i = 0; i < co.length; i++) {
