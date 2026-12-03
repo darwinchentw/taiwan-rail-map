@@ -98,7 +98,8 @@ export class TrackNet {
     // 先用嚴格條件（車站附近 150 公尺、方向相近、道岔最多轉 35 度）；找不到再放寬（280 公尺、轉 55 度）
     let last = null;
     for (const relax of [false, true]) {
-      const SA = this.candidates(A, hA, ty, side, alt, relax).slice(0, 4), SB = this.candidates(B, hB, ty, side, alt, relax).slice(0, 4);
+      const pen = c => (this.avoid && this.avoid.has(c.L) ? 150 : 0), srt = l => l.map(c => ({ ...c, score: c.score + pen(c) })).sort((a, b) => a.score - b.score);
+      const SA = srt(this.candidates(A, hA, ty, side, alt, relax)).slice(0, 4), SB = srt(this.candidates(B, hB, ty, side, alt, relax)).slice(0, 4);
       if (!SA.length || !SB.length) { last = { fail: !SA.length ? 'no-start' : 'no-goal', nA: SA.length, nB: SB.length }; continue; }
       const pairs = []; for (const s of SA) for (const g of SB) pairs.push([s.score + g.score, s, g]);
       pairs.sort((a, b) => a[0] - b[0]);
@@ -109,7 +110,7 @@ export class TrackNet {
     return last;
   }
   route1(s, g, maxKm) {
-    const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1) * (this.rty && this.links[L].ty !== this.rty ? 4 : 1); // 盡量走自己類型的軌道（高鐵走高鐵軌道）
+    const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1) * (this.rty && this.links[L].ty !== this.rty ? 4 : 1) * (this.avoid && this.avoid.has(L) ? 3 : 1); // 盡量走自己類型的軌道（高鐵走高鐵軌道）；反方向已經用掉的股道盡量不重複走（雙線各走各的）
     let best = null, bestCost = Infinity;
     if (s.L === g.L && s.dir === g.dir && (g.s - s.s) * s.dir > 0) { best = [[s.L, s.dir]]; bestCost = Math.abs(g.s - s.s); }
     const dist = new Map(), prev = new Map(), h = [];
@@ -145,7 +146,7 @@ export class TrackNet {
       const pts = this.sub(L, a, b);
       for (let j = co.length ? 1 : 0; j < pts.length; j++) { co.push(pts[j].p); st.push(pts[j].e.st); layer.push(pts[j].e.layer); }
     });
-    return co.length > 1 ? { co, st, layer } : null;
+    return co.length > 1 ? { co, st, layer, links: seq.map(x => x[0]) } : null;
   }
   // 連結上從 a 到 b（公里）的一段，a>b 表示反方向
   sub(L, a, b) {
