@@ -632,15 +632,16 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   // 橋面寬度：有實際軌道資料時，依實際最外側軌道再往外 2.2 公尺；沒有時用預設寬度
   const [o0,o1]=s.w?[s.w[0]-2.2,s.w[1]+2.2]:[-widthOf(L.sys)/2,widthOf(L.sys)/2],mid=(o0+o1)/2,half=(o1-o0)/2;
   // 高架橋（有實際軌道路徑的路段改由每一條實際軌道自己畫橋面，橋面和軌道才會對齊）
-  if(!(haveTracks&&s.tp))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
+  // 旁邊有 OSM 實際軌道（s.o）或實際路徑（s.tp）時，橋面全部交給實際軌道畫，避免路線中心的寬橋面又疊一層
+  if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
    const S=samples(g,a,b,hz);
    sweep(mb,g,S,{o0:()=>o0,o1:()=>o1,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
    // 坡道與路堤：橋面以下一路填到地面（擋土牆），不會懸空
-   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||(s.z&&s.z[i]==='k'))).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
+   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||(s.z&&s.z[i]==='k'&&g.hv[i]<7))).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>o0+.3,o1:()=>o1-.3,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
    for(const [c,d] of runs(g,i=>g.hv[i]>2.6).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>mid-half/2,o1:()=>mid+half/2,base:x=>hv(x),levels:[[-2.2,-.5,GIR]],top:false,bottom:true});
-   for(let x=a+.015;x<b;x+=.035){const h=hv(x);if(h<4)continue; // 橋墩每 35 公尺一支，從地面頂到箱型梁
+   for(let x=a+.015;x<b;x+=.035){const h=hv(x),zi=s.z&&s.z[Math.min(s.z.length-1,idxAt(g,x))];if(h<4||(zi==='k'&&h<7))continue; // 橋墩每 35 公尺一支，從地面頂到箱型梁
     sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[0,h-2.2,PIER]]})}}
   // 沒有實際軌道資料的路段：照原本的方式畫雙線
   if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
@@ -665,9 +666,11 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   // 每一條高架的實際軌道各自有橋面、擋土牆、橋墩（寬 4.4 公尺，相鄰軌道的橋面會接在一起）
   for(const [a,b] of runs(g,i=>g.hv[i]>.25)){const S=samples(g,a,b,hz),zo=(W.id%3)*.015;
    sweep(mb,g,S,{o0:()=>-2.2,o1:()=>2.2,base:x=>Math.max(.25,hv(x))-zo,levels:[[-.5,0,CON]],bottom:true});
-   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||W.st==='k')).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
+   // 擋土牆只用在低的坡道（4 公尺以下）和不太高的路堤（7 公尺以下），更高的一律是橋墩，不會出現整片高牆
+   const walled=h=>h<4||(W.st==='k'&&h<7);
+   for(const [c,d] of runs(g,i=>g.hv[i]>.25&&walled(g.hv[i])).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>-2.1,o1:()=>2.1,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),-.5,WALL]],top:false});
-   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(h>=4)sweep(mb,g,[x-.0007,x+.0007],{o0:()=>-.7,o1:()=>.7,base:()=>0,levels:[[0,h-.5,PIER]]})}}
+   for(let x=a+.015;x<b;x+=.03){const h=hv(x);if(!walled(h))sweep(mb,g,[x-.0007,x+.0007],{o0:()=>-.7,o1:()=>.7,base:()=>0,levels:[[0,h-.5,PIER]]})}}
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
   for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
@@ -730,7 +733,7 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
   draw('stu',state.xr?.9:.28,true,false);  // 地下軌道
   draw('dy',.22,false,false);   // 被建築擋住的列車仍會淡淡透出輪廓
   draw('dy',1,true,true);
-  draw('ug',state.xr?1:.3,true,false);
+  draw('ug',state.xr?1:.6,false,false); // 地下列車不被地面擋住，平常也看得清楚
   gl.depthMask(true);gl.disable(gl.BLEND)}};
 // 車站共用方向：每個車站找方向最相反的兩個路段，用它們的平均方向當兩端邊緣的法線依據
 function nodeTangents(){const at=new Map();
