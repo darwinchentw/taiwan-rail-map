@@ -207,12 +207,13 @@ export function profile(path, dem, ty) {
   const F = T.map((t, i) => !urban[i] ? t : Math.max(Math.min(t, up[i]), dn[i])); // 坡度不超過上限
   const Fs = F.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) { t += F[k]; c++; } return t / c; });
   const h = Fs.map((f, i) => C[i] === 'g' && Math.abs(f - G[i]) < 0.3 ? 0 : Math.round((f - G[i]) * 10) / 10);
-  return { co: P, h, st: C, orig };
+  return { co: P, h, st: C, orig, G: G.map(v => Math.round(v * 10) / 10) };
 }
 
 // 壓縮路徑：平面誤差 0.5 公尺、高度誤差 0.15 公尺以內的點可以省略
-export function compress3(co, h) {
-  const n = co.length; if (n < 3) return { co, h };
+// h2（可省略）：第二組高度（地面海拔），誤差超過 1 公尺也要保留頂點，開啟地形時才不會整段直線穿過山丘
+export function compress3(co, h, h2) {
+  const n = co.length; if (n < 3) return { co, h, idx: co.map((_, i) => i) };
   const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1;
   const st = [[0, n - 1]];
   while (st.length) {
@@ -222,10 +223,11 @@ export function compress3(co, h) {
     for (let i = a + 1; i < b; i++) {
       const px = co[i][0] * KX, py = co[i][1] * KY, t = L2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2)) : 0;
       const dxy = Math.hypot(px - ax - dx * t, py - ay - dy * t) * 1000 / 0.5, dh = Math.abs(h[i] - (h[a] + (h[b] - h[a]) * t)) / 0.15;
-      const e = Math.max(dxy, dh); if (e > worst) { worst = e; wi = i; }
+      const dg = h2 ? Math.abs(h2[i] - (h2[a] + (h2[b] - h2[a]) * t)) / 1 : 0;
+      const e = Math.max(dxy, dh, dg); if (e > worst) { worst = e; wi = i; }
     }
     if (worst > 1) { keep[wi] = 1; st.push([a, wi], [wi, b]); }
   }
-  const oc = [], oh = []; for (let i = 0; i < n; i++) if (keep[i]) { oc.push(co[i]); oh.push(h[i]); }
-  return { co: oc, h: oh };
+  const oc = [], oh = [], idx = []; for (let i = 0; i < n; i++) if (keep[i]) { oc.push(co[i]); oh.push(h[i]); idx.push(i); }
+  return { co: oc, h: oh, idx };
 }
