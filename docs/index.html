@@ -552,11 +552,12 @@ function eprof(g){if(!terrainOn())return null;if(g._ev===EV)return g._ep;
  const sm=e.map((_,i)=>{let t=0,c=0;for(let k=Math.max(0,i-3);k<=Math.min(n-1,i+3);k++){t+=e[k];c++}return t/c});
  g._ev=EV;g._ep=sm;return sm}
 // 開啟地形時，地圖顯示的山坡（另一套地形資料）可能比我們的地面低幾公尺：橋墩、擋土牆往下延伸到地圖的地面，才不會懸空
-function gapAt(g,x){if(!g.gz||!terrainOn())return 0;let q=null;try{q=map.queryTerrainElevation(pointAt(g,x))}catch(e){}
+function gapAt(g,x){if(TERR||!g.gz||!terrainOn())return 0;let q=null;try{q=map.queryTerrainElevation(pointAt(g,x))}catch(e){}
  if(q==null||!isFinite(q)){elevMiss=true;return 0}return Math.min(0,Math.max(-40,q+camElev()-eAt(g,x)))}
 // 地形高度：資料裡有軌道的地面海拔時直接用（和列車、軌道、橋面同一套），沒有才向地圖查詢
 // 我們的地面海拔和地圖顯示的地形差多少：每 20 公尺取一點，前後各 200 公尺平滑。整體貼合地圖的山坡，但形狀仍是平順的
-function gzOff(g){if(g._ov===EV)return g._op;const n=Math.max(2,Math.ceil(g.len/.02)+1),d=new Array(n);let any=false;
+function gzOff(g){if(TERR)return null; // 自架地形和資料是同一份圖磚，不需要對齊（地圖還在用低解析度圖磚時去對齊反而會偏）
+ if(g._ov===EV)return g._op;const n=Math.max(2,Math.ceil(g.len/.02)+1),d=new Array(n);let any=false;
  for(let i=0;i<n;i++){const s=g.len*i/(n-1),j=idxAt(g,s),f=fracAt(g,j,s),z=g.gz[j-1]+(g.gz[j]-g.gz[j-1])*f;let q=null;
   try{q=map.queryTerrainElevation(pointAt(g,s))}catch(e){}if(q==null||!isFinite(q)){d[i]=null;elevMiss=true}else{d[i]=q+camElev()-z;any=true}}  // queryTerrainElevation 回傳的是相對畫面中心的高度，要加回 camElev 才是海拔
  if(!any){g._ov=EV;g._op=null;return null}
@@ -919,7 +920,8 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
-function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt}; // 除錯用：網址加 #debugapplyFilter();themeMap();setZ();map.on('zoom',setZ);
+function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt}; // 除錯用：網址加 #debug
+ applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
  if(store.get('rail3d')==='1')set3d(true,false);
