@@ -76,13 +76,16 @@ export function solveGrades(osm, dem, log = console.log) {
     const G = gradeOf(w.ty), ss = new Set([0, w.len, ...w.d, ...w.pins]);
     for (let s = STEP; s < w.len; s += STEP) ss.add(s);
     const S = [...ss].sort((a, b) => a - b), node = new Map(w.d.map((s, i) => [s, i]));
+    // 高架與路堤的目標高度用「沿線前後 250 公尺的平均地面」：橋面不會跟著底下地面的小起伏上下
+    const GS = [], gs0 = []; for (let s = 0; s <= w.len + 20; s += 20) gs0.push(ground(at(w, Math.min(s, w.len))));
+    const gAvg = s => { if (w.st === 'g' || w.st === 'u') return null; const i0 = Math.max(0, Math.floor((s - 250) / 20)), i1 = Math.min(gs0.length - 1, Math.ceil((s + 250) / 20)); let t = 0; for (let i = i0; i <= i1; i++) t += gs0[i]; return t / (i1 - i0 + 1); };
     w.knots = S.map(s => {
       const i = node.get(s), p = i != null ? w.co[i] : at(w, s);
       const id = i != null ? (w.nodes ? 'n' + w.nodes[i] : 'c' + Math.round(p[0] * 1e6) + ',' + Math.round(p[1] * 1e6)) : 'w' + w.id + ':' + s.toFixed(2);
       const k = knot(id, p), g = ground(p);
       k.n++; k.g += g;
       if (w.st === 'u') { k.tun++; k.cover = Math.max(k.cover, COVER(w.layer)); }
-      else { k.out++; k.t += g + LIFT(w.st, w.layer); k.b = Math.max(k.b, g); if (w.st === 'e') k.bb = Math.max(k.bb, g + CLEAR); }
+      else { const ga = gAvg(s); k.out++; k.t += (ga ?? g) + LIFT(w.st, w.layer); k.b = Math.max(k.b, g); if (w.st === 'e') k.bb = Math.max(k.bb, g + CLEAR); }
       return { s, k };
     });
     for (let i = 1; i < w.knots.length; i++) {
@@ -103,11 +106,14 @@ export function solveGrades(osm, dem, log = console.log) {
   const view = new Map(sub.map(x => [x.k, x]));
   const wrap = field => sub.map(x => Object.assign(x, { [field]: x.k[field] }));
   // 高架的下限（離地 6 公尺）用很緩的坡度（0.8%）往外傳：橋面不會因為底下地面的小起伏跟著上下波動
-  for (const [f, up] of [['U', true], ['L', false], ['B', true], ['BB', true]]) {
+  for (const [f, up] of [['BB', true]]) {
     const V = wrap(f); for (const x of V) x.links = outLinks(x.k).map(l => ({ a: view.get(l.a), b: view.get(l.b), len: l.len, G: f === 'BB' ? Math.min(l.G, GB) : l.G }));
     envelope(V, f, up); for (const x of V) x.k[f] = x[f];
   }
-  for (const k of K) if (isOut(k)) { k.h = (k.U + k.L) / 2; k.F = Math.max(k.B, k.BB); }
+  // 起始高度＝目標（地面＋結構高度），之後沿網路平滑；下限只看當地（地面軌道不低於地面、高架至少離地 6 公尺）
+  // 坡度不再用「包絡線」從遠處傳過來：爬上台地的路線（例如機場捷運上林口）會把好幾公里外平地上的軌道一起抬到上百公尺
+  // 高架下限用緩坡傳播只為了抹平地面的小起伏，最多比「當地地面＋6 公尺」再高 6 公尺
+  for (const k of K) if (isOut(k)) { k.h = k.t; k.F = Math.max(k.b, k.bb > -Infinity ? Math.min(k.BB, k.bb + 6) : -Infinity); }
   // 平滑與下限交替幾輪：每輪沿網路平滑（以距離為權重），再抬回下限之上
   const OK = K.filter(isOut);
   for (const k of OK) { k.nb = []; for (const l of k.links) if (!l.tun) k.nb.push([l.a === k ? l.b : l.a, 1 / l.len]); }
