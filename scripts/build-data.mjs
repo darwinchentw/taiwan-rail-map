@@ -1022,7 +1022,7 @@ function dispatch(net, trips, paths) {
       if (!al.length) { reach = new Set(O.map((_, i) => i)); return null; }
       reach = new Set(al.map(x => x[1])); return al; }); };
     for (const r of R) { r.h = holdOf(r); r.bad0 = r.bad; }
-    let cur = scan(), ran = false; const t0c = Date.now(), cons = new Map();
+    let cur = scan(), ran = false, tries = 0; const t0c = Date.now(), cons = new Map();
     const idx = new Map(R.map((r, i) => [r, i]));
     console.log(`  CP-SAT 派車：起始 ${cur.n} 組重疊`);
     let best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
@@ -1030,17 +1030,19 @@ function dispatch(net, trips, paths) {
     for (let round = 0; round < 40 && cur.n > 0 && Date.now() - t0c < LIM; round++) {
       for (const c of cur.pairs) { const k = [c.a.r.ti, c.a.j, c.a.p, c.a.ss, c.a.es, c.b.r.ti, c.b.j, c.b.p, c.b.ss, c.b.es].join(','); const q = cons.get(k);
         if (q) { q.a.sb = Math.min(q.a.sb, c.a.sb); q.a.eb = Math.max(q.a.eb, c.a.eb); q.b.sb = Math.min(q.b.sb, c.b.sb); q.b.eb = Math.max(q.b.eb, c.b.eb); } else cons.set(k, c); }
-      const input = { maxHold: 600, seconds: Math.min(120, 20 + round * 10),
+      const focus = new Set(); for (const c of cons.values()) { focus.add(c.a.r); focus.add(c.b.r); }
+      const input = { maxHold: 600, seconds: Math.min(240, 60 + round * 20) * (tries + 1),
         trains: R.map(r => ({ n: r.opts.map(o => o?.length || 1),
           allow: allowOf(r),
           pref: r.opts.map(O => O?.length ? O.map(o => Math.max(0, Math.round(o.pref || 0))) : [0]),
-          hint: r.pick.map(p => p < 0 ? 0 : p), hold: r.h, slack: S0[r.ti].map(x => Math.max(0, Math.round((x[2] - x[1]) * 60) - 30)) })),
+          fixed: !focus.has(r), hint: r.pick.map(p => p < 0 ? 0 : p), hold: r.h, slack: S0[r.ti].map(x => Math.max(0, Math.round((x[2] - x[1]) * 60) - 30)) })),
         cons: [...cons.values()].map(c => ({ a: { t: idx.get(c.a.r), j: c.a.j, p: c.a.p, sb: c.a.sb, eb: c.a.eb, ss: c.a.ss, es: c.a.es }, b: { t: idx.get(c.b.r), j: c.b.j, p: c.b.p, sb: c.b.sb, eb: c.b.eb, ss: c.b.ss, es: c.b.es } })) };
       fsSync.writeFileSync(tmp, JSON.stringify(input));
       const out = spawnSync(process.env.PYTHON || 'python3', [path.join(ROOT, 'scripts', 'dispatch_cpsat.py'), tmp], { encoding: 'utf8', maxBuffer: 1 << 30 });
       if (out.error || out.status !== 0) { console.warn('  CP-SAT 無法執行（沒有安裝 ortools？），沿用逐班排的結果：' + (out.error?.message || (out.stderr || '').trim().split('\n').pop())); break; }
       let res; try { res = JSON.parse(out.stdout.trim().split('\n').pop()); } catch (e) { console.warn('  CP-SAT 輸出無法解析'); break; }
-      if (!res.p) { console.warn('  CP-SAT 沒有找到解：' + res.status); break; }
+      if (!res.p) { if (res.status === 'UNKNOWN' && tries < 2) { tries++; round--; console.warn('  CP-SAT 時間內沒找到解，延長時間重試'); continue; } console.warn('  CP-SAT 沒有找到解：' + res.status); break; }
+      tries = 0;
       ran = true;
       R.forEach((r, i) => applySol(r, res.p[i].map((p, j) => r.opts[j]?.length ? p : -1), res.h[i]));
       cur = scan();

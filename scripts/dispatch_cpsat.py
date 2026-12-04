@@ -21,26 +21,28 @@ def main():
     P, H, obj = [], [], []
     for ti, tr in enumerate(d['trains']):
         pv, hv = [], []
+        fixed = tr.get('fixed')  # 沒有牽涉衝突的車：股道和待避固定成目前的安排，模型小很多（參考軌島的 focus）
         for j, n in enumerate(tr['n']):
-            v = m.new_int_var(0, max(0, n - 1), f'p{ti}_{j}')
+            v = m.new_int_var(tr['hint'][j], tr['hint'][j], f'p{ti}_{j}') if fixed else m.new_int_var(0, max(0, n - 1), f'p{ti}_{j}')
             pv.append(v)
             al = tr['allow'][j]
-            if j and al:
+            if j and al and not fixed:
                 m.add_allowed_assignments([pv[j - 1], v], al)
             pr = tr['pref'][j]
-            if n > 1 and any(pr):
+            if n > 1 and any(pr) and not fixed:
                 c = m.new_int_var(0, max(pr), f'c{ti}_{j}')
                 m.add_element(v, pr, c)
                 obj.append(c)
-            if tr['hint'][j] >= 0:
+            if not fixed:
                 m.add_hint(v, tr['hint'][j])
         for i, sl in enumerate(tr['slack']):
-            h = m.new_int_var(0, d['maxHold'], f'h{ti}_{i}')
+            h = m.new_int_var(tr['hold'][i], tr['hold'][i], f'h{ti}_{i}') if fixed else m.new_int_var(0, d['maxHold'], f'h{ti}_{i}')
             hv.append(h)
-            if i:
+            if i and not fixed:
                 m.add(h >= hv[i - 1] - sl)
-            m.add_hint(h, tr['hold'][i])
-            obj.append(h * 100)
+            if not fixed:
+                m.add_hint(h, min(tr['hold'][i], d['maxHold']))
+                obj.append(h * 100)
         P.append(pv)
         H.append(hv)
 
@@ -73,6 +75,7 @@ def main():
     s = cp_model.CpSolver()
     s.parameters.max_time_in_seconds = d.get('seconds', 60)
     s.parameters.num_workers = 8
+    s.parameters.repair_hint = True
     st = s.solve(m)
     name = s.status_name(st)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
