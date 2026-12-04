@@ -19,6 +19,27 @@ import { solveGrades } from './lib/grade.mjs';
 // 列車路徑的高度：每 20 公尺一點，到求解好的軌道上取軌面海拔（同類型、同方向、1.5 公尺內）
 // 回傳格式和 profile() 一樣：h＝相對地面的高度、G＝地面海拔
 // 股道路徑壓縮：座標存成 1e-5 度的差分整數、高度存 0.1 公尺整數，檔案約小三分之二（前端載入時還原）
+// 一段路線上所有會用到的實際股道（兩個方向、各個候選路徑的聯集），每條股道只畫一次；給前端畫彩色路線
+// 格式：[{e: 差分座標（1e-5 度）, z: 每一小段的結構字元}]
+let TNET_FOR_UNION = null;
+function trackUnion(s) {
+  if (!TNET_FOR_UNION || !s.to) return null;
+  if (s._tk !== undefined) return s._tk;
+  const T = TNET_FOR_UNION, span = new Map();
+  for (const os of s.to) if (os) for (const o of os) if (o && o.seq) o.seq.forEach(([L, d], i) => {
+    const len = T.links[L].len, a = i === 0 ? o.ss : (d > 0 ? 0 : len), b = i === o.seq.length - 1 ? o.gs : (d > 0 ? len : 0);
+    const lo = Math.min(a, b), hi = Math.max(a, b), q = span.get(L);
+    span.set(L, q ? [Math.min(q[0], lo), Math.max(q[1], hi)] : [lo, hi]);
+  });
+  const out = [];
+  for (const [L, [lo, hi]] of span) {
+    if (hi - lo < 0.001) continue;
+    const pts = T.sub(L, lo, hi), e = []; let x = 0, y = 0;
+    for (const { p } of pts) { const X = Math.round(p[0] * 1e5), Y = Math.round(p[1] * 1e5); e.push(X - x, Y - y); x = X; y = Y; }
+    out.push({ e, z: pts.slice(1).map(q => q.e?.st || 'g').join('') });
+  }
+  return (s._tk = out.length ? out : null);
+}
 function encPath(t) {
   const e = []; let x = 0, y = 0;
   for (const [lng, lat] of t.c) { const X = Math.round(lng * 1e5), Y = Math.round(lat * 1e5); e.push(X - x, Y - y); x = X; y = Y; }
@@ -666,6 +687,7 @@ const normColor = (c, op, lineId) => {
 function normalize(raw, dem, grades) {
   const osm = raw['osm-rail']?.length ? raw['osm-rail'] : null;
   const tnet = osm && osm.some(w => w[5]) ? new TrackNet(osm) : null;
+  TNET_FOR_UNION = tnet;
   const net = new Net(osm ? new OsmIndex(osm) : null, osm ? new CorridorIndex(osm) : null, tnet, dem, grades), warn = [];
 
   // 台鐵
@@ -861,6 +883,7 @@ function dispatch(net, trips, paths) {
   let kept = 0;
   for (const s of net.segs) {
     if (!s.to) continue;
+    s._tk = trackUnion({ to: s._map.map(x => x ? x.keep : null) }); // 彩色路線：有列車用到的股道聯集（要在丟掉路徑細節前算）
     s.to = s._map.map(x => x ? x.keep.map(o => { kept++; return { c: o.c, h: o.h, g: o.g }; }) : null); delete s._map;
     s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
   }
@@ -904,7 +927,7 @@ await writeJSON(path.join(OUT, 'network.json'), {
   generated: new Date().toISOString(), source: 'TDX 運輸資料流通服務',
   lines: net.lines,
   stations: net.stations.map(s => [s.name, R5(s.lng), R5(s.lat), s.sys, s.tier]),
-  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.to && (s.to[0] || s.to[1]) ? { to: s.to.map(os => os && os.map(encPath)) } : {}) })),
+  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(trackUnion(s) ? { tk: trackUnion(s) } : {}), ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.to && (s.to[0] || s.to[1]) ? { to: s.to.map(os => os && os.map(encPath)) } : {}) })),
 });
 await writeJSON(path.join(OUT, 'trips.json'), { generated: new Date().toISOString(), date: traDate || taipeiDate(new Date()), paths, trips });
 

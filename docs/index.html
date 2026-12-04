@@ -252,7 +252,7 @@ async function loadReal(){
   const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u);return r.json()});
   const [n,t]=await Promise.all([get('data/network.json'),get('data/trips.json')]);
   return{date:t.date,net:{lines:n.lines,stations:n.stations.map(s=>({name:s[0],lng:s[1],lat:s[2],sys:s[3],tier:s[4]})),
-   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,o:s.o||0,w:s.w||null,hz:s.hz||null,to:s.to?s.to.map(os=>os&&os.map(decPath)):(s.tp?[s.tp[0]?[s.tp[0]]:null,s.tp[1]?[s.tp[1]]:null]:null)})).map(s=>(s.tp=s.to?[s.to[0]?.[0]||null,s.to[1]?.[0]||null]:null,s))},paths:t.paths,
+   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,tk:s.tk?s.tk.map(t=>({c:decPath({e:t.e,h:[],g:null}).c,z:t.z})):null,o:s.o||0,w:s.w||null,hz:s.hz||null,to:s.to?s.to.map(os=>os&&os.map(decPath)):(s.tp?[s.tp[0]?[s.tp[0]]:null,s.tp[1]?[s.tp[1]]:null]:null)})).map(s=>(s.tp=s.to?[s.to[0]?.[0]||null,s.to[1]?.[0]||null]:null,s))},paths:t.paths,
    trips:t.trips.map(x=>({sys:x.y,kind:x.k,vt:x.v||'',num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h,opt:x.o||null}))}
  }catch(e){return null}}
 
@@ -989,6 +989,9 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
 function lineFeats(){const out=[];
  for(const s of NET.segs){const L=NET.lines[s.l],pr={sys:L.sys,c:L.c,cd:L.cd};
+  // 這段路線用到的所有股道（多股時全部畫出，同一個顏色）
+  if(s.tk&&s.tk.length){for(const t of s.tk){let st=0;for(let i=1;i<=t.z.length;i++){if(i<t.z.length&&t.z[i]===t.z[st])continue;
+    const c=t.c.slice(st,i+1);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:t.z[st]}});st=i}}continue}
   // 有實際股道路徑就照股道畫（取第一個方向的主要路徑），結構依軌面離地高度判斷
   const tk=s.to&&((s.to[0]&&s.to[0][0])||(s.to[1]&&s.to[1][0]));
   if(tk&&tk.c&&tk.c.length>1&&tk.h&&tk.g&&tk.g.length===tk.c.length){const zz=tk.h.map((h,i)=>{const r=h-tk.g[i];return r>3.5?'e':r<-3?'u':'g'});
