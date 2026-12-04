@@ -864,6 +864,7 @@ function dispatch(net, trips, paths) {
   const overlaps = (key, a, b, ti) => { const l = res.get(key); if (!l) return 0; let c = 0; for (const e of l) if (e.ti !== ti && e.a < b && e.b > a) c++; return c; };
   const bookIt = (key, a, b, ti) => { if (!res.has(key)) res.set(key, []); res.get(key).push({ a, b, ti }); };
   let nSteps = 0, conflicts = 0, jumps = 0, holds = 0, holdMin = 0, maxHold = 0;
+  const diag = { conflict: {}, jump: {}, hold: {} }, tally = (m, k) => { m[k] = (m[k] || 0) + 1; }; // 除錯：各系統、各車站的衝突／換股／待避次數
   const spans = o => o.seq.map(([L, d], i) => { const len = net.tnet.links[L].len; let a = 0, b = len; if (i === 0) { if (d > 0) a = o.ss; else b = o.ss; } if (i === o.seq.length - 1) { if (d > 0) b = o.gs; else a = o.gs; } return [L, d, Math.min(a, b), Math.max(a, b)]; });
   // 一個選項在這段路上壓到的格子：[格子, 沿路徑的起點, 終點]（公里，沿這條選項路徑量）
   const cellsOf = o => {
@@ -913,8 +914,8 @@ function dispatch(net, trips, paths) {
       return out;
     };
     const clash = (st, o) => { let c = 0; for (const [key, a, b] of occ(st, o)) c += overlaps(key, a, b, ti); return c; };
-    // 動態規劃：成本＝衝突格數×10000＋換股 25000＋偏好
-    const plan = () => {
+    // 動態規劃：成本＝衝突格數×10000＋換股（先不准，待避也解不開才放寬成 25000）＋偏好
+    const plan = (JC = 1e7) => {
       const C = [], BK = [], CL = [];
       steps.forEach((st, j) => {
         const O = opts[j], P = j ? C[j - 1] : null, PO = j ? opts[j - 1] : null;
@@ -922,7 +923,7 @@ function dispatch(net, trips, paths) {
         const cur = [], bk = [], cl = [];
         for (const o of O) {
           let best = 0, arg = -1;
-          if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PO && PO.length && PO[a].gk !== o.sk ? 25000 : 0); if (t < best) { best = t; arg = a; } }); } // 換股（跳軌）幾乎不准：寧可待避也不在站內斜切
+          if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PO && PO.length && PO[a].gk !== o.sk ? JC : 0); if (t < best) { best = t; arg = a; } }); } // 換股（跳軌）先當成不准：寧可待避也不在站內斜切
           const c = clash(st, o); cur.push(best + c * 10000 + (o.pref || 0) * 0.5); bk.push(arg); cl.push(c);
         }
         C.push(cur); BK.push(bk); CL.push(cl);
@@ -942,14 +943,17 @@ function dispatch(net, trips, paths) {
       const j = best.bad.findIndex(v => v > 0), k = steps[j].k, snap = T.s.map(x => x.slice()); let done = false;
       for (let h = 0.5; h <= HMAX && !done; h += 0.5) {
         shift(k, 0.5); const r = plan();
-        if (r.bad.slice(0, j + 1).every(v => v === 0)) { best = r; done = true; holds++; holdMin += h; maxHold = Math.max(maxHold, h); }
+        if (r.bad.slice(0, j + 1).every(v => v === 0)) { tally(diag.hold, T.y + ' ' + (net.stations[T.s[k][0]]?.name || '?')); best = r; done = true; holds++; holdMin += h; maxHold = Math.max(maxHold, h); }
       }
       if (!done) { for (let i = 0; i < T.s.length; i++) T.s[i] = snap[i]; best = plan(); break; } // 延 10 分鐘也避不開：不待避，照原時刻
     }
+    if (best.total > 0) { const alt = plan(25000); if (alt.total < best.total) best = alt; } // 待避也解不開：允許在站內換股
     const pick = best.pick; conflicts += best.bad.filter(v => v > 0).length;
     steps.forEach((st, j) => {
       const o = opts[j]?.[pick[j]]; if (!o) return;
-      if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) jumps++;
+      const stn = T.y + ' ' + (net.stations[net.segs[st.si][st.d ? 'b' : 'a']]?.name || '?') + '→' + (net.stations[net.segs[st.si][st.d ? 'a' : 'b']]?.name || '?');
+      if (best.bad[j] > 0) tally(diag.conflict, stn);
+      if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) { jumps++; tally(diag.jump, stn); }
       for (const [key, a, b] of occ(st, o)) bookIt(key, a, b, ti);
       o.used = (o.used || 0) + 1;
     });
@@ -972,7 +976,9 @@ function dispatch(net, trips, paths) {
     s.to = s._map.map(x => x ? x.keep.map(o => { kept++; return { c: o.c, h: o.h, g: o.g }; }) : null); delete s._map;
     s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
   }
-  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000 };
+  const top = m => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 80);
+  const bySys = m => Object.entries(m).reduce((o, [k, v]) => (o[k.split(' ')[0]] = (o[k.split(' ')[0]] || 0) + v, o), {});
+  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000, diag: { conflictBySys: bySys(diag.conflict), jumpBySys: bySys(diag.jump), holdBySys: bySys(diag.hold), conflict: top(diag.conflict), jump: top(diag.jump), hold: top(diag.hold) } };
 }
 
 // ---------------------------------------------------------------- 主程式
@@ -1053,6 +1059,7 @@ if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
   await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
+  if (fin.dispatch?.diag) await writeJSON(path.join(OUT, 'debug', 'dispatch.json'), { generated: new Date().toISOString(), ...fin.dispatch.diag });
   const by = {}; for (const d of net.diag) { const k = d.sys + ' ' + d.fail; by[k] = (by[k] || 0) + 1; }
   if (net.diag.length) console.log('找不到路徑的原因：' + Object.entries(by).map(([k, v]) => `${k} ${v}`).join('、') + '（詳細列表在 docs/data/debug/routing.json）');
 }
