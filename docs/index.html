@@ -1082,7 +1082,7 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
  const URL='https://tiles.openfreemap.org/styles/positron';
  try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
- if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn · 股道與軌面高程：軌島 Rail Island 整理（OSM、國土測繪中心橋隧資料）';
+ if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
  const narrow=innerWidth<700;
  try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // 預設：台北市、2D、不開地形
   pixelRatio:Math.min(devicePixelRatio||1,1.5),  // 高解析度螢幕最多 1.5 倍，繪圖量少一半以上

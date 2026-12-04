@@ -55,7 +55,7 @@ for (const [W, E] of [[net.ways, lv.entries], [met.ways, mlv.entries]]) for (con
 }
 const out = {
   license: 'ODbL 1.0',
-  attribution: '© OpenStreetMap 貢獻者（ODbL）；橋隧結構：內政部國土測繪中心（政府資料開放授權條款第1版）；股道與軌面高程整理：軌島 Rail Island（siriushsu/taiwan-rail-live）',
+  attribution: '© OpenStreetMap 貢獻者（ODbL）；橋隧結構：內政部國土測繪中心（政府資料開放授權條款第1版）',
   note: '軌面高程是顯示用估計，不是工程實測標高。',
   sources: { network: net.source || null, metro: met.source || null },
   imported: new Date().toISOString(),
