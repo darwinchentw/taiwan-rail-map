@@ -49,10 +49,21 @@ for (const [W, E] of [[net.ways, lv.entries], [met.ways, mlv.entries]]) for (con
     for (let i = 0; i < ds.length; i++) if (ds[i] - last >= 20 || i === ds.length - 1) { f.push(+(ds[i] / L).toFixed(5)); h.push(R1(vals[i])); last = ds[i]; }
     prof = [f, h];
   }
-  ways.push([ty, st, co, t.service ? 1 : 0, gauge, w.nodes || null, parseInt(t.layer) || 0, prof]);
+  ways.push([ty, st, co, t.service ? 1 : 0, gauge, w.nodes || null, parseInt(t.layer) || 0, prof, t.service || '']);
   const k = w.system + (t.service ? '_svc' : ''); let len = 0; for (let i = 1; i < co.length; i++) len += Math.hypot((co[i][0] - co[i - 1][0]) * KX, (co[i][1] - co[i - 1][1]) * KY);
   (cnt[k] ||= { n: 0, km: 0 }).n++; cnt[k].km += len;
 }
+// 停車位置：OSM 上標成 railway=stop 的節點（月台旁的停車點），加上軌島在沒標停車點的車站推估的停車點
+// 格式：[站名, 經度, 緯度, 節點編號或 null]
+const stops = [], seenStop = new Set();
+for (const net0 of [net, met]) for (const [id, t] of Object.entries(net0.nodeTags || {})) {
+  if (t.railway !== 'stop' || seenStop.has(id)) continue; seenStop.add(id);
+  const c = (net0.nodes && net0.nodes[id]) || null; stops.push([t.name || '', null, null, String(id)]);
+}
+for (const e of net.inferredStops || []) stops.push([String(e.station || '').replace(/^[a-z_]+:/, ''), R5(e.coordinate[0]), R5(e.coordinate[1]), null]);
+// 道岔節點（railway=switch）
+const switches = [];
+for (const net0 of [net, met]) for (const [id, t] of Object.entries(net0.nodeTags || {})) if (t.railway === 'switch') switches.push(String(id));
 const out = {
   license: 'ODbL 1.0',
   attribution: '© OpenStreetMap 貢獻者（ODbL）；橋隧結構：內政部國土測繪中心（政府資料開放授權條款第1版）',
@@ -60,8 +71,10 @@ const out = {
   sources: { network: net.source || null, metro: met.source || null },
   imported: new Date().toISOString(),
   ways,
+  stops,
+  switches: [...new Set(switches)],
 };
 await fs.mkdir(path.dirname(OUT), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify(out));
-console.log(`軌島股道：${ways.length} 段，有高程 ${ways.filter(w => w[7]).length} 段 → ${path.relative(ROOT, OUT)}（${((await fs.stat(OUT)).size / 1e6).toFixed(1)} MB）`);
+console.log(`軌島股道：${ways.length} 段，有高程 ${ways.filter(w => w[7]).length} 段，停車點 ${stops.length} 個，道岔 ${out.switches.length} 個 → ${path.relative(ROOT, OUT)}（${((await fs.stat(OUT)).size / 1e6).toFixed(1)} MB）`);
 for (const [k, v] of Object.entries(cnt)) console.log(`  ${k.padEnd(16)} ${String(v.n).padStart(5)} 段 ${v.km.toFixed(0).padStart(6)} 公里`);
