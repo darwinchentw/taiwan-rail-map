@@ -72,7 +72,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .st{padding:10px 16px;font-weight:500;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
 .st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
 .st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
-#night{position:absolute;inset:0;pointer-events:none;background:#1b2747;mix-blend-mode:multiply;opacity:0;transition:opacity .8s;z-index:1}
+#night{position:absolute;inset:0;pointer-events:none;background:#0e1630;opacity:0;transition:opacity .8s;z-index:1}  /* 不用 mix-blend-mode：疊在 WebGL 畫布上每一格都要重新合成，很耗效能 */
 .st select{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 6px;font-size:13px;color:inherit;flex:none}
 
 .list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
@@ -351,7 +351,8 @@ function hopParts(T,k){const pid=T.hops[k];
   return s.tp&&s.tp[d]?[trackGeo(s,d,optAt(T,k,j)),false,true]:[segGeo(s),sg<0,false]});
  const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];return[[prep([[a.lng,a.lat],[b.lng,b.lat]],null),false]]}
 const hopKey=(T,k)=>T.hops[k]>=0?T.hops[k]+(T.opt?'/'+PATHS[T.hops[k]].map((_,j)=>optAt(T,k,j)).join('.'):''):'s'+T.stops[k].i+'-'+T.stops[k+1].i;
-function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
+function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);if(GEO.size>3000)GEO.clear(); // 快取上限，避免長時間播放記憶體一直變大
+const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
 function pairGeom(T,k){const key=hopKey(T,k-1)+'|'+hopKey(T,k);if(GEO.has(key))return GEO.get(key);
  const g=joinGeo([...hopParts(T,k-1),...hopParts(T,k)]);GEO.set(key,g);return g}
 // 這個位置是不是在實際軌道路徑上（路徑上的列車不需要橫向偏移）
@@ -886,7 +887,7 @@ function applyLight(){if(!ready)return;let n=$('#night');if(!n){n=document.creat
  const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10);SUNL.night=1-day;
  // 3D 物件的色調：白天原色、黃昏偏暖、夜晚偏冷（整體變暗交給夜色濾鏡）
  SUNL.k=[1-.18*(1-day),1-.18*dusk-.12*(1-day),1-.35*dusk];
- n.style.opacity=(.62*(1-day)).toFixed(3);
+ n.style.opacity=(.55*(1-day)).toFixed(3);
  const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
  try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.12+.18*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
  map.triggerRepaint()}
@@ -1048,12 +1049,11 @@ function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||locat
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
- if(store.get('rail3d')==='1')set3d(true,false);
  if(store.get('railxr')==='1')setXray(true);
  if(store.get('raillt')==='1'){state.light=true;$('#lt').setAttribute('aria-pressed',true)}
  {const fm=store.get('railfm');if(fm&&FMODES.some(x=>x[0]===fm))state.fm=fm}
  setTimeout(applyLight,0);
- if(store.get('railtn')==='1'){state.terrain=true;$('#tn').setAttribute('aria-pressed',true);if(state.is3d)apply3d(true)}
+
  map.on('moveend',()=>{if(!state.play)update()});
  // 開啟地形時，地形圖磚陸續載入，結構高度要跟著重算
  map.on('idle',()=>{if(terrainOn()&&elevMiss)rebuildStatic(200)});
@@ -1085,8 +1085,9 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
  if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn';
  const narrow=innerWidth<700;
- try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[120.95,23.65],zoom:narrow?6.2:7,
-  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:85,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]})}
+ try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // 預設：台北市、2D、不開地形
+  pixelRatio:Math.min(devicePixelRatio||1,1.5),  // 高解析度螢幕最多 1.5 倍，繪圖量少一半以上
+  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]})}
  catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
  map.on('load',init);
  let last=performance.now(),lastUp=0,lastUi=0;
