@@ -119,6 +119,7 @@ export class TrackNet {
     }
     return best;
   }
+  pointOn(L, s) { const lk = this.links[L]; let i = 1; while (i < lk.co.length - 1 && lk.cum[i] < s) i++; const f = Math.max(0, Math.min(1, (s - lk.cum[i - 1]) / ((lk.cum[i] - lk.cum[i - 1]) || 1))); return [lk.co[i - 1][0] + (lk.co[i][0] - lk.co[i - 1][0]) * f, lk.co[i - 1][1] + (lk.co[i][1] - lk.co[i - 1][1]) * f]; }
   // 連結 L 在 s 處的切線（沿 +1 方向）
   tanAt(L, s) { const lk = this.links[L]; let i = 1; while (i < lk.co.length - 1 && lk.cum[i] < s) i++; return unit(lk.co[i - 1], lk.co[i]); }
   // 車站的候選停車點：同名停車點 500 公尺內、沒寫站名的停車點 300 公尺內；同一條股道只留最近的一個，最多 8 個
@@ -129,9 +130,11 @@ export class TrackNet {
       if (!okTy(st.L)) continue;
       const d = km(st.p, p), named = !!st.name, match = st.name === nm;
       if (named && !match) continue; if (d > (match ? 0.5 : 0.3)) continue;
-      const old = per.get(st.L); if (!old || d < old.d) per.set(st.L, { L: st.L, s: st.s, p: st.p, key: st.key, d, alt: this.links[st.L].ty !== ty });
+      if (!per.has(st.L)) per.set(st.L, []); per.get(st.L).push({ st, d });
     }
-    let list = [...per.values()];
+    // 同一條股道上有好幾個停車點（OSM 常標在月台兩端）：取中間（參考軌島：整列車停在月台股道正中間）
+    let list = [...per.entries()].map(([L, l]) => { const s = l.reduce((t, x) => t + x.st.s, 0) / l.length, k = l.slice().sort((a, b) => a.d - b.d)[0];
+      return { L, s, p: this.pointOn(L, s), key: l.length > 1 ? 'M' + L + ':' + s.toFixed(4) : k.st.key, d: k.d, alt: this.links[L].ty !== ty }; });
     if (!list.length) {
       const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1);
       for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
@@ -157,7 +160,9 @@ export class TrackNet {
     const out = [], seen = new Set();
     const lenOf = r => { let t = 0; for (let i = 1; i < r.co.length; i++) t += km(r.co[i - 1], r.co[i]); return t; };
     for (const a of CA) for (const b of CB) {
-      const sa = { L: a.L, s: a.s, dir: dirAt(a, hA) }, gb = { L: b.L, s: b.s, dir: dirAt(b, hB) };
+      // 停車點是整列車的中心，路徑的端點是車頭：沿行進方向往前推半列（典型車長；超出股道就停在股道端）
+      const HALF = { r: 0.08, h: 0.15, m: 0.06 }[ty] || 0.08, head = (c, dir) => Math.max(0, Math.min(this.links[c.L].len, c.s + dir * HALF));
+      const da = dirAt(a, hA), db = dirAt(b, hB), sa = { L: a.L, s: head(a, da), dir: da }, gb = { L: b.L, s: head(b, db), dir: db };
       const tries = [];
       const r1 = this.route1(sa, gb, maxKm); if (!r1) continue; tries.push(r1);
       const midL = r1.links[Math.floor(r1.links.length / 2)];
@@ -165,7 +170,7 @@ export class TrackNet {
       for (const r of tries) {
         const key = r.seq.map(x => x.join(':')).join(',') + '|' + a.key + '|' + b.key; if (seen.has(key)) continue; seen.add(key);
         const as = sideOf(a, mA, hA) * side, bs = sideOf(b, mB, hB) * side;
-        r.sk = a.key + ':' + sa.dir; r.gk = b.key + ':' + gb.dir; r.ss = a.s; r.gs = b.s; r._len = lenOf(r);
+        r.sk = a.key + ':' + sa.dir; r.gk = b.key + ':' + gb.dir; r.ss = sa.s; r.gs = gb.s; r._len = lenOf(r); r.gside = bs; r.sside = as;
         r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
         out.push(r);
       }
