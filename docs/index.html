@@ -910,7 +910,7 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
    gl.depthMask(depthWrite);if(alpha<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
    gl.drawArrays(gl.TRIANGLES,0,R3.n[k])};
   draw('st',state.xr?.25:1,!state.xr,!state.xr);  // 地下模式時地面與高架的結構變淡
-  draw('stu',state.xr?.9:.28,true,false);  // 地下軌道
+  if(state.xr)draw('stu',.9,true,false);  // 地下軌道：只在地下模式畫，平常埋在地面下看不到（洞口後面不會像開挖的溝）
   draw('dy',.22,false,false);   // 被建築擋住的列車仍會淡淡透出輪廓
   draw('dy',1,true,true);
   gl.uniform3fv(R3.loc.l,[1,1,1]);  // 自發光（車窗、車燈）與地下（照明下）不受日照影響
