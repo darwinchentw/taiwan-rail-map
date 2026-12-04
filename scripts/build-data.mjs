@@ -18,6 +18,12 @@ import { solveGrades } from './lib/grade.mjs';
 
 // 列車路徑的高度：每 20 公尺一點，到求解好的軌道上取軌面海拔（同類型、同方向、1.5 公尺內）
 // 回傳格式和 profile() 一樣：h＝相對地面的高度、G＝地面海拔
+// 股道路徑壓縮：座標存成 1e-5 度的差分整數、高度存 0.1 公尺整數，檔案約小三分之二（前端載入時還原）
+function encPath(t) {
+  const e = []; let x = 0, y = 0;
+  for (const [lng, lat] of t.c) { const X = Math.round(lng * 1e5), Y = Math.round(lat * 1e5); e.push(X - x, Y - y); x = X; y = Y; }
+  return { e, h: t.h.map(v => Math.round(v * 10)), g: t.g };
+}
 function gradeProfile(r, grades, ty, dem) {
   const KX_ = 111.32 * Math.cos(23.7 * Math.PI / 180), KY_ = 110.57, P = [], orig = [];
   for (let i = 0; i < r.co.length; i++) {
@@ -891,7 +897,7 @@ await writeJSON(path.join(OUT, 'network.json'), {
   generated: new Date().toISOString(), source: 'TDX 運輸資料流通服務',
   lines: net.lines,
   stations: net.stations.map(s => [s.name, R5(s.lng), R5(s.lat), s.sys, s.tier]),
-  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.to && (s.to[0] || s.to[1]) ? { to: s.to } : {}) })),
+  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.to && (s.to[0] || s.to[1]) ? { to: s.to.map(os => os && os.map(encPath)) } : {}) })),
 });
 await writeJSON(path.join(OUT, 'trips.json'), { generated: new Date().toISOString(), date: traDate || taipeiDate(new Date()), paths, trips });
 
