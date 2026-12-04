@@ -995,6 +995,11 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
 function lineFeats(){const out=[];
  for(const s of NET.segs){const L=NET.lines[s.l],pr={sys:L.sys,c:L.c,cd:L.cd};
+  // 有實際股道路徑就照股道畫（取第一個方向的主要路徑），結構依軌面離地高度判斷
+  const tk=s.to&&((s.to[0]&&s.to[0][0])||(s.to[1]&&s.to[1][0]));
+  if(tk&&tk.c&&tk.c.length>1&&tk.h&&tk.g&&tk.g.length===tk.c.length){const zz=tk.h.map((h,i)=>{const r=h-tk.g[i];return r>3.5?'e':r<-3?'u':'g'});
+   let st=0;for(let i=1;i<=tk.c.length;i++){if(i<tk.c.length&&zz[i]===zz[st])continue;
+    const c=tk.c.slice(Math.max(0,st-1),i);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:zz[st]}});st=i}continue}
   if(!s.z){out.push({type:'Feature',geometry:{type:'LineString',coordinates:s.co},properties:{...pr,s:'g'}});continue}
   let st=0;for(let i=1;i<=s.co.length;i++){if(i<s.co.length&&s.z[i]===s.z[st])continue;
    const c=s.co.slice(Math.max(0,st-1),i);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:s.z[st]}});st=i}}
