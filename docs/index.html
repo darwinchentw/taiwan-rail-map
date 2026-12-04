@@ -755,7 +755,7 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
  BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length};
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
- const CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
+ const EARTH=hex(dk?'#3a4640':'#d3d9cc'),CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
  const BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
  const haveTracks=TRK.ways.length>0,PORT=[];
  for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
@@ -834,7 +834,16 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   // 洞口正面（門框＋上方帽石）、兩側翼牆、黑色洞內、照明燈
   box(0,.0016,q0-1.2,q0,-.3,6.6,CON);box(0,.0016,q1,q1+1.2,-.3,6.6,CON);box(0,.0016,q0-1.2,q1+1.2,5.6,7.6,CON);
   box(-.008,0,q0-1.6,q0-1.2,-.3,4.5,CON);box(-.008,0,q1+1.2,q1+1.6,-.3,4.5,CON);
-  box(.0003,.0012,q0,q1,0,5.6,DARK);box(0,.0003,q0+.6,q0+1,5.1,5.4,LAMP);box(0,.0003,q1-1,q1-.6,5.1,5.4,LAMP)}
+  box(.0003,.0012,q0,q1,0,5.6,DARK);box(0,.0003,q0+.6,q0+1,5.1,5.4,LAMP);box(0,.0003,q1-1,q1-.6,5.1,5.4,LAMP)
+  // 洞口後面依地形收邊（參考軌島：洞口不是一片孤立的門，後面要有實體）：
+  // 1. 洞身頂蓋：洞口往內 12 公尺，實心混凝土，頂面至少高出地面 0.6 公尺，從上面看不會看到洞裡是空的
+  // 2. 覆土坡：再往內 25 公尺，頂面從洞身頂逐漸降到地面，像土堤蓋住隧道；山區地形比較高時，這些都會埋在山坡裡
+  const HOOD=.012,BERM=.025,topRel=Math.max(7.6,.6-h),gnd=-h,hw0=q0-1.6,hw1=q1+1.6;
+  const span=(d0,d1)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];return[Math.max(0,x0),Math.min(g.len,x1)]};
+  {const [x0,x1]=span(.0012,HOOD);if(x1-x0>1e-5){sweep(mb,g,[x0,x1],{o0:()=>hw0,o1:()=>hw1,base:()=>h,levels:[[Math.min(-.3,gnd),topRel,CON],[topRel,topRel+.35,EARTH]]})}}
+  {const [x0,x1]=span(HOOD,HOOD+BERM);if(x1-x0>1e-5){const S=[];for(let i=0;i<=8;i++)S.push(x0+(x1-x0)*i/8);
+   const f=x=>{const t=Math.abs(x-(sb+HOOD*inw))/BERM;return Math.max(0,Math.min(1,t))};
+   sweep(mb,g,S,{o0:x=>hw0-f(x)*4,o1:x=>hw1+f(x)*4,base:()=>h,levels:[[Math.min(-.3,gnd),x=>{const t=f(x),sm=t*t*(3-2*t);return Math.max(gnd+.05,topRel+.35+(gnd-topRel-.35)*sm)},EARTH]]})}}}
  R3.upload('st',mb.f32);R3.upload('stu',mu.f32)}
 // 列車：每節車廂是一個連續網格，坡道上整節跟著傾斜；兩端車頭依車型收窄
 function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUNL.night>.45;
