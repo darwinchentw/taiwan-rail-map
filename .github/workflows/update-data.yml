@@ -53,11 +53,12 @@ jobs:
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
           METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC' }}
           CPSAT_MINUTES: '25'
+          NODE_OPTIONS: '--max-old-space-size=6144'
 
       - name: 提交更新後的資料
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data docs/terrain
+          git add docs/data docs/terrain data/dispatch-cache.json
           git diff --cached --quiet || git commit -m "更新列車資料 $(TZ=Asia/Taipei date +%F)"
           git push

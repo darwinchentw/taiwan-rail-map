@@ -528,7 +528,7 @@ class Net {
     // 3. 結構、實際軌道路徑、高度、壓縮
     const mkOpt = (r, ty) => {
       const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
-      return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf, sk: r.sk, gk: r.gk, ss: r.ss, gs: r.gs, pref: r.pref, seq: r.seq, len: lengthOf(r.co) };
+      return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf, sk: r.sk, gk: r.gk, ss: r.ss, gs: r.gs, pref: r.pref, gside: r.gside, seq: r.seq, len: lengthOf(r.co) };
     };
     // 3a. 每個路段、每個方向找出候選股道路徑
     for (const s of this.segs) {
@@ -867,16 +867,18 @@ function profFrac(ty, D, Ts, t) {
   const d = t < ta ? a * t * t / 2 : t > Ts - tb ? D - b * (Ts - t) ** 2 / 2 : v * v / (2 * a) + v * (t - ta); return Math.max(0, Math.min(1, d / D));
 }
 function dispatch(net, trips, paths) {
-  const t0 = Date.now(), CELL = 0.1, PAD = 0.25, TB = 5; // 格子 100 公尺；時間餘裕 15 秒；時間索引每 5 分鐘一桶
-  const LEN = { tra: 0.25, thsr: 0.31, mrt: 0.14 };
+  const t0 = Date.now(), CELL = 0.1, PAD = 0.1, TB = 30; // 格子 100 公尺、時間餘裕 6 秒（派車和網頁用同一條行車曲線，可以抓緊一點） // 格子 100 公尺；時間餘裕 15 秒；時間索引每 5 分鐘一桶
+  // 車長（公里）：和網頁 TYPES 的編組一致（節數 × 每節長）
+  const LEN = { thsr: 0.3, emu3000: 0.24, puyuma: 0.16, taroko: 0.16, pp: 0.28, tze: 0.18, chu: 0.2, fu: 0.14, local: 0.16, mrt: 0.141, wenhu: 0.055, circ: 0.088, krtc: 0.066, lrt: 0.034 };
   const segLen = net.segs.map(s => lengthOf(s.c));
   const res = new Map(); // 'L:格' → [{a, b, ti}]
   // 終點到站（end）和起點發車（start）在同一格重疊不算撞：多半是同一列車折返接下一班
-  // 佔用索引：格子＋每 5 分鐘一桶，只比對時間相近的佔用
-  const turn = (k1, k2) => k1 && k2 && k1 !== k2 && (k1 === 'end' || k2 === 'end') && (k1 === 'start' || k2 === 'start');
-  const overlapList = (key, a, b, ti, kind) => { const out = [], seen = new Set(); for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) for (const e of res.get(key + '@' + k) || []) { if (seen.has(e) || e.dead) continue; seen.add(e); if (e.ti !== ti && e.a < b && e.b > a && !turn(kind, e.kind)) out.push(e); } return out; };
+  // 佔用索引：格子＋每 30 分鐘一桶，只比對時間相近的佔用
+  const turn = () => false; // 終點折返也算佔用（參考軌島：只有林鐵排定的折返交接例外，台鐵高鐵捷運要分開停）
+  const overlapList = (key, a, b, ti, kind) => { const out = [], seen = new Set(); for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) for (const e of res.get(key * 1e3 + k) || []) { if (seen.has(e) || e.dead) continue; seen.add(e); if (e.ti !== ti && e.a < b && e.b > a && !turn(kind, e.kind)) out.push(e); } return out; };
   const overlaps = (key, a, b, ti, kind) => overlapList(key, a, b, ti, kind).length;
-  const bookIt = (key, a, b, ti, kind) => { const e = { a, b, ti, kind }; for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) { const kk = key + '@' + k; if (!res.has(kk)) res.set(kk, []); res.get(kk).push(e); } return e; };
+  const bookIt = (key, a, b, ti, kind) => { const e = { a, b, ti, kind, keys: [] }; for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) { const kk = key * 1e3 + k; if (!res.has(kk)) res.set(kk, []); res.get(kk).push(e); e.keys.push(kk); } return e; };
+  const unbook = e => { for (const kk of e.keys) { const l = res.get(kk); if (!l) continue; const i = l.indexOf(e); if (i >= 0) { l[i] = l[l.length - 1]; l.pop(); } if (!l.length) res.delete(kk); } };
   let nSteps = 0, conflicts = 0, jumps = 0, holds = 0, holdMin = 0, maxHold = 0;
   const diag = { conflict: {}, jump: {}, hold: {} }, tally = (m, k) => { m[k] = (m[k] || 0) + 1; }; // 除錯：各系統、各車站的衝突／換股／待避次數
   const spans = o => o.seq.map(([L, d], i) => { const len = net.tnet.links[L].len; let a = 0, b = len; if (i === 0) { if (d > 0) a = o.ss; else b = o.ss; } if (i === o.seq.length - 1) { if (d > 0) b = o.gs; else a = o.gs; } return [L, d, Math.min(a, b), Math.max(a, b)]; });
@@ -887,18 +889,26 @@ function dispatch(net, trips, paths) {
     for (const [L, d, a, b] of o.sp) {
       for (let c = Math.floor(a / CELL); c * CELL < b - 1e-6; c++) {
         const lo = Math.max(a, c * CELL), hi = Math.min(b, (c + 1) * CELL);
-        out.push(['L' + L + ':' + c, d > 0 ? pos + lo - a : pos + b - hi, d > 0 ? pos + hi - a : pos + b - lo]);
+        out.push([L * 1e5 + c, d > 0 ? pos + lo - a : pos + b - hi, d > 0 ? pos + hi - a : pos + b - lo]); // 格子編號用數字（比字串省很多記憶體）
       }
       pos += b - a;
     }
     o._plen = pos || 1; return (o._cells = out);
   };
-  const stopCells = (L, at, half) => { const len = net.tnet.links[L].len, out = []; for (let c = Math.floor(Math.max(0, at - half) / CELL); c * CELL < Math.min(len, at + half); c++) out.push('L' + L + ':' + c); return out; };
+  // 停車時車身壓到的格子：車頭在 at（沿行進方向 dir），車身往後延伸 len
+  const stopCells = (L, at, half, dir = 1) => { const lk = net.tnet.links[L].len, a = dir > 0 ? at - 2 * half : at, b = dir > 0 ? at : at + 2 * half, out = []; for (let c = Math.floor(Math.max(0, a) / CELL); c * CELL < Math.min(lk, b); c++) out.push(L * 1e5 + c); return out; };
   const order = trips.map((T, i) => i).sort((x, y) => trips[x].s[0][2] - trips[y].s[0][2]);
   const S0 = trips.map(T => T.s.map(x => x.slice())), REC = new Array(trips.length).fill(null);
+  // 派車快照（參考軌島 dispatch.json）：上次的安排存在 data/dispatch-cache.json；
+  // 今天的班次跟上次站序、時刻完全一樣時，沿用上次的股道與待避（不撞就不動），同一班車每天走同一股
+  const CACHE_FILE = path.join(ROOT, 'data', 'dispatch-cache.json'), VER = (RI_TRACKS?.imported || '') + ':v1';
+  let CACHE = {}; try { const c = JSON.parse(fsSync.readFileSync(CACHE_FILE, 'utf8')); if (c.version === VER) CACHE = c.trips || {}; } catch (e) {}
+  const tripKey = ti => { const T = trips[ti]; return T.y + ':' + (T.n ?? '') + ':' + S0[ti].map(x => x.join(',')).join(';'); };
+  const sigOf = o => o.sk + '>' + o.gk + '|' + o.seq.map(x => x[0]).join('.');
+  const cacheHit = new Set();
   // 排一班車：挑股道、必要時待避，訂下佔用；回傳這班的結果（重排時先撤銷舊的佔用）
   const planTrip = ti => {
-    const T = trips[ti], ty = trainType(T, net.lines[T.ln]?.name || ''), half = (LEN[T.y] || 0.2) / 2 + 0.01;
+    const T = trips[ti], ty = trainType(T, net.lines[T.ln]?.name || ''), carLen = LEN[ty] || 0.2, half = carLen / 2 + 0.003; // 車身一半＋3 公尺
     // 這班車的行駛段：每一段屬於哪一個站間（hop）、在站間的哪個位置
     const steps = [];
     T.h.forEach((pid, k) => {
@@ -910,6 +920,10 @@ function dispatch(net, trips, paths) {
     });
     if (!steps.length) { T.o = []; return null; }
     const opts = steps.map(st => net.segs[st.si].to?.[st.d] || null);
+    const cached = CACHE[tripKey(ti)];
+    if (cached && cached.o?.length === steps.length) { cacheHit.add(ti);
+      const h = cached.h || []; T.s = S0[ti].map((x, i) => [x[0], x[1] + (i ? h[i - 1] || 0 : 0) / 60, x[2] + (h[i] || 0) / 60]); }
+    const keep = (j, o) => cached && cached.o?.[j] === sigOf(o) ? -3000 : 0; // 和上次同一條路徑：加分
     // 站間 k 的「車頭走到第 x 公里」的時刻（分）：用查表反推加減速曲線
     const tabs = new Map();
     const timeAt = (k, D, x) => {
@@ -927,8 +941,8 @@ function dispatch(net, trips, paths) {
         out.push([key, timeAt(st.k, st.D, x0 - half) - PAD, timeAt(st.k, st.D, x1 + half) + PAD, null, st.k, st.k]); // 最後兩欄：起、迄時刻跟著哪一站的待避移動
       }
       const gL = o.seq[o.seq.length - 1][0], sL = o.seq[0][0];
-      if (st.last) { const s1 = T.s[st.k + 1]; for (const key of stopCells(gL, o.gs, half)) out.push([key, s1[1] - PAD, Math.max(s1[2], s1[1] + 0.5) + PAD, st.end ? 'end' : null, st.k, st.k + 1]); }
-      if (st.first) for (const key of stopCells(sL, o.ss, half)) out.push([key, T.s[0][2] - 1, T.s[0][2] + PAD, 'start', 0, 0]);
+      if (st.last) { const s1 = T.s[st.k + 1]; for (const key of stopCells(gL, o.gs, half, o.seq[o.seq.length - 1][1])) out.push([key, s1[1] - PAD, Math.max(s1[2], s1[1] + 0.5) + PAD, st.end ? 'end' : null, st.k, st.k + 1]); }
+      if (st.first) for (const key of stopCells(sL, o.ss, half, o.seq[0][1])) out.push([key, T.s[0][2] - 1, T.s[0][2] + PAD, 'start', 0, 0]);
       return out;
     };
     const isM = T.y === 'mrt'; // 捷運每個方向固定走一條（參考軌島），不做佔用與待避，只求前後接續
@@ -938,7 +952,7 @@ function dispatch(net, trips, paths) {
     // 高鐵車站規則（參考軌島）：有側線的車站，停站的車停側線、通過的車走正線；台鐵通過車站也盡量走正線
     const rule = (st, o) => {
       const gL = o.seq[o.seq.length - 1][0], svc = net.tnet.links[gL].svc, stopsHere = st.last;
-      if (T.y === 'thsr') { if (!stopsHere && svc) return 5000; if (stopsHere && !svc && (opts[steps.indexOf(st)] || []).some(x => net.tnet.links[x.seq[x.seq.length - 1][0]].svc)) return 5000; }
+      if (T.y === 'thsr') { if (!stopsHere && svc) return 5000; if (stopsHere && !svc && (opts[steps.indexOf(st)] || []).some(x => net.tnet.links[x.seq[x.seq.length - 1][0]].svc)) return 5000; if (stopsHere && svc && (o.gside ?? 0) < -2) return 5000; } // 高鐵只停行進方向左側的月台
       if (T.y === 'tra' && !stopsHere && svc) return 200;
       return 0;
     };
@@ -952,7 +966,7 @@ function dispatch(net, trips, paths) {
         for (const o of O) {
           let best = 0, arg = -1;
           if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PO && PO.length && PO[a].gk !== o.sk ? JC : 0); if (t < best) { best = t; arg = a; } }); } // 換股（跳軌）先當成不准：寧可待避也不在站內斜切
-          const c = clash(st, o); cur.push(best + c * 10000 + (o.pref || 0) * 0.5 + rule(st, o)); bk.push(arg); cl.push(c);
+          const c = clash(st, o); cur.push(best + c * 10000 + (o.pref || 0) * 0.5 + rule(st, o) + keep(j, o)); bk.push(arg); cl.push(c);
         }
         C.push(cur); BK.push(bk); CL.push(cl);
       });
@@ -977,7 +991,7 @@ function dispatch(net, trips, paths) {
       }
       if (!done) { for (let i = 0; i < T.s.length; i++) T.s[i] = snap[i]; best = plan(); break; } // 延 10 分鐘也避不開：不待避，照原時刻
     }
-    if (best.total > 0) { const alt = plan(25000); if (alt.total < best.total) best = alt; } // 待避也解不開：允許在站內換股
+    // 接續是硬性規定（參考軌島）：不拿換股來換掉衝突；只有整串真的接不起來的地方才會換股
     const pick = best.pick, entries = [], jmp = [];
     steps.forEach((st, j) => {
       const o = opts[j]?.[pick[j]]; if (!o) return;
@@ -985,7 +999,7 @@ function dispatch(net, trips, paths) {
       if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) jmp.push(j);
       if (!isM) for (const [key, a, b, kind] of occ(st, o)) { const e = bookIt(key, a, b, ti, kind); entries.push(e); if (process.env.DBG) e.o = o; }
     });
-    T.o = pick;
+    T.o = pick; memo.clear(); tabs.clear(); // 排完就丟掉暫存（記錄會留著到最後，不清會吃掉好幾 GB 記憶體）
     return { ti, steps, opts, pick, bad: best.bad, jmp, hl, entries, occ, isM, partners: () => { const P = new Set(); steps.forEach((st, j) => { const o = opts[j]?.[pick[j]]; if (!o || !(best.bad[j] > 0)) return; for (const [key, a, b, kind] of occ(st, o)) for (const e of overlapList(key, a, b, ti, kind)) P.add(e.ti); }); return P; } };
   };
   // ---------------- OR-Tools CP-SAT 全天求解（參考軌島：解一次 → 掃出實際重疊 → 加約束 → 再解，直到零重疊）
@@ -1032,7 +1046,7 @@ function dispatch(net, trips, paths) {
         if (q) { q.a.sb = Math.min(q.a.sb, c.a.sb); q.a.eb = Math.max(q.a.eb, c.a.eb); q.b.sb = Math.min(q.b.sb, c.b.sb); q.b.eb = Math.max(q.b.eb, c.b.eb); } else cons.set(k, c); }
       const focus = new Set(); for (const c of cons.values()) { focus.add(c.a.r); focus.add(c.b.r); }
       const input = { maxHold: 600, seconds: Math.min(240, 60 + round * 20) * (tries + 1),
-        trains: R.map(r => ({ n: r.opts.map(o => o?.length || 1),
+        trains: R.map(r => !focus.has(r) ? { fixed: true, n: r.opts.map(() => 1), hint: r.pick.map(() => 0), hold: r.h, slack: r.h.map(() => 0) } : ({ n: r.opts.map(o => o?.length || 1),
           allow: allowOf(r),
           pref: r.opts.map(O => O?.length ? O.map(o => Math.max(0, Math.round(o.pref || 0))) : [0]),
           fixed: !focus.has(r), hint: r.pick.map(p => p < 0 ? 0 : p), hold: r.h, slack: S0[r.ti].map(x => Math.max(0, Math.round((x[2] - x[1]) * 60) - 30)) })),
@@ -1044,7 +1058,7 @@ function dispatch(net, trips, paths) {
       if (!res.p) { if (res.status === 'UNKNOWN' && tries < 2) { tries++; round--; console.warn('  CP-SAT 時間內沒找到解，延長時間重試'); continue; } console.warn('  CP-SAT 沒有找到解：' + res.status); break; }
       tries = 0;
       ran = true;
-      R.forEach((r, i) => applySol(r, res.p[i].map((p, j) => r.opts[j]?.length ? p : -1), res.h[i]));
+      R.forEach((r, i) => { if (!focus.has(r)) return; applySol(r, res.p[i].map((p, j) => r.opts[j]?.length ? p : -1), res.h[i]); }); // 固定的班次照舊
       cur = scan();
       console.log(`  CP-SAT 第 ${round + 1} 輪（${res.status}）：約束 ${cons.size} 組，剩 ${cur.n} 組重疊，待避共 ${Math.round(R.reduce((t, r) => t + r.h.reduce((u, v, k) => u + Math.max(0, v - (k ? r.h[k - 1] : 0)), 0), 0) / 60)} 分`);
       if (cur.n < best.n) best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
@@ -1059,7 +1073,7 @@ function dispatch(net, trips, paths) {
       r.hl = r.h.map((v, k) => [k, (v - (k ? r.h[k - 1] : 0)) / 60]).filter(([, v]) => v > 0); } // 每站新增的待避（扣掉從前一站帶過來的）
   }
   const stepName = st => (net.stations[net.segs[st.si][st.d ? 'b' : 'a']]?.name || '?') + '→' + (net.stations[net.segs[st.si][st.d ? 'a' : 'b']]?.name || '?');
-  const unplan = ti => { const r = REC[ti]; if (!r) return; for (const e of r.entries) e.dead = true; REC[ti] = null; trips[ti].s = S0[ti].map(x => x.slice()); };
+  const unplan = ti => { const r = REC[ti]; if (!r) return; for (const e of r.entries) unbook(e); REC[ti] = null; trips[ti].s = S0[ti].map(x => x.slice()); };
   // 第一輪：依出發時刻一班一班排
   for (const ti of order) REC[ti] = planTrip(ti);
   // 修補（參考軌島反覆加約束直到零重疊的精神）：還撞的車連同撞到的那幾班一起撤銷重排；
@@ -1099,6 +1113,10 @@ function dispatch(net, trips, paths) {
     s.to = s._map.map(x => x ? x.keep.map(o => { kept++; return { c: o.c, h: o.h, g: o.g }; }) : null); delete s._map;
     s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
   }
+  { const out = {}; for (const r of REC) { if (!r || r.isM) continue; const T = trips[r.ti];
+      out[tripKey(r.ti)] = { o: r.steps.map((st, j) => { const o = r.opts[j]?.[r.pick[j]]; return o ? sigOf(o) : ''; }), h: S0[r.ti].map((x, i) => Math.max(0, Math.round((T.s[i][2] - x[2]) * 60))) }; }
+    try { fsSync.writeFileSync(CACHE_FILE, JSON.stringify({ version: VER, generated: new Date().toISOString(), trips: out })); } catch (e) { console.warn('  派車快照寫入失敗：' + e.message); }
+    console.log(`  派車快照：沿用上次安排 ${cacheHit.size} 班，存下 ${Object.keys(out).length} 班`); }
   const top = m => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 80);
   const bySys = m => Object.entries(m).reduce((o, [k, v]) => (o[k.split(' ')[0]] = (o[k.split(' ')[0]] || 0) + v, o), {});
   return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000, diag: { conflictBySys: bySys(diag.conflict), jumpBySys: bySys(diag.jump), holdBySys: bySys(diag.hold), conflict: top(diag.conflict), jump: top(diag.jump), hold: top(diag.hold) } };

@@ -25,15 +25,17 @@ def main():
         for j, n in enumerate(tr['n']):
             v = m.new_int_var(tr['hint'][j], tr['hint'][j], f'p{ti}_{j}') if fixed else m.new_int_var(0, max(0, n - 1), f'p{ti}_{j}')
             pv.append(v)
+            if fixed:
+                continue
             al = tr['allow'][j]
-            if j and al and not fixed:
+            if j and al:
                 m.add_allowed_assignments([pv[j - 1], v], al)
             pr = tr['pref'][j]
-            if n > 1 and any(pr) and not fixed:
+            if n > 1 and any(pr):
                 c = m.new_int_var(0, max(pr), f'c{ti}_{j}')
                 m.add_element(v, pr, c)
                 obj.append(c)
-            if not fixed:
+            if True:
                 m.add_hint(v, tr['hint'][j])
                 if n > 1:
                     # 換掉目前的股道要付代價：每輪只動需要動的地方，不會為了偏好分數到處換線製造新的重疊（參考軌島每輪保留上一輪股道）
