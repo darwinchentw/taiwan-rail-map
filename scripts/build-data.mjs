@@ -524,9 +524,13 @@ class Net {
       for (const s of this.segs) { s._co[0] = [this.stations[s.a].lng, this.stations[s.a].lat]; s._co[s._co.length - 1] = [this.stations[s.b].lng, this.stations[s.b].lat]; }
     }
     // 3. 結構、實際軌道路徑、高度、壓縮
+    const mkOpt = (r, ty) => {
+      const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
+      return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf, sk: r.sk, gk: r.gk, ss: r.ss, gs: r.gs, pref: r.pref, seq: r.seq, len: lengthOf(r.co) };
+    };
+    // 3a. 每個路段、每個方向找出候選股道路徑
     for (const s of this.segs) {
-      const co = s._co; delete s._co;
-      const ty = tyOf(s.l), zs = assignStructure(co, this.osm, ty), n = co.length;
+      const co = s._co, ty = tyOf(s.l), n = co.length;
       if (this.tnet) {
         // 車站附近的行進方向取約 150 公尺的範圍，避免路線在車站附近的小彎讓方向判斷出錯
         const idxAt = (from, back) => { let d = 0, i = from; while (back ? i > 0 : i < n - 1) { const j = back ? i - 1 : i + 1; d += km(co[i], co[j]); i = j; if (d > 0.15) break; } return i; };
@@ -537,12 +541,38 @@ class Net {
           tried++; const rs = this.tnet.routeOptions(A, ha, B, hb, ty, side(s.l), maxKm);
           if (!Array.isArray(rs)) { const r = rs; this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
           routed++; if (rs[0].relaxed) this.relaxed = (this.relaxed || 0) + 1;
-          return rs.slice(0, 6).map(r => {
-            const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
-            const L = lengthOf(r.co);
-            return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf, sk: r.sk, gk: r.gk, ss: r.ss, gs: r.gs, pref: r.pref, seq: r.seq, len: L };
-          });
+          return rs.slice(0, 6).map(r => mkOpt(r, ty));
         });
+      }
+    }
+    // 3b. 前後接得上：列車從上一段進站停在哪一股，下一段就要有一條從同一股出發的路徑（直接穿過車站不換股），
+    //     否則派車時只能在站內斜切到別的股道，看起來就是車子跑一跑跨到旁邊的軌道
+    if (this.tnet) {
+      const endsAt = new Map(); // 車站 → 進站路徑的終點股道 [L, dir, s]
+      for (const s of this.segs) if (s.to) s.to.forEach((os, d) => { const st = d === 0 ? s.b : s.a; for (const o of os || []) { const [L, dir] = o.gk.split(':').map(Number); if (!endsAt.has(st)) endsAt.set(st, new Map()); endsAt.get(st).set(o.gk + ':' + o.gs.toFixed(3), { L, dir, s: o.gs }); } });
+      let added = 0;
+      for (const s of this.segs) if (s.to) s.to.forEach((os, d) => {
+        if (!os || !os.length) return;
+        const st = d === 0 ? s.a : s.b, ends = endsAt.get(st); if (!ends) return;
+        const ty = tyOf(s.l), starts = new Set(os.map(o => o.sk)), goals = [...new Map(os.map(o => [o.gk + ':' + o.gs.toFixed(3), o])).values()].slice(0, 3);
+        this.tnet.rty = ty; this.tnet.avoid = null; this.tnet.turn = undefined;
+        let extra = 0;
+        for (const e of ends.values()) {
+          if (extra >= 4) break;
+          const key = e.L + ':' + e.dir; if (starts.has(key)) continue;
+          // 終點股道沿行進方向延伸出去，才算「同一股繼續走」
+          let best = null;
+          for (const g of goals) { const [gL, gd] = g.gk.split(':').map(Number); const r = this.tnet.route1({ L: e.L, dir: e.dir, s: e.s }, { L: gL, dir: gd, s: g.gs }, g.len * 1.3 + 0.3); if (r && lengthOf(r.co) <= g.len * 1.15 + 0.1 && (!best || lengthOf(r.co) < lengthOf(best.co))) { r.sk = key; r.gk = g.gk; r.ss = e.s; r.gs = g.gs; r.pref = g.pref + 1; best = r; } }
+          if (best) { os.push(mkOpt(best, ty)); starts.add(key); extra++; added++; }
+        }
+      });
+      this.contAdded = added;
+    }
+    // 3c. 結構、高度、壓縮
+    for (const s of this.segs) {
+      const co = s._co; delete s._co;
+      const ty = tyOf(s.l), zs = assignStructure(co, this.osm, ty), n = co.length;
+      if (this.tnet && s.to) {
         this.options = (this.options || 0) + (s.to[0]?.length || 0) + (s.to[1]?.length || 0);
         s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
         if (s.tp[0] && s.tp[1]) { // 統計：兩個方向有一半以上走在同一條軌道上（多半是單線區間）
@@ -964,7 +994,7 @@ if (osm) {
   }
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
-if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來，補了 ${net.contAdded || 0} 條讓前後段同股直通的路徑）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
   await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
