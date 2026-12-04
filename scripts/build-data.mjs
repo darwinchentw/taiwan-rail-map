@@ -537,8 +537,10 @@ class Net {
         const hA = dirOf(co[0], co[idxAt(0, false)]), hB = dirOf(co[idxAt(n - 1, true)], co[n - 1]), neg = d => [-d[0], -d[1]];
         const maxKm = lengthOf(co) * 2.5 + 1.5, nm = this.stations[s.a].name + '-' + this.stations[s.b].name;
         // 每個方向找出所有可行的股道路徑（起訖車站各取前 3 條候選股道），派車時再替每一班車挑一條
+        let avoid = null; // 回程避開去程用的股道（雙線各走一條）
         s.to = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb], dir) => {
-          tried++; const rs = this.tnet.routeOptions(A, ha, B, hb, ty, side(s.l), maxKm);
+          tried++; const rs = this.tnet.routeOptions(A, ha, B, hb, ty, side(s.l), maxKm, 3, avoid);
+          if (Array.isArray(rs)) avoid = new Set(rs[0].links);
           if (!Array.isArray(rs)) { const r = rs; this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
           routed++; if (rs[0].relaxed) this.relaxed = (this.relaxed || 0) + 1;
           return rs.slice(0, 6).map(r => mkOpt(r, ty));
@@ -911,7 +913,7 @@ function dispatch(net, trips, paths) {
       return out;
     };
     const clash = (st, o) => { let c = 0; for (const [key, a, b] of occ(st, o)) c += overlaps(key, a, b, ti); return c; };
-    // 動態規劃：成本＝衝突格數×10000＋換股 400＋偏好
+    // 動態規劃：成本＝衝突格數×10000＋換股 25000＋偏好
     const plan = () => {
       const C = [], BK = [], CL = [];
       steps.forEach((st, j) => {
@@ -920,7 +922,7 @@ function dispatch(net, trips, paths) {
         const cur = [], bk = [], cl = [];
         for (const o of O) {
           let best = 0, arg = -1;
-          if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PO && PO.length && PO[a].gk !== o.sk ? 400 : 0); if (t < best) { best = t; arg = a; } }); }
+          if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PO && PO.length && PO[a].gk !== o.sk ? 25000 : 0); if (t < best) { best = t; arg = a; } }); } // 換股（跳軌）幾乎不准：寧可待避也不在站內斜切
           const c = clash(st, o); cur.push(best + c * 10000 + (o.pref || 0) * 0.5); bk.push(arg); cl.push(c);
         }
         C.push(cur); BK.push(bk); CL.push(cl);
@@ -934,10 +936,11 @@ function dispatch(net, trips, paths) {
     // 從第 k 站起所有時刻往後延 h 分
     const shift = (k, h) => { for (let i = k; i < T.s.length; i++) { if (i > k) T.s[i][1] += h; T.s[i][2] += h; } };
     let best = plan();
-    // 待避：還會撞的話，在衝突那段之前的停靠站延後發車（台鐵、高鐵；捷運班距固定不做），最多試 3 處
-    if (T.y !== 'mrt') for (let round = 0; round < 3 && best.total > 0; round++) {
+    // 待避：還會撞的話，在衝突那段之前的停靠站延後發車（捷運最多 3 分鐘），最多試 3 處
+    const HMAX = T.y === 'mrt' ? 3 : 10; // 捷運班距短，最多只延 3 分鐘
+    for (let round = 0; round < 3 && best.total > 0; round++) {
       const j = best.bad.findIndex(v => v > 0), k = steps[j].k, snap = T.s.map(x => x.slice()); let done = false;
-      for (let h = 0.5; h <= 10 && !done; h += 0.5) {
+      for (let h = 0.5; h <= HMAX && !done; h += 0.5) {
         shift(k, 0.5); const r = plan();
         if (r.bad.slice(0, j + 1).every(v => v === 0)) { best = r; done = true; holds++; holdMin += h; maxHold = Math.max(maxHold, h); }
       }

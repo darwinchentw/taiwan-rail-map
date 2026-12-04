@@ -86,7 +86,8 @@ export class TrackNet {
     }
     const list = [...per.values()]; if (!list.length) return [];
     const mid = list.reduce((m, c) => Math.abs(c.o) < Math.abs(m.o) ? c : m).o; // 最靠近中心的那條當作這群軌道的位置
-    for (const c of list) c.score = (Math.abs(c.o - mid) > 8 ? 200 : 0) - c.o * side + (this.links[c.L].svc ? 40 : 0) + (c.alt ? 300 : 0) + c.d * 300;
+    for (const c of list) c.score = (Math.abs(c.o - mid) > 25 ? 200 : 0) // 車站的股道常被月台隔開 10～20 公尺，25 公尺內都算同一群（另一條正線也在裡面）
+      + 0 - c.o * side + (this.links[c.L].svc ? 40 : 0) + (c.alt ? 300 : 0) + c.d * 300;
     return list.sort((a, b) => a.score - b.score);
   }
   project(p, h, ty, side) { return this.candidates(p, h, ty, side)[0] || null; }
@@ -111,8 +112,9 @@ export class TrackNet {
   }
   // 一段路（車站 A → B，同一個行車方向）的所有可行股道路徑：A 站、B 站各取前幾條候選股道，兩兩找路
   // 每條路徑記下起訖股道（sk、gk＝連結編號:方向），派車時前後兩段要接在同一條股道上
-  routeOptions(A, hA, B, hB, ty, side, maxKm, K = 3) {
-    const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null; this.rty = ty; this.avoid = null;
+  // avoid：另一個方向已經用掉的軌道（雙線區間各走各的，成本 ×3，單線區間仍走得通）
+  routeOptions(A, hA, B, hB, ty, side, maxKm, K = 3, avoid = null) {
+    const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null; this.rty = ty; this.avoid = avoid;
     let last = null;
     for (const relax of [false, true]) {
       const SA = this.candidates(A, hA, ty, side, alt, relax).slice(0, K), SB = this.candidates(B, hB, ty, side, alt, relax).slice(0, K);
@@ -126,8 +128,10 @@ export class TrackNet {
       }
       if (out.length) {
         // 太繞的路徑（比最短的長 15% 以上）不要
-        const lenOf = r => r.seq.reduce((t, [L]) => t + this.links[L].len, 0), m = Math.min(...out.map(lenOf));
-        return out.filter(r => lenOf(r) <= m * 1.15 + 0.1).sort((x, y) => x.pref - y.pref);
+        const lenOf = r => { if (r._len == null) { let t = 0; for (let i = 1; i < r.co.length; i++) t += km(r.co[i - 1], r.co[i]); r._len = t; } return r._len; }, /* 實際走的長度（長連結只走一小段，不能算整條） */ m = Math.min(...out.map(lenOf));
+        // 排序：候選股道分數＋和對向共用的長度（每公里 100 分）；雙線區間優先選跟對向分開的那條
+        const shared = r => avoid ? r.seq.reduce((t, [L]) => t + (avoid.has(L) ? this.links[L].len : 0), 0) * 100 : 0;
+        return out.filter(r => lenOf(r) <= m * 1.15 + 0.1).sort((x, y) => (x.pref + shared(x)) - (y.pref + shared(y)));
       }
       last = { fail: 'no-path', nA: SA.length, nB: SB.length, reach: this.lastReach };
     }
