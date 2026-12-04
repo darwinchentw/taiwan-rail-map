@@ -72,6 +72,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .st{padding:10px 16px;font-weight:500;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
 .st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
 .st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+.st select{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 6px;font-size:13px;color:inherit;flex:none}
+#night{position:absolute;inset:0;pointer-events:none;background:#1b2747;mix-blend-mode:multiply;opacity:0;transition:opacity .8s;z-index:1}
 .list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
 .list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:5px 16px;align-items:center}
 .list li i{width:10px;height:10px;border-radius:50%;border:2px solid var(--c);background:var(--panel);justify-self:center}
@@ -110,8 +112,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  <button id="d3" aria-pressed="false" aria-label="切換 3D 視角">3D</button>
  <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下列車透視">透</button>
  <button id="tn" aria-pressed="false" aria-label="地形起伏" title="地形起伏（3D 模式）">山</button>
+ <button id="lt" aria-pressed="false" aria-label="依時刻的日照：建築、高架、列車的明暗跟著時間變化" title="日照（依時刻）">光</button>
  <button id="north" aria-label="轉回正北"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#e3002c"/><path d="M12 22l-5-10h10z" fill="currentColor" opacity=".45"/></svg></button></div>
 <div id="toast" class="pnl" hidden></div>
+
 
 <aside id="card" class="pnl" hidden aria-live="polite"></aside>
 
@@ -381,7 +385,7 @@ const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
 const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+' 列車':(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
-const state={terrain:false,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
+const state={fm:'position',light:false,terrain:false,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
 const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
@@ -390,7 +394,8 @@ let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;cl
 
 // ---------- 3D ----------
 // 建築高度來自 OpenFreeMap 向量圖磚的 building 圖層（render_height / render_min_height，源自 OpenStreetMap）
-const bldColor=()=>{const d=dark();return['interpolate',['linear'],['coalesce',['get','render_height'],6],0,d?'#26343b':'#e4e1d9',80,d?'#33454d':'#d3d7d9',250,d?'#41565f':'#c3ccd1']};
+// 建築：參考 Mini Tokyo 3D 的暖白色（hsl(30,53%,96%)），由光照與垂直漸層表現立體感
+const bldColor=()=>dark()?['interpolate',['linear'],['coalesce',['get','render_height'],6],0,'#2a3439',120,'#36444b']:'hsl(30, 53%, 96%)';
 function addBuildings(){if(!online||map.getLayer('bld'))return;
  if(!map.getSource('ofm'))map.addSource('ofm',{type:'vector',url:'https://tiles.openfreemap.org/planet'});
  const z=v=>['interpolate',['linear'],['zoom'],14,0,15,v];
@@ -398,7 +403,28 @@ function addBuildings(){if(!online||map.getLayer('bld'))return;
   filter:['!=',['get','hide_3d'],true],
   paint:{'fill-extrusion-color':bldColor(),
    'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
-   'fill-extrusion-opacity':.88}},'lines-case')}
+   'fill-extrusion-opacity':.85,'fill-extrusion-vertical-gradient':true}},'lines-case');styleBase()}
+// 底圖配色參考 Mini Tokyo 3D：近白的暖色地面、淡藍水面、淡綠公園、白色道路（只在淺色主題套用）
+const MT={bg:'hsl(20, 20%, 98%)',water:'hsl(221, 100%, 81%)',park:'hsla(115, 40%, 85%, 0.8)',wood:'hsla(115, 40%, 80%, 0.8)',grass:'hsla(115, 50%, 91%, 0.8)',
+ resid:'hsl(20, 7%, 97%)',industrial:'hsla(230, 10%, 85%, 0.5)',commercial:'hsla(0, 22%, 84%, 0.6)',hospital:'hsla(0, 20%, 82%, 0.8)',school:'hsl(40, 7%, 88%)',
+ road:'#ffffff',roadCase:'hsl(20, 15%, 85%)',minor:'hsl(0, 0%, 100%)',path:'hsl(295, 10%, 96%)',bld2d:'hsl(30, 20%, 92%)'};
+function styleBase(){if(!online||dark()||!map)return;
+ for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;const id=L.id,set=(k,v)=>{try{map.setPaintProperty(id,k,v)}catch(e){}};
+  if(L.type==='background')set('background-color',MT.bg);
+  else if(L.type==='fill'){
+   if(/water/.test(id))set('fill-color',MT.water);
+   else if(/wood|forest/.test(id))set('fill-color',MT.wood);
+   else if(/park|grass|landcover|green|cemetery|pitch/.test(id))set('fill-color',MT.park);
+   else if(/residential/.test(id))set('fill-color',MT.resid);
+   else if(/industrial|railway/.test(id))set('fill-color',MT.industrial);
+   else if(/commercial|retail/.test(id))set('fill-color',MT.commercial);
+   else if(/hospital/.test(id))set('fill-color',MT.hospital);
+   else if(/school|university/.test(id))set('fill-color',MT.school);
+   else if(/building/.test(id))set('fill-color',MT.bld2d)}
+  else if(L.type==='line'){
+   if(/water|river|stream|canal/.test(id))set('line-color',MT.water);
+   else if(/(highway|road|street|motorway|trunk|primary|secondary|tertiary|minor|service|bridge|tunnel)/.test(id)&&!/rail|transit|path|steps|pedestrian|track|cycle|foot/.test(id))set('line-color',/casing|case|outline/.test(id)?MT.roadCase:MT.road);
+   else if(/path|steps|pedestrian|foot|cycle/.test(id))set('line-color',MT.path)}}}
 // 地形：Mapterhorn 的數值高程圖磚，只在 3D 模式開啟
 // 優先用網站自己的那一份（docs/terrain，和建資料時算軌道高度的是同一份圖磚，畫面上的山坡和軌道、橋墩才會完全對齊）
 let TERR=null;fetch('terrain/meta.json').then(r=>r.ok?r.json():null).then(m=>{TERR=m}).catch(()=>{});
@@ -421,14 +447,24 @@ function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('
  else{apply3d(false);map.easeTo({pitch:0,bearing:0,duration:700})}}
 $('#d3').onclick=()=>set3d(!state.is3d);
 // 透視：地下列車預設半透明，打開後改成實色，地下路線也加深
+// 地下模式（參考 Mini Tokyo 3D）：底圖、建築、地面與高架的結構都變淡，地下的軌道與列車改成實色
+const OWN=new Set(['lines-case','lines-el','lines','lines-ug','stations','stations-mrt','sel','trains','lbl1','lbl2','lbl3','rail3d']);
+const OPK={fill:['fill-opacity'],line:['line-opacity'],'fill-extrusion':['fill-extrusion-opacity'],symbol:['text-opacity','icon-opacity'],raster:['raster-opacity'],hillshade:[],circle:['circle-opacity']};
+const XRSAVE=new Map();
+function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;for(const k of OPK[L.type]||[]){
+  if(on){if(!XRSAVE.has(L.id+'|'+k))XRSAVE.set(L.id+'|'+k,map.getPaintProperty(L.id,k)??1);const v=XRSAVE.get(L.id+'|'+k);
+   map.setPaintProperty(L.id,k,typeof v==='number'?v*.25:['*',.25,v])}
+  else if(XRSAVE.has(L.id+'|'+k)){map.setPaintProperty(L.id,k,XRSAVE.get(L.id+'|'+k));XRSAVE.delete(L.id+'|'+k)}}}
+ for(const id of['lines','lines-el','lines-case','stations','stations-mrt'])if(map.getLayer(id)){const k=map.getLayer(id).type==='circle'?'circle-opacity':'line-opacity';
+  if(on){if(!XRSAVE.has(id+'|'+k))XRSAVE.set(id+'|'+k,map.getPaintProperty(id,k)??1);map.setPaintProperty(id,k,.3)}else if(XRSAVE.has(id+'|'+k)){map.setPaintProperty(id,k,XRSAVE.get(id+'|'+k));XRSAVE.delete(id+'|'+k)}}}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
- if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);map.triggerRepaint()}
+ if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}map.triggerRepaint()}
 // 地形：獨立開關，預設關閉。開啟時地圖會依每個立體物件中心的地面高度把它墊高，山區的橋梁、車廂可能出現落差
 $('#tn').onclick=()=>{state.terrain=!state.terrain;store.set('railtn',state.terrain?'1':'0');$('#tn').setAttribute('aria-pressed',state.terrain);
  if(!online){toast('目前無法載入地形資料');return}
  if(state.terrain&&!state.is3d)set3d(true);else if(ready)apply3d(state.is3d);
  if(state.terrain)toast('地形已開啟：山區的高架橋與列車可能出現些微高低落差')};
-$('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下列車改為實色顯示':'地下列車恢復半透明')};
+$('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下模式：地面變淡，地下的軌道與列車改為實色':'回到地面模式')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
 
 // ---------- 介面 ----------
@@ -450,16 +486,45 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
  if(e.code==='Space'){e.preventDefault();state.play=!state.play;setPlay()}if(e.key==='Escape')closeCard()});
 
 const card=$('#card');
+// ── 跟車鏡頭（做法參考 Mini Tokyo 3D，MIT 授權 © Akihiko Kusanagi）──
+const FMODES=[['off','不跟車'],['position','跟車（自由視角）'],['back','車後'],['front','車前'],['topback','車後上方'],['topfront','車前上方'],['heli','直升機環繞'],['drone','空拍機'],['bird','自動運鏡']];
+const CAM={bear:0,bird:null};
+function setFollow(m){const f=$('#fm');
+ if(m==='off'||state.sel==null){state.follow=false;if(f)f.value='off';return}
+ state.follow=true;state.fm=m;store.set('railfm',m);if(f)f.value=m;
+ if(m!=='position'&&!state.is3d)set3d(true,false);
+ CAM.bear=map.getBearing();CAM.bird=null;CAM.t0=performance.now();CAM.b0=map.getBearing()}
+// 列車目前的位置、行進方位（度，北＝0、順時針）
+function trainPose(T,t){const w=where(T,t);if(!w)return null;let g,x;
+ if(w.at<0){g=hopGeom(T,w.next-1);x=w.f*g.len}
+ else{const k=w.at;if(k<T.stops.length-1){g=hopGeom(T,k);x=0}else if(k>0){g=hopGeom(T,k-1);x=g.len}else return{p:w.p,b:null}}
+ const d=dirAt(g,Math.min(Math.max(x,.002),g.len-.002));return{p:w.p,b:Math.atan2(d[0],d[1])*180/Math.PI}}
+// 平滑的亂數曲線（自動運鏡用）：每 a～a+b 毫秒換一個目標，餘弦內插
+function wander(o,now,lo,hi,a,b){if(!o.t1||now>=o.t1){o.v0=o.v1??(lo+Math.random()*(hi-lo));o.v1=lo+Math.random()*(hi-lo);o.t0=now;o.t1=now+a+Math.random()*b}
+ const u=(now-o.t0)/(o.t1-o.t0),k=(1-Math.cos(Math.PI*Math.min(1,u)))/2;return o.v0+(o.v1-o.v0)*k}
+const angLerp=(a,b,f)=>a+(((b-a)%360+540)%360-180)*f;
+function followCam(now,dt){if(!state.follow||state.sel==null||!ready)return;const P=trainPose(TRIPS[state.sel],state.t);if(!P)return;
+ const m=state.fm,ease=1-Math.pow(1-.12,dt*60),cur=map.getCenter(),c=[cur.lng+(P.p[0]-cur.lng)*ease,cur.lat+(P.p[1]-cur.lat)*ease];
+ if(m==='position'){map.jumpTo({center:P.p});return}
+ if(P.b!=null)CAM.bear=angLerp(CAM.bear,P.b,1-Math.pow(1-.04,dt*60));
+ let o;
+ if(m==='back'||m==='front')o={zoom:18.3,pitch:82,bearing:m==='front'?CAM.bear+180:CAM.bear};
+ else if(m==='topback'||m==='topfront')o={zoom:17.2,pitch:60,bearing:m==='topfront'?CAM.bear+180:CAM.bear};
+ else if(m==='heli')o={zoom:16,pitch:60,bearing:CAM.b0+(now-CAM.t0)/400};
+ else if(m==='drone')o={zoom:17.6,pitch:76,bearing:CAM.b0-(now-CAM.t0)/200};
+ else{CAM.bird||={z:{},b:{},p:{}};o={zoom:wander(CAM.bird.z,now,15.5,19,30000,10000),bearing:wander(CAM.bird.b,now,-180,180,40000,10000),pitch:wander(CAM.bird.p,now,45,78,20000,10000)}}
+ const z=map.getZoom(),pz=map.getPitch(),k=1-Math.pow(1-.06,dt*60);
+ map.jumpTo({center:c,zoom:z+(o.zoom-z)*k,pitch:pz+(o.pitch-pz)*k,bearing:angLerp(map.getBearing(),o.bearing,m==='heli'||m==='drone'||m==='bird'?1:.5)})}
 function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;if(ready)map.setFilter('sel',['==',['get','id'],-1])}
 
 function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(T.c)}"></span>
   <h2>${esc(title(T))}</h2><p>${esc(lineName(T))} · ${esc(dirName(T))}${T.sub?' · '+esc(T.sub):''}</p>
   <button class="x" aria-label="關閉">×</button></div>
-  <div class="st"><span id="stat"></span><button id="fol" aria-pressed="false">跟車</button></div>
+  <div class="st"><span id="stat"></span><select id="fm" aria-label="跟車鏡頭">${FMODES.map(([k,n])=>`<option value="${k}"${k===state.fm?' selected':''}>${n}</option>`).join('')}</select></div>
   <ol class="list" style="--c:${esc(T.c)}">${T.stops.map((s,k)=>`<li data-k="${k}"><i></i><span>${esc(NET.stations[s.i].name)}</span><time>${fmt(k===0?s.d:s.a)}</time></li>`).join('')}</ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;
- const f=$('#fol');f.onclick=()=>{state.follow=!state.follow;f.setAttribute('aria-pressed',state.follow);if(state.follow)map.easeTo(state.is3d?{zoom:16,pitch:70}:{zoom:Math.max(map.getZoom(),11)})};
+ const f=$('#fm');f.value=state.follow?state.fm:'off';f.onchange=()=>setFollow(f.value);
  map.setFilter('sel',['==',['get','id'],id]);tickCard()}
 
 function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
@@ -787,6 +852,26 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
   sweep(u?mbU:mbA,g,SS,{o0:x=>(offAt.get(x)??off0)-wid(x),o1:x=>(offAt.get(x)??off0)+wid(x),base:x=>hvAt(g,x)+RAILTOP,
    levels:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
   s1=s0-.001}}
+// ── 日照：依模擬時刻算太陽方位（天文公式，與 SunCalc 相同的算法），控制 3D 建築、高架、列車的明暗與夜色 ──
+function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),d0.getUTCDate())+(t-480)*60000;
+ const d=ms/86400000-0.5+2440588-2451545,M=rad*(357.5291+0.98560028*d),C=rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M)),L=M+C+rad*102.9372+Math.PI;
+ const e=rad*23.4397,dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),lw=rad*-lng,phi=rad*lat,H=rad*(280.16+360.9856235*d)-lw-ra;
+ const alt=Math.asin(Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H)),az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(dec)*Math.cos(phi));
+ return{alt:alt/rad,az:(az/rad+180+360)%360}}  // az：北＝0 順時針
+const SUNL={k:[1,1,1]};
+function applyLight(){if(!ready)return;let n=$('#night');if(!n){n=document.createElement('div');n.id='night';n.setAttribute('aria-hidden','true');map.getContainer().appendChild(n)}
+ if(!state.light){SUNL.k=[1,1,1];n.style.opacity=0;try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.5,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
+ const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt;
+ // 白天 1、日出日落前後漸變、夜晚 0
+ const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10);
+ // 3D 物件的色調：白天原色、黃昏偏暖、夜晚偏冷（整體變暗交給夜色濾鏡）
+ SUNL.k=[1-.18*(1-day),1-.18*dusk-.12*(1-day),1-.35*dusk];
+ n.style.opacity=(.62*(1-day)).toFixed(3);
+ const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
+ try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.25+.35*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
+ map.triggerRepaint()}
+$('#lt').onclick=()=>{state.light=!state.light;store.set('raillt',state.light?'1':'0');$('#lt').setAttribute('aria-pressed',state.light);applyLight();
+ toast(state.light?'日照已開啟：建築、高架、列車的明暗會跟著時刻變化':'日照已關閉')};
 // WebGL 自訂圖層
 const R3={gl:null,prog:null,buf:{},n:{},
  upload(k,arr){const gl=this.gl;if(!gl)return;if(!this.buf[k])this.buf[k]=gl.createBuffer();
@@ -796,21 +881,21 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
   const sh=(t,src)=>{const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);return s};
   const p=gl.createProgram();
   gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec3 a_p;attribute vec3 a_c;uniform mat4 u_m;varying vec3 v_c;void main(){v_c=a_c;gl_Position=u_m*vec4(a_p,1.0);}'));
-  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v_c;uniform float u_a;void main(){gl_FragColor=vec4(v_c*u_a,u_a);}'));
-  gl.linkProgram(p);R3.prog=p;R3.loc={p:gl.getAttribLocation(p,'a_p'),c:gl.getAttribLocation(p,'a_c'),m:gl.getUniformLocation(p,'u_m'),a:gl.getUniformLocation(p,'u_a')};
+  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v_c;uniform float u_a;uniform vec3 u_l;void main(){gl_FragColor=vec4(v_c*u_l*u_a,u_a);}'));
+  gl.linkProgram(p);R3.prog=p;R3.loc={p:gl.getAttribLocation(p,'a_p'),c:gl.getAttribLocation(p,'a_c'),m:gl.getUniformLocation(p,'u_m'),a:gl.getUniformLocation(p,'u_a'),l:gl.getUniformLocation(p,'u_l')};
   buildStatic()},
  render(gl,matrix){if(map.getZoom()<13.2||!R3.prog)return;
   const M=matrix,ox=ORG[0],oy=ORG[1],m=new Float32Array(16);for(let i=0;i<16;i++)m[i]=M[i];
   const dz=terrainOn()?-camElev()*MPU(map.getCenter().lat):0;
   for(let r=0;r<4;r++)m[12+r]=M[r]*ox+M[4+r]*oy+M[8+r]*dz+M[12+r];
-  gl.useProgram(R3.prog);gl.uniformMatrix4fv(R3.loc.m,false,m);
+  gl.useProgram(R3.prog);gl.uniformMatrix4fv(R3.loc.m,false,m);gl.uniform3fv(R3.loc.l,SUNL.k);
   const draw=(k,alpha,depthTest,depthWrite)=>{if(!R3.n[k])return;gl.bindBuffer(gl.ARRAY_BUFFER,R3.buf[k]);
    gl.enableVertexAttribArray(R3.loc.p);gl.vertexAttribPointer(R3.loc.p,3,gl.FLOAT,false,24,0);
    gl.enableVertexAttribArray(R3.loc.c);gl.vertexAttribPointer(R3.loc.c,3,gl.FLOAT,false,24,12);
    gl.uniform1f(R3.loc.a,alpha);if(depthTest){gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL)}else gl.disable(gl.DEPTH_TEST);
    gl.depthMask(depthWrite);if(alpha<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
    gl.drawArrays(gl.TRIANGLES,0,R3.n[k])};
-  draw('st',1,true,true);
+  draw('st',state.xr?.25:1,!state.xr,!state.xr);  // 地下模式時地面與高架的結構變淡
   draw('stu',state.xr?.9:.28,true,false);  // 地下軌道
   draw('dy',.22,false,false);   // 被建築擋住的列車仍會淡淡透出輪廓
   draw('dy',1,true,true);
@@ -855,7 +940,7 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
   for(const [T,w] of near.slice(0,40))trainMesh(T,w,A,U);
   R3.upload('dy',A.f32);R3.upload('ug',U.f32);had3d=near.length>0}
  $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
- if(state.follow&&state.sel!=null){const w=where(TRIPS[state.sel],t);if(w)map.jumpTo({center:w.p})}}
+}
 
 function refresh(){update();tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t)}
 
@@ -869,7 +954,7 @@ function themeMap(){if(!ready)return;const dk=dark(),k=ck();
  for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
  map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
  map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b');
- if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor())}
+ if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase()}
 new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
@@ -924,12 +1009,15 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
-function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt}; // 除錯用：網址加 #debug
+function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow}; // 除錯用：網址加 #debug
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
  if(store.get('rail3d')==='1')set3d(true,false);
  if(store.get('railxr')==='1')setXray(true);
+ if(store.get('raillt')==='1'){state.light=true;$('#lt').setAttribute('aria-pressed',true)}
+ {const fm=store.get('railfm');if(fm&&FMODES.some(x=>x[0]===fm))state.fm=fm}
+ setTimeout(applyLight,0);
  if(store.get('railtn')==='1'){state.terrain=true;$('#tn').setAttribute('aria-pressed',true);if(state.is3d)apply3d(true)}
  map.on('moveend',()=>{if(!state.play)update()});
  // 開啟地形時，地形圖磚陸續載入，結構高度要跟著重算
@@ -942,7 +1030,7 @@ function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||locat
   const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
  for(const id of['trains','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
- map.on('dragstart',()=>{if(state.follow){state.follow=false;const f=$('#fol');if(f)f.setAttribute('aria-pressed','false')}});
+ map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
  refresh()}
 
 const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[TW]}}}},
@@ -972,6 +1060,8 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
   // 更新頻率依縮放與速度調整：看全台時列車移動不到 1 像素，不必每 50 毫秒重畫
   const z=ready?map.getZoom():7;let iv=z<9?220:z<12?110:50;if(state.speed>=30)iv=Math.min(iv,70);if(!state.play)iv=1000;
   if(now-lastUp>iv){update();lastUp=now}
+  if(state.follow)followCam(now,dt);
+  if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
   if(now-lastUi>250){tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t);lastUi=now}
   requestAnimationFrame(frame)};
  requestAnimationFrame(frame);
