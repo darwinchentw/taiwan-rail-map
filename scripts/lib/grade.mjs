@@ -11,7 +11,8 @@
 
 const KX = 111.32 * Math.cos(23.7 * Math.PI / 180), KY = 110.57;
 const mDist = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY) * 1000;
-const GRADE = { r: 0.025, h: 0.025, m: 0.04 }, gradeOf = ty => GRADE[ty] ?? 0.04;
+// 坡度上限：台鐵 2.5%、高鐵 3%、捷運 5%（機場捷運爬林口台地的隧道段實測地形約 3.6～4.1%，軌島對機捷用 6%）
+const GRADE = { r: 0.025, h: 0.03, m: 0.05 }, gradeOf = ty => GRADE[ty] ?? 0.04;
 const STEP = 100, CLEAR = 6, GAP = 7, SMOOTH = 24, ROUNDS = 4, GB = 0.008;
 const LIFT = (st, layer) => st === 'e' ? (layer >= 2 ? 15 : 8) : st === 'k' ? 4 : 0;
 const COVER = layer => layer <= -3 ? 26 : layer === -2 ? 18 : layer === -1 ? 10 : 8;
@@ -124,6 +125,19 @@ export function solveGrades(osm, dem, log = console.log) {
     }
     for (const k of OK) k.h = Math.max(k.h, k.F);
   }
+  // 坡度限制：只在「相鄰兩點高差超過坡度上限」的地方，把兩端往中間各拉一半（逐段投影），
+  // 只影響陡的那一段附近，不會像包絡線那樣從幾公里外的高地一路抬過來；每輪後再抬回下限
+  const OL = links.filter(l => !l.tun);
+  for (let it = 0; it < 300; it++) {
+    let worst = 0;
+    for (const l of OL) {
+      const d = l.b.h - l.a.h, over = Math.abs(d) - l.G * l.len; if (over <= 0) continue;
+      worst = Math.max(worst, over); const m = over / 2 * Math.sign(d); l.a.h += m; l.b.h -= m;
+    }
+    for (const k of OK) k.h = Math.max(k.h, k.F);
+    if (worst < 0.01) break;
+  }
+  for (let p = 0; p < 4; p++) { for (const k of OK) { let num = 0, den = 0; for (const [o, w] of k.nb) { num += o.h * w; den += w; } if (den) k.nx = k.h + 0.3 * (num / den - k.h); } for (const k of OK) if (k.nx !== undefined) { k.h = Math.max(k.nx, k.F); k.nx = undefined; } }
   // 立體交叉：只抬上方（帳篷狀，沿坡度往外遞減）
   const kAt = (w, s) => { const x = w.knots.find(q => Math.abs(q.s - s) < 1e-6); return x && x.k; };
   const raise = (k0, target) => {
