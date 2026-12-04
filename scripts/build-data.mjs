@@ -1048,6 +1048,8 @@ function dispatch(net, trips, paths) {
       cur = scan();
       console.log(`  CP-SAT 第 ${round + 1} 輪（${res.status}）：約束 ${cons.size} 組，剩 ${cur.n} 組重疊，待避共 ${Math.round(R.reduce((t, r) => t + r.h.reduce((u, v, k) => u + Math.max(0, v - (k ? r.h[k - 1] : 0)), 0), 0) / 60)} 分`);
       if (cur.n < best.n) best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
+      else { // 變差了：新掃到的重疊照樣加成約束，但下一輪從目前最好的安排出發
+        const learned = cur.pairs; R.forEach((r, i) => applySol(r, best.sol[i][0], best.sol[i][1])); cur = { n: best.n, pairs: learned }; }
     }
     try { fsSync.unlinkSync(tmp); } catch (e) {}
     if (!ran) { for (const r of R) r.bad = r.bad0; return; } // 求解器沒跑成功：保留逐班排的安排

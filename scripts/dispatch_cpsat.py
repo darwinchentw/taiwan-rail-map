@@ -7,7 +7,7 @@
   · 停站超過 30 秒的部分可以吸收前一站的延誤：h[i] >= h[i-1] - slack[i]
   · 每一組會撞的佔用（JS 端掃出來的）：兩班都選了那條路徑時，一班要在另一班離開後才進入；
     做不到時用違反變數 z 放寬（成本極高），模型永遠可解
-目標：違反數 × 10^7 ＋ 待避秒數 × 100 ＋ 路徑偏好。
+目標：違反數 × 10^7 ＋ 換股道 2000 ＋ 待避秒數 × 100 ＋ 路徑偏好。
 """
 import json
 import sys
@@ -35,6 +35,11 @@ def main():
                 obj.append(c)
             if not fixed:
                 m.add_hint(v, tr['hint'][j])
+                if n > 1:
+                    # 換掉目前的股道要付代價：每輪只動需要動的地方，不會為了偏好分數到處換線製造新的重疊（參考軌島每輪保留上一輪股道）
+                    ch = m.new_bool_var(f'ch{ti}_{j}')
+                    m.add(v == tr['hint'][j]).only_enforce_if(ch.Not())
+                    obj.append(ch * 2000)
         for i, sl in enumerate(tr['slack']):
             h = m.new_int_var(tr['hold'][i], tr['hold'][i], f'h{ti}_{i}') if fixed else m.new_int_var(0, d['maxHold'], f'h{ti}_{i}')
             hv.append(h)
