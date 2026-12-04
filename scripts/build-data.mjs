@@ -10,6 +10,8 @@
 // 需要 Node.js 18 以上（內建 fetch）
 
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEM } from './lib/dem.mjs';
@@ -922,11 +924,11 @@ function dispatch(net, trips, paths) {
       const out = [];
       for (const [key, p0, p1] of cellsOf(o)) {
         const x0 = st.x0 + p0 / o._plen * st.L, x1 = st.x0 + p1 / o._plen * st.L;
-        out.push([key, timeAt(st.k, st.D, x0 - half) - PAD, timeAt(st.k, st.D, x1 + half) + PAD]);
+        out.push([key, timeAt(st.k, st.D, x0 - half) - PAD, timeAt(st.k, st.D, x1 + half) + PAD, null, st.k, st.k]); // 最後兩欄：起、迄時刻跟著哪一站的待避移動
       }
       const gL = o.seq[o.seq.length - 1][0], sL = o.seq[0][0];
-      if (st.last) { const s1 = T.s[st.k + 1]; for (const key of stopCells(gL, o.gs, half)) out.push([key, s1[1] - PAD, Math.max(s1[2], s1[1] + 0.5) + PAD, st.end ? 'end' : null]); }
-      if (st.first) for (const key of stopCells(sL, o.ss, half)) out.push([key, T.s[0][2] - 1, T.s[0][2] + PAD, 'start']);
+      if (st.last) { const s1 = T.s[st.k + 1]; for (const key of stopCells(gL, o.gs, half)) out.push([key, s1[1] - PAD, Math.max(s1[2], s1[1] + 0.5) + PAD, st.end ? 'end' : null, st.k, st.k + 1]); }
+      if (st.first) for (const key of stopCells(sL, o.ss, half)) out.push([key, T.s[0][2] - 1, T.s[0][2] + PAD, 'start', 0, 0]);
       return out;
     };
     const isM = T.y === 'mrt'; // 捷運每個方向固定走一條（參考軌島），不做佔用與待避，只求前後接續
@@ -984,8 +986,74 @@ function dispatch(net, trips, paths) {
       if (!isM) for (const [key, a, b, kind] of occ(st, o)) { const e = bookIt(key, a, b, ti, kind); entries.push(e); if (process.env.DBG) e.o = o; }
     });
     T.o = pick;
-    return { ti, steps, opts, pick, bad: best.bad, jmp, hl, entries, partners: () => { const P = new Set(); steps.forEach((st, j) => { const o = opts[j]?.[pick[j]]; if (!o || !(best.bad[j] > 0)) return; for (const [key, a, b, kind] of occ(st, o)) for (const e of overlapList(key, a, b, ti, kind)) P.add(e.ti); }); return P; } };
+    return { ti, steps, opts, pick, bad: best.bad, jmp, hl, entries, occ, isM, partners: () => { const P = new Set(); steps.forEach((st, j) => { const o = opts[j]?.[pick[j]]; if (!o || !(best.bad[j] > 0)) return; for (const [key, a, b, kind] of occ(st, o)) for (const e of overlapList(key, a, b, ti, kind)) P.add(e.ti); }); return P; } };
   };
+  // ---------------- OR-Tools CP-SAT 全天求解（參考軌島：解一次 → 掃出實際重疊 → 加約束 → 再解，直到零重疊）
+  // 沒有安裝 ortools 時跳過，沿用上面的結果
+  function cpsat() {
+    const R = REC.filter(r => r && !r.isM); if (!R.length) return;
+    const holdOf = r => S0[r.ti].map((x, i) => Math.max(0, Math.round((trips[r.ti].s[i][2] - x[2]) * 60)));
+    const applySol = (r, pick, h) => { const T = trips[r.ti]; T.s = S0[r.ti].map((x, i) => [x[0], x[1] + (i ? h[i - 1] : 0) / 60, x[2] + h[i] / 60]); T.s[T.s.length - 1][2] = Math.max(T.s[T.s.length - 1][2], T.s[T.s.length - 1][1]); r.pick = pick; r.h = h; };
+    // 目前安排下所有實際重疊的佔用對，並把每班每段的重疊數記回 r.bad
+    const scan = () => {
+      const cells = new Map();
+      for (const r of R) { const T = trips[r.ti], h = r.h || holdOf(r); r.bad = r.steps.map(() => 0);
+        r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (!o) return;
+          for (const [key, a, b, kind, rs, re] of r.occ(st, o)) { if (!cells.has(key)) cells.set(key, []); cells.get(key).push({ r, j, p: r.pick[j], a, b, kind, sb: Math.floor(a * 60) - h[rs], eb: Math.ceil(b * 60) - h[re], ss: rs, es: re }); } }); }
+      const pairs = new Map(); let n = 0;
+      for (const list of cells.values()) {
+        list.sort((x, y) => x.a - y.a); const act = [];
+        for (const e of list) {
+          for (let i = act.length - 1; i >= 0; i--) if (act[i].b <= e.a) act.splice(i, 1);
+          for (const f of act) { if (f.r === e.r || turn(f.kind, e.kind) || !(f.a < e.b && f.b > e.a)) continue; n++; f.r.bad[f.j]++; e.r.bad[e.j]++;
+            let [A, B] = f.r.ti < e.r.ti ? [f, e] : [e, f]; const k = [A.r.ti, A.j, A.p, A.ss, A.es, B.r.ti, B.j, B.p, B.ss, B.es].join(',');
+            const q = pairs.get(k); if (q) { q.a.sb = Math.min(q.a.sb, A.sb); q.a.eb = Math.max(q.a.eb, A.eb); q.b.sb = Math.min(q.b.sb, B.sb); q.b.eb = Math.max(q.b.eb, B.eb); }
+            else pairs.set(k, { a: { r: A.r, j: A.j, p: A.p, sb: A.sb, eb: A.eb, ss: A.ss, es: A.es }, b: { r: B.r, j: B.j, p: B.p, sb: B.sb, eb: B.eb, ss: B.ss, es: B.es } }); }
+          act.push(e);
+        }
+      }
+      return { n, pairs: [...pairs.values()] };
+    };
+    // 前後段可接的組合；整串接不起來的地方（從前面一路接過來沒有任何可行選項）就不限制那一段，模型才不會無解
+    const allowOf = r => { let reach = null; return r.opts.map((O, j) => {
+      if (!O?.length) { reach = null; return null; }
+      const P = j ? r.opts[j - 1] : null; if (!P?.length) { reach = new Set(O.map((_, i) => i)); return null; }
+      const al = []; P.forEach((a, ai) => { if (reach && !reach.has(ai)) return; O.forEach((b, bi) => { if (a.gk === b.sk) al.push([ai, bi]); }); });
+      if (!al.length) { reach = new Set(O.map((_, i) => i)); return null; }
+      reach = new Set(al.map(x => x[1])); return al; }); };
+    for (const r of R) { r.h = holdOf(r); r.bad0 = r.bad; }
+    let cur = scan(), ran = false; const t0c = Date.now(), cons = new Map();
+    const idx = new Map(R.map((r, i) => [r, i]));
+    console.log(`  CP-SAT 派車：起始 ${cur.n} 組重疊`);
+    let best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
+    const tmp = path.join(RAW, 'cpsat-input.json'), LIM = +(process.env.CPSAT_MINUTES || 20) * 60e3;
+    for (let round = 0; round < 40 && cur.n > 0 && Date.now() - t0c < LIM; round++) {
+      for (const c of cur.pairs) { const k = [c.a.r.ti, c.a.j, c.a.p, c.a.ss, c.a.es, c.b.r.ti, c.b.j, c.b.p, c.b.ss, c.b.es].join(','); const q = cons.get(k);
+        if (q) { q.a.sb = Math.min(q.a.sb, c.a.sb); q.a.eb = Math.max(q.a.eb, c.a.eb); q.b.sb = Math.min(q.b.sb, c.b.sb); q.b.eb = Math.max(q.b.eb, c.b.eb); } else cons.set(k, c); }
+      const input = { maxHold: 600, seconds: Math.min(120, 20 + round * 10),
+        trains: R.map(r => ({ n: r.opts.map(o => o?.length || 1),
+          allow: allowOf(r),
+          pref: r.opts.map(O => O?.length ? O.map(o => Math.max(0, Math.round(o.pref || 0))) : [0]),
+          hint: r.pick.map(p => p < 0 ? 0 : p), hold: r.h, slack: S0[r.ti].map(x => Math.max(0, Math.round((x[2] - x[1]) * 60) - 30)) })),
+        cons: [...cons.values()].map(c => ({ a: { t: idx.get(c.a.r), j: c.a.j, p: c.a.p, sb: c.a.sb, eb: c.a.eb, ss: c.a.ss, es: c.a.es }, b: { t: idx.get(c.b.r), j: c.b.j, p: c.b.p, sb: c.b.sb, eb: c.b.eb, ss: c.b.ss, es: c.b.es } })) };
+      fsSync.writeFileSync(tmp, JSON.stringify(input));
+      const out = spawnSync(process.env.PYTHON || 'python3', [path.join(ROOT, 'scripts', 'dispatch_cpsat.py'), tmp], { encoding: 'utf8', maxBuffer: 1 << 30 });
+      if (out.error || out.status !== 0) { console.warn('  CP-SAT 無法執行（沒有安裝 ortools？），沿用逐班排的結果：' + (out.error?.message || (out.stderr || '').trim().split('\n').pop())); break; }
+      let res; try { res = JSON.parse(out.stdout.trim().split('\n').pop()); } catch (e) { console.warn('  CP-SAT 輸出無法解析'); break; }
+      if (!res.p) { console.warn('  CP-SAT 沒有找到解：' + res.status); break; }
+      ran = true;
+      R.forEach((r, i) => applySol(r, res.p[i].map((p, j) => r.opts[j]?.length ? p : -1), res.h[i]));
+      cur = scan();
+      console.log(`  CP-SAT 第 ${round + 1} 輪（${res.status}）：約束 ${cons.size} 組，剩 ${cur.n} 組重疊，待避共 ${Math.round(R.reduce((t, r) => t + r.h.reduce((u, v, k) => u + Math.max(0, v - (k ? r.h[k - 1] : 0)), 0), 0) / 60)} 分`);
+      if (cur.n < best.n) best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
+    }
+    try { fsSync.unlinkSync(tmp); } catch (e) {}
+    if (!ran) { for (const r of R) r.bad = r.bad0; return; } // 求解器沒跑成功：保留逐班排的安排
+    R.forEach((r, i) => applySol(r, best.sol[i][0], best.sol[i][1])); scan();
+    // 換股與待避統計改用最後的安排
+    for (const r of R) { const T = trips[r.ti]; T.o = r.pick; r.jmp = []; r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (j && o && r.opts[j - 1]?.[r.pick[j - 1]] && r.opts[j - 1][r.pick[j - 1]].gk !== o.sk) r.jmp.push(j); });
+      r.hl = r.h.map((v, k) => [k, (v - (k ? r.h[k - 1] : 0)) / 60]).filter(([, v]) => v > 0); } // 每站新增的待避（扣掉從前一站帶過來的）
+  }
   const stepName = st => (net.stations[net.segs[st.si][st.d ? 'b' : 'a']]?.name || '?') + '→' + (net.stations[net.segs[st.si][st.d ? 'a' : 'b']]?.name || '?');
   const unplan = ti => { const r = REC[ti]; if (!r) return; for (const e of r.entries) e.dead = true; REC[ti] = null; trips[ti].s = S0[ti].map(x => x.slice()); };
   // 第一輪：依出發時刻一班一班排
@@ -1003,6 +1071,7 @@ function dispatch(net, trips, paths) {
     for (const ti of list) REC[ti] = planTrip(ti);
     console.log(`  派車修補第 ${pass + 1} 輪：重排 ${list.length} 班，剩 ${badOf().length} 班有衝突或換股`);
   }
+  if (!process.env.NOCPSAT) cpsat();
   for (const r of REC) {
     if (!r) continue; const T = trips[r.ti]; nSteps += r.steps.length;
     r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (!o) return; o.used = (o.used || 0) + 1; const nm = T.y + ' ' + stepName(st);
