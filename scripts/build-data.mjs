@@ -835,75 +835,124 @@ function normalize(raw, dem, grades) {
 //  · 依出發時間先後排，避開已經排好的車：同一時間同一段軌道上不能有對向列車、停靠中的股道不能有別的車進來或停靠
 //  · 其餘偏好：照行車方向靠邊、少走道岔
 // 只是依時刻表推估的合理安排，不是實際的運轉計畫
+// 做法（參考軌島的派軌：整列車身佔用＋道岔接續＋待避）：
+//  1. 時間模型和網頁畫車完全一樣：站與站之間依車型加減速（prof），算出車頭到達路徑上每一點的時刻
+//  2. 佔用資源：每條股道切成 100 公尺一格，整列車身（車長一半＋餘裕）壓到這一格的時段就算佔用，不分方向
+//  3. 接續：上一段停在哪一股、下一段就從那一股出發（gk === sk），沒有就盡量少換
+//  4. 一班一班依出發時刻排：每段挑不衝突的股道；怎麼挑都會撞到時，在前一個停靠站延後發車（待避，最多 10 分鐘）
+const DYN = { thsr: [.72, .9], emu3000: [.75, .8], puyuma: [.8, .85], taroko: [.8, .85], pp: [.5, .7], tze: [.6, .75], chu: [.35, .6], fu: [.35, .6], local: [.9, .9], mrt: [1, 1], wenhu: [1, 1.1], circ: [1, 1], krtc: [1, 1], lrt: [.9, 1] };
+function trainType(T, lineName) {
+  if (T.y === 'thsr') return 'thsr';
+  if (T.y === 'tra') { const v = T.v || T.k || ''; return /3000/.test(v) ? 'emu3000' : /普悠瑪/.test(v) ? 'puyuma' : /太魯閣/.test(v) ? 'taroko' : /推拉/.test(v) ? 'pp' : /自強/.test(v) ? 'tze' : /莒光/.test(v) ? 'chu' : /復興/.test(v) ? 'fu' : 'local'; }
+  return /文湖/.test(lineName) ? 'wenhu' : /輕軌/.test(lineName) ? 'lrt' : /環狀/.test(lineName) ? 'circ' : /高雄/.test(lineName) ? 'krtc' : 'mrt';
+}
+// 和網頁 prof() 同一條公式：行駛 t 秒後走了全程的幾成
+function profFrac(ty, D, Ts, t) {
+  if (D <= 0 || Ts <= 0) return 1;
+  const [a, b] = DYN[ty] || [.8, .8], k = (1 / a + 1 / b) / 2, disc = Ts * Ts - 4 * k * D;
+  if (disc < 0) { const f = Math.max(0, Math.min(1, t / Ts)); return f * f * (3 - 2 * f); }
+  const v = (Ts - Math.sqrt(disc)) / (2 * k), ta = v / a, tb = v / b;
+  const d = t < ta ? a * t * t / 2 : t > Ts - tb ? D - b * (Ts - t) ** 2 / 2 : v * v / (2 * a) + v * (t - ta); return Math.max(0, Math.min(1, d / D));
+}
 function dispatch(net, trips, paths) {
-  const t0 = Date.now(), B = 10, res = new Map();
-  const book = (key, a, b, e) => { for (let k = Math.floor(a / B); k <= Math.floor(b / B); k++) { const kk = key + '@' + k; if (!res.has(kk)) res.set(kk, []); res.get(kk).push(e); } };
-  const hits = (key, a, b, f) => { let c = 0; const seen = new Set(); for (let k = Math.floor(a / B); k <= Math.floor(b / B); k++) for (const e of res.get(key + '@' + k) || []) { if (seen.has(e) || e.b <= a + 0.05 || e.a >= b - 0.05) continue; seen.add(e); c += f(e); } return c; };
+  const t0 = Date.now(), CELL = 0.1, PAD = 0.25, TB = 5; // 格子 100 公尺；時間餘裕 15 秒；時間索引每 5 分鐘一桶
+  const LEN = { tra: 0.25, thsr: 0.31, mrt: 0.14 };
   const segLen = net.segs.map(s => lengthOf(s.c));
-  let nSteps = 0, conflicts = 0, jumps = 0;
+  const res = new Map(); // 'L:格' → [{a, b, ti}]
+  const overlaps = (key, a, b, ti) => { const l = res.get(key); if (!l) return 0; let c = 0; for (const e of l) if (e.ti !== ti && e.a < b && e.b > a) c++; return c; };
+  const bookIt = (key, a, b, ti) => { if (!res.has(key)) res.set(key, []); res.get(key).push({ a, b, ti }); };
+  let nSteps = 0, conflicts = 0, jumps = 0, holds = 0, holdMin = 0, maxHold = 0;
+  const spans = o => o.seq.map(([L, d], i) => { const len = net.tnet.links[L].len; let a = 0, b = len; if (i === 0) { if (d > 0) a = o.ss; else b = o.ss; } if (i === o.seq.length - 1) { if (d > 0) b = o.gs; else a = o.gs; } return [L, d, Math.min(a, b), Math.max(a, b)]; });
+  // 一個選項在這段路上壓到的格子：[格子, 沿路徑的起點, 終點]（公里，沿這條選項路徑量）
+  const cellsOf = o => {
+    if (o._cells) return o._cells;
+    o.sp ??= spans(o); const out = []; let pos = 0;
+    for (const [L, d, a, b] of o.sp) {
+      for (let c = Math.floor(a / CELL); c * CELL < b - 1e-6; c++) {
+        const lo = Math.max(a, c * CELL), hi = Math.min(b, (c + 1) * CELL);
+        out.push(['L' + L + ':' + c, d > 0 ? pos + lo - a : pos + b - hi, d > 0 ? pos + hi - a : pos + b - lo]);
+      }
+      pos += b - a;
+    }
+    o._plen = pos || 1; return (o._cells = out);
+  };
+  const stopCells = (L, at, half) => { const len = net.tnet.links[L].len, out = []; for (let c = Math.floor(Math.max(0, at - half) / CELL); c * CELL < Math.min(len, at + half); c++) out.push('L' + L + ':' + c); return out; };
   const order = trips.map((T, i) => i).sort((x, y) => trips[x].s[0][2] - trips[y].s[0][2]);
   for (const ti of order) {
-    const T = trips[ti], steps = [];
+    const T = trips[ti], ty = trainType(T, net.lines[T.ln]?.name || ''), half = (LEN[T.y] || 0.2) / 2 + 0.01;
+    // 這班車的行駛段：每一段屬於哪一個站間（hop）、在站間的哪個位置
+    const steps = [];
     T.h.forEach((pid, k) => {
       if (pid < 0) return;
-      const P = paths[pid], tot = P.reduce((t, sg) => t + segLen[Math.abs(sg) - 1], 0) || 1, ta = T.s[k][2], tb = T.s[k + 1][1];
-      let acc = 0;
-      P.forEach((sg, j) => {
-        const si = Math.abs(sg) - 1, d = sg > 0 ? 0 : 1, L = segLen[si];
-        const a = ta + (tb - ta) * acc / tot; acc += L; const b = ta + (tb - ta) * acc / tot;
-        const last = j === P.length - 1;
-        steps.push({ si, d, a, b, dw: last ? [T.s[k + 1][1], Math.max(T.s[k + 1][2], T.s[k + 1][1] + 0.5)] : null, first: k === 0 && j === 0 ? [T.s[0][2] - 1, T.s[0][2]] : null });
-      });
+      const P = paths[pid], D = P.reduce((t, sg) => t + segLen[Math.abs(sg) - 1], 0) || 1; let acc = 0;
+      P.forEach((sg, j) => { const si = Math.abs(sg) - 1, L = segLen[si]; steps.push({ si, d: sg > 0 ? 0 : 1, k, x0: acc, L, D, last: j === P.length - 1, first: k === 0 && j === 0 }); acc += L; });
     });
     if (!steps.length) { T.o = []; continue; }
     nSteps += steps.length;
     const opts = steps.map(st => net.segs[st.si].to?.[st.d] || null);
-    // 停車位置的資源：股道＋每 300 公尺一格（同一條長股道上不同車站的停車互不影響）
-    const bin = s => Math.floor(s / 0.3), Pk = (L, s) => 'P' + L + ':' + bin(s);
-    // 一列車約 200～300 公尺：停車位置前後 150 公尺都算佔用
-    const PB = (L, s) => [...new Set([bin(Math.max(0, s - 0.15)), bin(s), bin(s + 0.15)])].map(k => 'P' + L + ':' + k);
-    const spans = o => o.seq.map(([L, d], i) => { const len = net.tnet.links[L].len; let a = 0, b = len; if (i === 0) { if (d > 0) a = o.ss; else b = o.ss; } if (i === o.seq.length - 1) { if (d > 0) b = o.gs; else a = o.gs; } return [L, d, Math.min(a, b), Math.max(a, b)]; });
-    const cost = (st, o) => {
-      let c = (o.pref || 0) * 0.5;
-      o.sp ??= spans(o);
-      for (const [L, d, a, b] of o.sp) {
-        c += hits('L' + L, st.a, st.b, e => e.d !== d ? 120 : 0);                       // 同一段軌道上的對向列車
-        for (let k = bin(a); k <= bin(b); k++) c += hits('P' + L + ':' + k, st.a, st.b, () => 1500); // 經過別的車正停著的位置（會撞上）
-      }
-      const gL = +o.gk.split(':')[0], sL = +o.sk.split(':')[0];
-      // 停靠的股道已經有車：一定會重疊，成本遠高於換股（400），寧可在站外換股也不要停到同一股
-      if (st.dw) c += PB(gL, o.gs).reduce((t, k) => t + hits(k, st.dw[0], st.dw[1], () => 3000), 0);
-      if (st.first) c += PB(sL, o.ss).reduce((t, k) => t + hits(k, st.first[0], st.first[1], () => 3000), 0);
-      return c;
+    // 站間 k 的「車頭走到第 x 公里」的時刻（分）：用查表反推加減速曲線
+    const tabs = new Map();
+    const timeAt = (k, D, x) => {
+      const dep = T.s[k][2], arr = T.s[k + 1][1], Ts = (arr - dep) * 60;
+      if (x <= 0) return dep; if (x >= D) return arr;
+      let tb = tabs.get(k); if (!tb || tb.dep !== dep || tb.arr !== arr) { tb = { dep, arr, f: [] }; for (let i = 0; i <= 64; i++) tb.f.push(profFrac(ty, D * 1000, Ts, Ts * i / 64)); tabs.set(k, tb); }
+      const f = x / D; let i = 1; while (i < 64 && tb.f[i] < f) i++; const u = (f - tb.f[i - 1]) / ((tb.f[i] - tb.f[i - 1]) || 1);
+      return dep + (arr - dep) * (i - 1 + Math.max(0, Math.min(1, u))) / 64;
     };
-    // 動態規劃：每一段的每個選項，記住到這裡為止的最小成本（沒有實際路徑的段落當成不限制前後）
-    const C = [], BK = [];
-    steps.forEach((st, j) => {
-      const O = opts[j], P = j ? C[j - 1] : null, PK = j && opts[j - 1]?.length ? opts[j - 1].map(o => o.gk) : null;
-      if (!O || !O.length) { C.push([P ? Math.min(...P) : 0]); BK.push([P ? P.indexOf(Math.min(...P)) : -1]); return; }
-      const cur = [], bk = [];
-      for (const o of O) {
-        let best = 0, arg = -1;
-        if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PK && PK[a] !== o.sk ? 400 : 0); if (t < best) { best = t; arg = a; } }); }
-        cur.push(best + cost(st, o)); bk.push(arg);
+    // 選項在某段的佔用時段：[格子, 起, 迄]；包含停靠站（到站～發車）車身壓到的格子
+    const occ = (st, o) => {
+      const out = [];
+      for (const [key, p0, p1] of cellsOf(o)) {
+        const x0 = st.x0 + p0 / o._plen * st.L, x1 = st.x0 + p1 / o._plen * st.L;
+        out.push([key, timeAt(st.k, st.D, x0 - half) - PAD, timeAt(st.k, st.D, x1 + half) + PAD]);
       }
-      C.push(cur); BK.push(bk);
-    });
-    const pick = new Array(steps.length).fill(-1);
-    let b = C[steps.length - 1].indexOf(Math.min(...C[steps.length - 1]));
-    for (let j = steps.length - 1; j >= 0; j--) { pick[j] = opts[j]?.length ? b : -1; b = BK[j][b] ?? -1; if (b < 0 && j) b = C[j - 1].indexOf(Math.min(...C[j - 1])); }
-    // 記錄這班車佔用的股道
+      if (st.last) { const s1 = T.s[st.k + 1]; for (const key of stopCells(+o.gk.split(':')[0], o.gs, half)) out.push([key, s1[1] - PAD, Math.max(s1[2], s1[1] + 0.5) + PAD]); }
+      if (st.first) for (const key of stopCells(+o.sk.split(':')[0], o.ss, half)) out.push([key, T.s[0][2] - 1, T.s[0][2] + PAD]);
+      return out;
+    };
+    const clash = (st, o) => { let c = 0; for (const [key, a, b] of occ(st, o)) c += overlaps(key, a, b, ti); return c; };
+    // 動態規劃：成本＝衝突格數×10000＋換股 400＋偏好
+    const plan = () => {
+      const C = [], BK = [], CL = [];
+      steps.forEach((st, j) => {
+        const O = opts[j], P = j ? C[j - 1] : null, PO = j ? opts[j - 1] : null;
+        if (!O || !O.length) { const m = P ? Math.min(...P) : 0; C.push([m]); BK.push([P ? P.indexOf(m) : -1]); CL.push([0]); return; }
+        const cur = [], bk = [], cl = [];
+        for (const o of O) {
+          let best = 0, arg = -1;
+          if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PO && PO.length && PO[a].gk !== o.sk ? 400 : 0); if (t < best) { best = t; arg = a; } }); }
+          const c = clash(st, o); cur.push(best + c * 10000 + (o.pref || 0) * 0.5); bk.push(arg); cl.push(c);
+        }
+        C.push(cur); BK.push(bk); CL.push(cl);
+      });
+      const pick = new Array(steps.length).fill(-1);
+      let b = C[steps.length - 1].indexOf(Math.min(...C[steps.length - 1]));
+      for (let j = steps.length - 1; j >= 0; j--) { pick[j] = opts[j]?.length ? b : -1; b = BK[j][b] ?? -1; if (b < 0 && j) b = C[j - 1].indexOf(Math.min(...C[j - 1])); }
+      const bad = steps.map((st, j) => pick[j] >= 0 ? CL[j][pick[j]] : 0);
+      return { pick, bad, total: bad.reduce((t, v) => t + v, 0) };
+    };
+    // 從第 k 站起所有時刻往後延 h 分
+    const shift = (k, h) => { for (let i = k; i < T.s.length; i++) { if (i > k) T.s[i][1] += h; T.s[i][2] += h; } };
+    let best = plan();
+    // 待避：還會撞的話，在衝突那段之前的停靠站延後發車（台鐵、高鐵；捷運班距固定不做），最多試 3 處
+    if (T.y !== 'mrt') for (let round = 0; round < 3 && best.total > 0; round++) {
+      const j = best.bad.findIndex(v => v > 0), k = steps[j].k, snap = T.s.map(x => x.slice()); let done = false;
+      for (let h = 0.5; h <= 10 && !done; h += 0.5) {
+        shift(k, 0.5); const r = plan();
+        if (r.bad.slice(0, j + 1).every(v => v === 0)) { best = r; done = true; holds++; holdMin += h; maxHold = Math.max(maxHold, h); }
+      }
+      if (!done) { for (let i = 0; i < T.s.length; i++) T.s[i] = snap[i]; best = plan(); break; } // 延 10 分鐘也避不開：不待避，照原時刻
+    }
+    const pick = best.pick; conflicts += best.bad.filter(v => v > 0).length;
     steps.forEach((st, j) => {
       const o = opts[j]?.[pick[j]]; if (!o) return;
-      if (cost(st, o) - (o.pref || 0) * 0.5 >= 1000) conflicts++;
       if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) jumps++;
-      for (const [L, d] of o.seq) book('L' + L, st.a, st.b, { a: st.a, b: st.b, d });
-      if (st.dw) { const a = st.dw[0], bb = st.dw[1]; for (const k of PB(+o.gk.split(':')[0], o.gs)) book(k, a, bb, { a, b: bb }); }
-      if (st.first) for (const k of PB(+o.sk.split(':')[0], o.ss)) book(k, st.first[0], st.first[1], { a: st.first[0], b: st.first[1] });
+      for (const [key, a, b] of occ(st, o)) bookIt(key, a, b, ti);
       o.used = (o.used || 0) + 1;
     });
     T.o = pick;
   }
+  for (const s of net.segs) for (const os of s.to || []) for (const o of os || []) { delete o._cells; delete o.sp; }
   // 沒有任何班次用到的路徑刪掉（第一條保留給路線中心線用），重新編號
   for (const s of net.segs) {
     if (!s.to) continue;
@@ -920,7 +969,7 @@ function dispatch(net, trips, paths) {
     s.to = s._map.map(x => x ? x.keep.map(o => { kept++; return { c: o.c, h: o.h, g: o.g }; }) : null); delete s._map;
     s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
   }
-  return { steps: nSteps, conflicts, jumps, kept, sec: (Date.now() - t0) / 1000 };
+  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000 };
 }
 
 // ---------------------------------------------------------------- 主程式
@@ -1010,6 +1059,6 @@ for (const w of [...new Set(warn)].slice(0, 20)) console.warn('  注意：' + w)
 const zc = { g: 0, e: 0, k: 0, u: 0 };
 for (const s of net.segs) for (let i = 1; i < s.c.length; i++) zc[s.z[i]] += km(s.c[i - 1], s.c[i]);
 console.log(`路段結構：地面 ${zc.g.toFixed(0)} 公里、高架 ${zc.e.toFixed(0)} 公里、路堤 ${zc.k.toFixed(0)} 公里、地下 ${zc.u.toFixed(0)} 公里`);
-if (fin.dispatch) { const D = fin.dispatch; console.log(`派車：${D.steps} 個行駛段，保留 ${D.kept} 條股道路徑；${D.conflicts} 段無法避開別的列車、${D.jumps} 處前後股道接不上，${D.sec.toFixed(1)} 秒`); }
+if (fin.dispatch) { const D = fin.dispatch; console.log(`派車：${D.steps} 個行駛段，保留 ${D.kept} 條股道路徑；${D.conflicts} 段無法避開別的列車、${D.jumps} 處前後股道接不上、待避 ${D.holds} 次（共 ${D.holdMin} 分，最長 ${D.maxHold} 分），${D.sec.toFixed(1)} 秒`); }
 console.log(`完成：${net.stations.length} 站、${net.segs.length} 路段、${paths.length} 條路徑；班次 台鐵 ${counts.tra}、高鐵 ${counts.thsr}、捷運 ${counts.mrt}` +
   (noPath ? `；${noPath} 段找不到路網路徑，以直線代替` : ''));
