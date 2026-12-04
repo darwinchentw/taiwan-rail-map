@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +29,13 @@ jobs:
           path: data/raw
           key: tdx-raw-${{ github.run_id }}
           restore-keys: tdx-raw-
+
+      # 派車求解器（Google OR-Tools CP-SAT，Apache 2.0 開源）
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安裝 OR-Tools
+        run: pip install ortools
 
       # 解碼地形圖磚用的 sharp
       - name: 安裝套件
@@ -45,6 +52,7 @@ jobs:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
           METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC' }}
+          CPSAT_MINUTES: '25'
 
       - name: 提交更新後的資料
         run: |
