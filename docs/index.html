@@ -72,6 +72,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .st{padding:10px 16px;font-weight:500;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
 .st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
 .st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
+#night{position:absolute;inset:0;pointer-events:none;background:#1b2747;mix-blend-mode:multiply;opacity:0;transition:opacity .8s;z-index:1}
 .st select{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 6px;font-size:13px;color:inherit;flex:none}
 
 .list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
@@ -405,7 +406,7 @@ function addBuildings(){if(!online||map.getLayer('bld'))return;
   filter:['!=',['get','hide_3d'],true],
   paint:{'fill-extrusion-color':bldColor(),
    'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
-   'fill-extrusion-opacity':.9,'fill-extrusion-vertical-gradient':false}},'lines-case');styleBase();SUNL.f=-1;applyLight()}
+   'fill-extrusion-opacity':.9,'fill-extrusion-vertical-gradient':false}},'lines-case');styleBase();applyLight()}
 // 底圖配色參考 Mini Tokyo 3D：近白的暖色地面、淡藍水面、淡綠公園、白色道路（只在淺色主題套用）
 const MT={bg:'hsl(20, 20%, 98%)',water:'hsl(221, 100%, 81%)',park:'hsla(115, 40%, 85%, 0.8)',wood:'hsla(115, 40%, 80%, 0.8)',grass:'hsla(115, 50%, 91%, 0.8)',
  resid:'hsl(20, 7%, 97%)',industrial:'hsla(230, 10%, 85%, 0.5)',commercial:'hsla(0, 22%, 84%, 0.6)',hospital:'hsla(0, 20%, 82%, 0.8)',school:'hsl(40, 7%, 88%)',
@@ -877,35 +878,15 @@ function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC
  const e=rad*23.4397,dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),lw=rad*-lng,phi=rad*lat,H=rad*(280.16+360.9856235*d)-lw-ra;
  const alt=Math.asin(Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H)),az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(dec)*Math.cos(phi));
  return{alt:alt/rad,az:(az/rad+180+360)%360}}  // az：北＝0 順時針
-const SUNL={k:[1,1,1],night:0,f:-1};
-// 顏色混合（夜色）：任何 CSS 顏色字串 → [r,g,b]
-const _cv=document.createElement('canvas').getContext('2d');
-const rgbOf=c=>{_cv.fillStyle='#000';_cv.fillStyle=c;const v=_cv.fillStyle;if(v[0]==='#')return[1,3,5].map(i=>parseInt(v.slice(i,i+2),16));const m=v.match(/[\d.]+/g).map(Number);return m.slice(0,3)};
-const alphaOf=c=>{_cv.fillStyle='#000';_cv.fillStyle=c;const v=_cv.fillStyle;return v[0]==='#'?1:(v.match(/[\d.]+/g).map(Number)[3]??1)};
-const mixC=(a,b,t)=>{const A=rgbOf(a),B=rgbOf(b),al=alphaOf(a);return`rgba(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')},${al})`};
-// 夜晚的底圖配色（深藍灰），白天配色見 MT
-const NT={bg:'#151b26',water:'#0d1930',park:'#16241d',wood:'#13201a',grass:'#18261f',resid:'#181e28',industrial:'#1a1e28',commercial:'#211f29',hospital:'#231d24',school:'#1d1f27',
- road:'#3a4558',roadCase:'#222936',minor:'#323c4d',path:'#283040',bld2d:'#1e2430'};
-const BLD_DAY='hsl(30, 53%, 96%)',BLD_NIGHT='#2b3242';
-// 夜晚的建築：深色牆面加上隨機亮著的窗戶（貼圖），白天是 Mini Tokyo 3D 的亮暖白
-function winImage(){const W=64,c=document.createElement('canvas');c.width=c.height=W;const x=c.getContext('2d');x.fillStyle=BLD_NIGHT;x.fillRect(0,0,W,W);
- for(let r=0;r<8;r++)for(let k=0;k<8;k++){const on=Math.random()<.42;x.fillStyle=on?(Math.random()<.7?'#ffd98a':'#fff2cf'):'#353d50';x.fillRect(k*8+2,r*8+2,4,4)}
- return x.getImageData(0,0,W,W)}
-function nightBase(f){const set=(id,k,v)=>{try{map.setPaintProperty(id,k,v)}catch(e){}};
- const P=Object.fromEntries(Object.keys(MT).map(k=>[k,mixC(MT[k],NT[k]||NT.bg,f)]));
- if(online&&!dark())styleBase(P);
- if(!dark())set('lines-case','line-color',mixC('#ffffff','#1c2433',f));
- map.getContainer().style.background=f>.02?mixC(getComputedStyle(document.body).getPropertyValue('--sky')||'#cfe0e4','#0c1220',f):'';  // 天空（3D 斜看時地平線以上）
- if(map.getLayer('bld')){set('bld','fill-extrusion-color',dark()?bldColor():mixC(BLD_DAY,BLD_NIGHT,f));
-  if(f>.55){if(!map.hasImage('win'))map.addImage('win',winImage());set('bld','fill-extrusion-pattern','win')}else set('bld','fill-extrusion-pattern',undefined)}}
-function applyLight(){if(!ready)return;
- if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;if(SUNL.f!==0){SUNL.f=0;nightBase(0)}try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.2,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
+const SUNL={k:[1,1,1],night:0};
+function applyLight(){if(!ready)return;let n=$('#night');if(!n){n=document.createElement('div');n.id='night';n.setAttribute('aria-hidden','true');map.getContainer().appendChild(n)}
+ if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;n.style.opacity=0;try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.2,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
  const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt;
  // 白天 1、日出日落前後漸變、夜晚 0
- const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10),f=1-day;SUNL.night=f;
- // 3D 物件：白天原色、黃昏偏暖、夜晚變暗偏藍
- SUNL.k=[(1-.62*f)*(1-.05*dusk),(1-.6*f)*(1-.15*dusk),(1-.5*f)*(1-.3*dusk)];
- if(Math.abs(f-SUNL.f)>.04||(f>.55)!==(SUNL.f>.55)){SUNL.f=f;nightBase(f)}
+ const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10);SUNL.night=1-day;
+ // 3D 物件的色調：白天原色、黃昏偏暖、夜晚偏冷（整體變暗交給夜色濾鏡）
+ SUNL.k=[1-.18*(1-day),1-.18*dusk-.12*(1-day),1-.35*dusk];
+ n.style.opacity=(.62*(1-day)).toFixed(3);
  const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
  try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.12+.18*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
  map.triggerRepaint()}
@@ -1008,7 +989,7 @@ function themeMap(){if(!ready)return;const dk=dark(),k=ck();
  for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
  map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
  map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b');
- if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase();SUNL.f=-1;applyLight()}
+ if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase();applyLight()}
 new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
