@@ -640,13 +640,22 @@ function eAt(g,s){if(g.gz&&terrainOn()){const i=idxAt(g,s),f=fracAt(g,i,s),o=gzO
  const p=eprof(g);if(!p)return 0;const f=Math.max(0,Math.min(1,s/g.len))*(p.length-1),i=Math.floor(f),t=f-i;
  return i>=p.length-1?p[p.length-1]:p[i]*(1-t)+p[i+1]*t}
 // 網格建構器：每個頂點 6 個數字（位置 xyz、顏色 rgb），陰影直接算進顏色
-class MB{constructor(){this.a=[]}
- v(lng,lat,alt){const m=MERC(lng,lat);return[m[0]-ORG[0],m[1]-ORG[1],alt*MPU(lat)]}
+// 效能：直接寫進可成長的 Float32Array（不經過一般陣列，也不為每個頂點配置新陣列），減少垃圾回收造成的卡頓
+class MB{constructor(cap=1<<15){this.b=new Float32Array(cap);this.n=0}
+ v(lng,lat,alt){const x=(lng+180)/360,y=(180-180/Math.PI*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)))/360;return[x-ORG[0],y-ORG[1],alt/(40075016.686*Math.cos(lat*Math.PI/180))]}
  quad(p,q,r,s,c){const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=s[0]-p[0],vy=s[1]-p[1],vz=s[2]-p[2];
-  let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;
-  const d=Math.abs((nx*LIGHT[0]-ny*LIGHT[1]+nz*LIGHT[2])/l),f=.58+.42*d,r0=c[0]*f,g0=c[1]*f,b0=c[2]*f,A=this.a;
-  for(const P of[p,q,r,p,r,s])A.push(P[0],P[1],P[2],r0,g0,b0)}
- get f32(){return new Float32Array(this.a)}}
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+  const d=Math.abs((nx*LIGHT[0]-ny*LIGHT[1]+nz*LIGHT[2])/l),f=.58+.42*d,r0=c[0]*f,g0=c[1]*f,b0=c[2]*f;
+  if(this.n+36>this.b.length){const nb=new Float32Array(this.b.length*2);nb.set(this.b);this.b=nb}
+  const B=this.b;let i=this.n;
+  B[i++]=p[0];B[i++]=p[1];B[i++]=p[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
+  B[i++]=q[0];B[i++]=q[1];B[i++]=q[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
+  B[i++]=r[0];B[i++]=r[1];B[i++]=r[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
+  B[i++]=p[0];B[i++]=p[1];B[i++]=p[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
+  B[i++]=r[0];B[i++]=r[1];B[i++]=r[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
+  B[i++]=s[0];B[i++]=s[1];B[i++]=s[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;this.n=i}
+ add(arr){if(this.n+arr.length>this.b.length){const nb=new Float32Array(Math.max(this.b.length*2,this.n+arr.length));nb.set(this.b);this.b=nb}this.b.set(arr,this.n);this.n+=arr.length}
+ get f32(){return this.b.subarray(0,this.n)}}
 // 沿線方向；路段兩端改用車站共用方向（前後 20 公尺內漸變），兩側路段在車站處邊緣完全對齊
 function dirS(g,s){const d=dirAt(g,s);
  const mix=(t,w)=>{const x=d[0]*(1-w)+t[0]*w,y=d[1]*(1-w)+t[1]*w,l=Math.hypot(x,y)||1;return[x/l,y/l]};
@@ -737,9 +746,10 @@ function tracksAt(p,d,ty){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.
  return out}
 // 靜態結構：只建畫面附近的高架橋（橋面＋箱型梁＋橋墩）、軌道、隧道口，地圖移動後重建
 function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
- if(!ready||map.getZoom()<13.2){R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
+ if(!ready||map.getZoom()<13.2){BUILT=null;R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
  needTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
+ BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length};
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
  const BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
@@ -942,7 +952,12 @@ function nodeTangents(){const at=new Map();
 // 點選 3D 列車：找畫面上離點擊處最近的列車
 let LASTPOS=[];
 function pickTrain(pt){let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
-let staticT;function rebuildStatic(delay=0,fresh=true){clearTimeout(staticT);staticT=setTimeout(()=>{if(ready&&R3.gl){if(fresh){EV++;elevMiss=false}buildStatic()}},delay)}
+// 靜態結構一次建畫面周圍約 2.6 倍的範圍；地圖移動時只要畫面還在已建好的範圍內、縮放差不多，就不重建
+let staticT,BUILT=null;
+function rebuildStatic(delay=0,fresh=true){clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
+ if(!fresh&&BUILT&&map.getZoom()>=13.2){const B=map.getBounds(),z=map.getZoom();
+  if(B.getWest()>=BUILT.bb[0]&&B.getSouth()>=BUILT.bb[1]&&B.getEast()<=BUILT.bb[2]&&B.getNorth()<=BUILT.bb[3]&&Math.abs(z-BUILT.z)<1.2&&BUILT.tiles===TRK.ways.length)return}
+ if(fresh){EV++;elevMiss=false}buildStatic()},delay)}
 const hasStruct=()=>NET.segs.some(s=>s.z&&/[euk]/.test(s.z));
 
 // ---------- 地圖 ----------
@@ -956,6 +971,7 @@ function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
 let had3d=false;
+const TCACHE=new Map();let lastSet=0;
 function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[];LASTPOS=[];
  let bb=null,c=null;if(map.getZoom()>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
   bb=[b.getWest()-dx,b.getSouth()-dy,b.getEast()+dx,b.getNorth()+dy];c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2]}
@@ -963,10 +979,17 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
   const w=where(T,t);if(!w)continue;n[T.sys]++;
   feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}});
   if(bb&&w.p[0]>bb[0]&&w.p[0]<bb[2]&&w.p[1]>bb[1]&&w.p[1]<bb[3]){near.push([T,w,(w.p[0]-c[0])**2+(w.p[1]-c[1])**2]);LASTPOS.push([T.id,w.p])}}
- map.getSource('trains').setData({type:'FeatureCollection',features:feats});
+ // 列車圓點（GeoJSON）重新切圖很耗時：放大到 3D 範圍時每 0.25 秒更新一次就夠
+ {const now=performance.now();if(map.getZoom()<13.2||now-lastSet>250||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
  // 3D 車廂只畫畫面附近的車，最多 40 列（離畫面中心近的優先）
- if(near.length||had3d){const A=new MB(),U=new MB(),E=new MB();if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
-  for(const [T,w] of near.slice(0,40))trainMesh(T,w,A,U,E);
+ if(near.length||had3d){const A=new MB(1<<16),U=new MB(1<<12),E=new MB(1<<12);if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+  for(const [T,w] of near.slice(0,40)){
+   // 停在車站的列車（位置沒變）直接沿用上次建好的網格
+   const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
+   let M=TCACHE.get(T.id);
+   if(!M||M.key!==key){const a=new MB(1<<12),u=new MB(1<<10),e=new MB(1<<10);trainMesh(T,w,a,u,e);M={key,a:a.f32.slice(),u:u.f32.slice(),e:e.f32.slice()};TCACHE.set(T.id,M)}
+   M.used=performance.now();A.add(M.a);U.add(M.u);E.add(M.e)}
+  if(TCACHE.size>120){const now=performance.now();for(const [k,v] of TCACHE)if(now-v.used>20000)TCACHE.delete(k)}
   R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);had3d=near.length>0}
  $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
 }
