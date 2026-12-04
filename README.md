@@ -185,7 +185,11 @@ npm run serve
 - **修改地圖頁**：改 `docs/index.html`，在 GitHub Desktop 按 Commit，再按 **Push origin**，網站一兩分鐘後就會更新。
 - **即時誤點**：要升級成 TDX 銅級方案（每月 200 元），並加一個小後端，之後再做。
 
-## 實際軌道（OpenStreetMap）
+## 實際軌道（軌島整理的股道與高程）
+
+`data/railisland-tracks.json` 由 `node scripts/import-railisland.mjs` 產生，資料來自軌島（siriushsu/taiwan-rail-live）的 `rail-3d/physical/` 資料檔：OpenStreetMap 股道幾何，加上以國土測繪中心官方橋隧資料補正的結構與軌面高程。軌島授權條款第三節載明這些資料檔不在其原始碼授權內、各自適用原始來源授權，所以本檔以 ODbL 提供；只取資料，沒有使用軌島的程式碼。有這個檔時，建置不再向 Overpass 抓 OSM，也不自己求解軌道高度；刪掉它就回到下面的做法。
+
+## 實際軌道（OpenStreetMap，備用）
 
 抓資料時會另外從 OpenStreetMap（Overpass API，免費、不耗 TDX 點數，每 7 天抓一次）取得全台每一條實際軌道，包含車站股道、側線，以及每個節點的編號（才知道哪些軌道在道岔接在一起）。
 
@@ -216,4 +220,5 @@ npm run serve
 
 - 運輸資料：交通部 TDX（政府資料開放授權條款）
 - 底圖、實際軌道、隧道／橋梁：OpenFreeMap、OpenStreetMap © OpenStreetMap contributors（ODbL）
+- 股道與軌面高程整理：軌島 Rail Island（siriushsu/taiwan-rail-live，資料檔）；橋隧結構：內政部國土測繪中心（政府資料開放授權條款第1版）
 - 地形：Mapterhorn
