@@ -860,17 +860,20 @@ function dispatch(net, trips, paths) {
     const opts = steps.map(st => net.segs[st.si].to?.[st.d] || null);
     // 停車位置的資源：股道＋每 300 公尺一格（同一條長股道上不同車站的停車互不影響）
     const bin = s => Math.floor(s / 0.3), Pk = (L, s) => 'P' + L + ':' + bin(s);
+    // 一列車約 200～300 公尺：停車位置前後 150 公尺都算佔用
+    const PB = (L, s) => [...new Set([bin(Math.max(0, s - 0.15)), bin(s), bin(s + 0.15)])].map(k => 'P' + L + ':' + k);
     const spans = o => o.seq.map(([L, d], i) => { const len = net.tnet.links[L].len; let a = 0, b = len; if (i === 0) { if (d > 0) a = o.ss; else b = o.ss; } if (i === o.seq.length - 1) { if (d > 0) b = o.gs; else a = o.gs; } return [L, d, Math.min(a, b), Math.max(a, b)]; });
     const cost = (st, o) => {
       let c = (o.pref || 0) * 0.5;
       o.sp ??= spans(o);
       for (const [L, d, a, b] of o.sp) {
         c += hits('L' + L, st.a, st.b, e => e.d !== d ? 120 : 0);                       // 同一段軌道上的對向列車
-        for (let k = bin(a); k <= bin(b); k++) c += hits('P' + L + ':' + k, st.a, st.b, () => 150); // 經過別的車正停著的位置
+        for (let k = bin(a); k <= bin(b); k++) c += hits('P' + L + ':' + k, st.a, st.b, () => 1500); // 經過別的車正停著的位置（會撞上）
       }
       const gL = +o.gk.split(':')[0], sL = +o.sk.split(':')[0];
-      if (st.dw) c += hits(Pk(gL, o.gs), st.dw[0], st.dw[1], () => 150);                  // 停靠的股道已經有車
-      if (st.first) c += hits(Pk(sL, o.ss), st.first[0], st.first[1], () => 150);
+      // 停靠的股道已經有車：一定會重疊，成本遠高於換股（400），寧可在站外換股也不要停到同一股
+      if (st.dw) c += PB(gL, o.gs).reduce((t, k) => t + hits(k, st.dw[0], st.dw[1], () => 3000), 0);
+      if (st.first) c += PB(sL, o.ss).reduce((t, k) => t + hits(k, st.first[0], st.first[1], () => 3000), 0);
       return c;
     };
     // 動態規劃：每一段的每個選項，記住到這裡為止的最小成本（沒有實際路徑的段落當成不限制前後）
@@ -892,11 +895,11 @@ function dispatch(net, trips, paths) {
     // 記錄這班車佔用的股道
     steps.forEach((st, j) => {
       const o = opts[j]?.[pick[j]]; if (!o) return;
-      if (cost(st, o) - (o.pref || 0) * 0.5 >= 100) conflicts++;
+      if (cost(st, o) - (o.pref || 0) * 0.5 >= 1000) conflicts++;
       if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) jumps++;
       for (const [L, d] of o.seq) book('L' + L, st.a, st.b, { a: st.a, b: st.b, d });
-      if (st.dw) { const a = st.dw[0], bb = st.dw[1]; book(Pk(+o.gk.split(':')[0], o.gs), a, bb, { a, b: bb }); }
-      if (st.first) book(Pk(+o.sk.split(':')[0], o.ss), st.first[0], st.first[1], { a: st.first[0], b: st.first[1] });
+      if (st.dw) { const a = st.dw[0], bb = st.dw[1]; for (const k of PB(+o.gk.split(':')[0], o.gs)) book(k, a, bb, { a, b: bb }); }
+      if (st.first) for (const k of PB(+o.sk.split(':')[0], o.ss)) book(k, st.first[0], st.first[1], { a: st.first[0], b: st.first[1] });
       o.used = (o.used || 0) + 1;
     });
     T.o = pick;
