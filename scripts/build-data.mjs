@@ -913,6 +913,7 @@ if (osm) {
   // 存相對高度（軌面－地面，0.1 公尺）和地面海拔（公尺）：不開地形時用相對高度，開地形時兩者相加就是海拔
   osm.forEach(([ty, st, co0, svc, gauge], wi) => {
     nTrk++;
+    if (grades && grades.ways[wi].st) st = grades.ways[wi].st; // 隧道改橋的修正也要反映在畫面上
     const o = grades ? grades.ways[wi].out : { co: co0, h: co0.map(() => ({ e: 8, k: 5, u: -12, g: 0 })[st]), g: co0.map(() => 0) };
     const rel = o.h.map((h, i) => h - o.g[i]), cmp = compress3(o.co, rel, o.g), co = cmp.co;
     const hd = cmp.h.map(h => Math.round(h * 10)), gd = cmp.idx.map(i => Math.round(o.g[i]));

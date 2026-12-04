@@ -13,9 +13,10 @@ const KX = 111.32 * Math.cos(23.7 * Math.PI / 180), KY = 110.57;
 const mDist = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY) * 1000;
 // 坡度上限：台鐵 2.5%、高鐵 3%、捷運 5%（機場捷運爬林口台地的隧道段實測地形約 3.6～4.1%，軌島對機捷用 6%）
 const GRADE = { r: 0.025, h: 0.03, m: 0.05 }, gradeOf = ty => GRADE[ty] ?? 0.04;
-const STEP = 100, CLEAR = 6, GAP = 7, SMOOTH = 24, ROUNDS = 4, GB = 0.008;
-const LIFT = (st, layer) => st === 'e' ? (layer >= 2 ? 15 : 8) : st === 'k' ? 4 : 0;
-const COVER = layer => layer <= -3 ? 26 : layer === -2 ? 18 : layer === -1 ? 10 : 8;
+const STEP = 100, CLEAR = 6, GAP = 7, SMOOTH = 24, ROUNDS = 4, GB = 0.015;
+// OSM 的 layer 只表示交叉時的上下順序，不代表高度：高架一律以離地 8 公尺為目標，上下疊的地方交給立體交叉處理
+const LIFT = (st, layer) => st === 'e' ? 8 : st === 'k' ? 4 : 0;
+const COVER = layer => layer <= -3 ? 20 : layer === -2 ? 14 : layer === -1 ? 10 : 8;
 
 // 小型二元堆積（優先佇列）
 class Heap {
@@ -51,9 +52,16 @@ export function solveGrades(osm, dem, log = console.log) {
   // 每條軌道：沿線累計距離
   const W = osm.map(([ty, st, co, svc, gauge, nodes, layer], id) => {
     const d = [0]; for (let i = 1; i < co.length; i++) d.push(d[i - 1] + mDist(co[i - 1], co[i]));
-    return { id, ty, st, co, nodes: nodes && nodes.length === co.length ? nodes : null, layer: layer || 0, d, len: d[d.length - 1], pins: [] };
+    return { id, ty, st, co, gauge, nodes: nodes && nodes.length === co.length ? nodes : null, layer: layer || 0, d, len: d[d.length - 1], pins: [] };
   });
   const at = (w, s) => { let i = 1; while (i < w.d.length - 1 && w.d[i] < s) i++; const t = (s - w.d[i - 1]) / ((w.d[i] - w.d[i - 1]) || 1); return [w.co[i - 1][0] + (w.co[i][0] - w.co[i - 1][0]) * t, w.co[i - 1][1] + (w.co[i][1] - w.co[i - 1][1]) * t]; };
+  // OSM 標成隧道、但沿線地面明顯低於兩端洞口連線（深谷）的，其實是橋：改當高架
+  let fixU = 0;
+  if (dem) for (const w of W) if (w.st === 'u' && w.len > 60) {
+    const g0 = ground(w.co[0]), g1 = ground(w.co[w.co.length - 1]); let low = 0, n = 0;
+    for (let s = 20; s < w.len - 20; s += 20) { const line = g0 + (g1 - g0) * s / w.len; n++; if (ground(at(w, s)) < line - 20) low++; }
+    if (n && low / n > 0.5) { w.st = 'e'; fixU++; }
+  }
 
   // 立體交叉：兩條軌道的線段相交、但沒有共用節點，而且看得出誰在上面（層數或結構不同）
   const rank = w => w.st === 'u' ? Math.min(-1, w.layer || -1) : w.st === 'e' ? Math.max(1, w.layer || 1) : w.layer;
@@ -74,7 +82,8 @@ export function solveGrades(osm, dem, log = console.log) {
   const knots = new Map(), links = [];
   const knot = (id, p) => { let k = knots.get(id); if (!k) knots.set(id, k = { id, p, links: [], n: 0, g: 0, t: 0, b: -Infinity, bb: -Infinity, tun: 0, out: 0, cover: 8 }); return k; };
   for (const w of W) {
-    const G = gradeOf(w.ty), ss = new Set([0, w.len, ...w.d, ...w.pins]);
+    const G = w.gauge && w.gauge < 1000 ? 0.065 : gradeOf(w.ty), // 762 公釐窄軌（阿里山林業鐵路）最大坡度約 6.25%
+          ss = new Set([0, w.len, ...w.d, ...w.pins]);
     for (let s = STEP; s < w.len; s += STEP) ss.add(s);
     const S = [...ss].sort((a, b) => a - b), node = new Map(w.d.map((s, i) => [s, i]));
     // 高架與路堤的目標高度用「沿線前後 250 公尺的平均地面」：橋面不會跟著底下地面的小起伏上下
@@ -114,7 +123,7 @@ export function solveGrades(osm, dem, log = console.log) {
   // 起始高度＝目標（地面＋結構高度），之後沿網路平滑；下限只看當地（地面軌道不低於地面、高架至少離地 6 公尺）
   // 坡度不再用「包絡線」從遠處傳過來：爬上台地的路線（例如機場捷運上林口）會把好幾公里外平地上的軌道一起抬到上百公尺
   // 高架下限用緩坡傳播只為了抹平地面的小起伏，最多比「當地地面＋6 公尺」再高 6 公尺
-  for (const k of K) if (isOut(k)) { k.h = k.t; k.F = Math.max(k.b, k.bb > -Infinity ? Math.min(k.BB, k.bb + 6) : -Infinity); }
+  for (const k of K) if (isOut(k)) { k.h = k.t; k.F = Math.max(k.b, k.bb > -Infinity ? Math.min(k.BB, k.bb + 2) : -Infinity); }
   // 平滑與下限交替幾輪：每輪沿網路平滑（以距離為權重），再抬回下限之上
   const OK = K.filter(isOut);
   for (const k of OK) { k.nb = []; for (const l of k.links) if (!l.tun) k.nb.push([l.a === k ? l.b : l.a, 1 / l.len]); }
@@ -201,7 +210,7 @@ export function solveGrades(osm, dem, log = console.log) {
     }
     w.out = { co, h, g };
   }
-  log(`軌道海拔：${K.length} 個控制點、${links.length} 段連線、${crossings.length} 處立體交叉（抬升 ${tents} 次），${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+  log(`軌道海拔：${K.length} 個控制點、${links.length} 段連線、${crossings.length} 處立體交叉（抬升 ${tents} 次；隧道改橋 ${fixU} 條），${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
 
   // 查詢：某點、某方向、某類型軌道的軌面海拔（給列車路徑用，同一份高度）
   const sg = new Map(), CS = 0.0005;
