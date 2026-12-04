@@ -251,7 +251,7 @@ async function loadReal(){
   const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw new Error(u);return r.json()});
   const [n,t]=await Promise.all([get('data/network.json'),get('data/trips.json')]);
   return{date:t.date,net:{lines:n.lines,stations:n.stations.map(s=>({name:s[0],lng:s[1],lat:s[2],sys:s[3],tier:s[4]})),
-   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,o:s.o||0,w:s.w||null,hz:s.hz||null,to:s.to||(s.tp?[s.tp[0]?[s.tp[0]]:null,s.tp[1]?[s.tp[1]]:null]:null),tp:s.to?[s.to[0]?.[0]||null,s.to[1]?.[0]||null]:(s.tp||null)}))},paths:t.paths,
+   segs:n.segs.map(s=>({a:s.a,b:s.b,l:s.l,co:s.c,z:s.z||null,o:s.o||0,w:s.w||null,hz:s.hz||null,to:s.to?s.to.map(os=>os&&os.map(decPath)):(s.tp?[s.tp[0]?[s.tp[0]]:null,s.tp[1]?[s.tp[1]]:null]:null)})).map(s=>(s.tp=s.to?[s.to[0]?.[0]||null,s.to[1]?.[0]||null]:null,s))},paths:t.paths,
    trips:t.trips.map(x=>({sys:x.y,kind:x.k,vt:x.v||'',num:x.n,dir:x.d,term:x.t,ln:x.ln??-1,big:x.b?1:0,stops:x.s.map(z=>({i:z[0],a:z[1],d:z[2]})),hops:x.h,opt:x.o||null}))}
  }catch(e){return null}}
 
@@ -337,6 +337,8 @@ function joinGeo(parts){let out=[];let on=parts.length>0,allG=parts.length>0;
  const co=out.map(p=>p.c),g=prep(co,null);g.hv=out.map(p=>p.h);g.ug=out.map(p=>p.u);g.onTrack=on&&out.every(p=>p.o);g.ot=out.map(p=>p.o);
  if(allG&&out.every(p=>p.z!=null))g.gz=out.map(p=>p.z);return g}
 // 列車實際行駛的軌道路徑（抓資料時在 OSM 軌道網上找好的，兩個方向各一條）
+// 股道路徑解壓（見 build-data.mjs 的 encPath）
+function decPath(t){if(!t.e)return t;const c=[];let x=0,y=0;for(let i=0;i<t.e.length;i+=2){x+=t.e[i];y+=t.e[i+1];c.push([x/1e5,y/1e5])}return{c,h:t.h.map(v=>v/10),g:t.g}}
 // 某一段、某方向的第 o 條股道路徑（派車時替每班車選好的那條）
 function trackGeo(s,d,o=0){s.tg=s.tg||{};const key=d+':'+o;if(s.tg[key])return s.tg[key];const t=(s.to&&s.to[d]&&s.to[d][o])||s.tp[d],g=prep(t.c,null);
  g.hv=t.h.slice();if(t.g&&t.g.length===t.c.length)g.gz=t.g;for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[key]=g}
