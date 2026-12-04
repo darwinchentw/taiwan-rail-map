@@ -500,17 +500,19 @@ class Net {
         const idxAt = (from, back) => { let d = 0, i = from; while (back ? i > 0 : i < n - 1) { const j = back ? i - 1 : i + 1; d += km(co[i], co[j]); i = j; if (d > 0.15) break; } return i; };
         const hA = dirOf(co[0], co[idxAt(0, false)]), hB = dirOf(co[idxAt(n - 1, true)], co[n - 1]), neg = d => [-d[0], -d[1]];
         const maxKm = lengthOf(co) * 2.5 + 1.5, nm = this.stations[s.a].name + '-' + this.stations[s.b].name;
-        this.tnet.avoid = null;
-        s.tp = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb], dir) => {
-          tried++; const r = this.tnet.route(A, ha, B, hb, ty, side(s.l), maxKm);
-          // 反方向盡量走另一條股道（雙線、多線區間兩個方向不會擠在同一條軌道上）
-          this.tnet.avoid = r && r.links ? new Set(r.links) : null;
-          if (!r || r.fail) { this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
-          routed++; if (r.relaxed) this.relaxed = (this.relaxed || 0) + 1;
-          const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
-          return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf };
+        // 每個方向找出所有可行的股道路徑（起訖車站各取前 3 條候選股道），派車時再替每一班車挑一條
+        s.to = [[co[0], hA, co[n - 1], hB], [co[n - 1], neg(hB), co[0], neg(hA)]].map(([A, ha, B, hb], dir) => {
+          tried++; const rs = this.tnet.routeOptions(A, ha, B, hb, ty, side(s.l), maxKm);
+          if (!Array.isArray(rs)) { const r = rs; this.diag.push({ seg: nm, sys: this.lines[s.l].sys, line: this.lines[s.l].name, dir, fail: r ? r.fail : 'none', nA: r?.nA, nB: r?.nB, reachKm: r?.reach ? Math.round(r.reach * 100) / 100 : undefined, lenKm: Math.round(lengthOf(co) * 100) / 100, A: A.map(R5), B: B.map(R5) }); return null; }
+          routed++; if (rs[0].relaxed) this.relaxed = (this.relaxed || 0) + 1;
+          return rs.slice(0, 6).map(r => {
+            const pf = this.grades ? gradeProfile(r, this.grades, ty, this.dem) : profile(r, this.dem, ty), cmp = compress3(pf.co, pf.h, pf.G);
+            const L = lengthOf(r.co);
+            return { c: cmp.co.map(p => [R5(p[0]), R5(p[1])]), h: cmp.h, g: cmp.idx.map(i => Math.round(pf.G[i])), full: pf, sk: r.sk, gk: r.gk, ss: r.ss, gs: r.gs, pref: r.pref, seq: r.seq, len: L };
+          });
         });
-        this.tnet.avoid = null;
+        this.options = (this.options || 0) + (s.to[0]?.length || 0) + (s.to[1]?.length || 0);
+        s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
         if (s.tp[0] && s.tp[1]) { // 統計：兩個方向有一半以上走在同一條軌道上（多半是單線區間）
           const f = s.tp[0].c, b = s.tp[1].c, near = p => b.some(q => km(p, q) < 0.002); let same = 0; for (const p of f) if (near(p)) same++;
           if (same > f.length / 2) this.sameTrack = (this.sameTrack || 0) + 1;
@@ -523,7 +525,7 @@ class Net {
         hz = co.map(p => { let t = 0, c = 0; for (const tp of s.tp) { if (!tp) continue; let bd = 0.015, bh = null; for (let i = 0; i < tp.full.co.length; i++) { const d = km(p, tp.full.co[i]); if (d < bd) { bd = d; bh = tp.full.h[i]; } } if (bh != null) { t += bh; c++; } } return c ? t / c : null; });
         let last = -1; for (let i = 0; i < hz.length; i++) if (hz[i] != null) { for (let j = last + 1; j < i; j++) hz[j] = last < 0 ? hz[i] : hz[last] + (hz[i] - hz[last]) * (j - last) / (i - last); last = i; }
         if (last < 0) hz = null; else for (let j = last + 1; j < hz.length; j++) hz[j] = hz[last];
-        for (const tp of s.tp) if (tp) delete tp.full;
+        for (const os of s.to || []) for (const tp of os || []) delete tp.full;
       }
       // 沒有實際軌道路徑的路段：用同一套高度模型直接算路線中心線，讓橋面、軌道、列車的高度一致
       if (!hz && this.grades) {
@@ -760,7 +762,97 @@ function normalize(raw, dem, grades) {
 
   const counts = { tra: 0, thsr: 0, mrt: 0 }; for (const t of trips) counts[t.y]++;
   const fin = net.finish();
+  fin.dispatch = dispatch(net, trips, paths);
   return { net, trips, paths, counts, noPath, warn, fin };
+}
+
+// 派車：替每一班車在每一段挑一條股道路徑（s.to 裡的其中一條）
+//  · 前後兩段要接在同一條股道上（上一段的終點股道＝下一段的起點股道），列車進出站不會橫跳
+//  · 依出發時間先後排，避開已經排好的車：同一時間同一段軌道上不能有對向列車、停靠中的股道不能有別的車進來或停靠
+//  · 其餘偏好：照行車方向靠邊、少走道岔
+// 只是依時刻表推估的合理安排，不是實際的運轉計畫
+function dispatch(net, trips, paths) {
+  const t0 = Date.now(), B = 10, res = new Map();
+  const book = (key, a, b, e) => { for (let k = Math.floor(a / B); k <= Math.floor(b / B); k++) { const kk = key + '@' + k; if (!res.has(kk)) res.set(kk, []); res.get(kk).push(e); } };
+  const hits = (key, a, b, f) => { let c = 0; const seen = new Set(); for (let k = Math.floor(a / B); k <= Math.floor(b / B); k++) for (const e of res.get(key + '@' + k) || []) { if (seen.has(e) || e.b <= a + 0.05 || e.a >= b - 0.05) continue; seen.add(e); c += f(e); } return c; };
+  const segLen = net.segs.map(s => lengthOf(s.c));
+  let nSteps = 0, conflicts = 0, jumps = 0;
+  const order = trips.map((T, i) => i).sort((x, y) => trips[x].s[0][2] - trips[y].s[0][2]);
+  for (const ti of order) {
+    const T = trips[ti], steps = [];
+    T.h.forEach((pid, k) => {
+      if (pid < 0) return;
+      const P = paths[pid], tot = P.reduce((t, sg) => t + segLen[Math.abs(sg) - 1], 0) || 1, ta = T.s[k][2], tb = T.s[k + 1][1];
+      let acc = 0;
+      P.forEach((sg, j) => {
+        const si = Math.abs(sg) - 1, d = sg > 0 ? 0 : 1, L = segLen[si];
+        const a = ta + (tb - ta) * acc / tot; acc += L; const b = ta + (tb - ta) * acc / tot;
+        const last = j === P.length - 1;
+        steps.push({ si, d, a, b, dw: last ? [T.s[k + 1][1], Math.max(T.s[k + 1][2], T.s[k + 1][1] + 0.5)] : null, first: k === 0 && j === 0 ? [T.s[0][2] - 1, T.s[0][2]] : null });
+      });
+    });
+    if (!steps.length) { T.o = []; continue; }
+    nSteps += steps.length;
+    const opts = steps.map(st => net.segs[st.si].to?.[st.d] || null);
+    // 停車位置的資源：股道＋每 300 公尺一格（同一條長股道上不同車站的停車互不影響）
+    const bin = s => Math.floor(s / 0.3), Pk = (L, s) => 'P' + L + ':' + bin(s);
+    const spans = o => o.seq.map(([L, d], i) => { const len = net.tnet.links[L].len; let a = 0, b = len; if (i === 0) { if (d > 0) a = o.ss; else b = o.ss; } if (i === o.seq.length - 1) { if (d > 0) b = o.gs; else a = o.gs; } return [L, d, Math.min(a, b), Math.max(a, b)]; });
+    const cost = (st, o) => {
+      let c = (o.pref || 0) * 0.5;
+      o.sp ??= spans(o);
+      for (const [L, d, a, b] of o.sp) {
+        c += hits('L' + L, st.a, st.b, e => e.d !== d ? 120 : 0);                       // 同一段軌道上的對向列車
+        for (let k = bin(a); k <= bin(b); k++) c += hits('P' + L + ':' + k, st.a, st.b, () => 150); // 經過別的車正停著的位置
+      }
+      const gL = +o.gk.split(':')[0], sL = +o.sk.split(':')[0];
+      if (st.dw) c += hits(Pk(gL, o.gs), st.dw[0], st.dw[1], () => 150);                  // 停靠的股道已經有車
+      if (st.first) c += hits(Pk(sL, o.ss), st.first[0], st.first[1], () => 150);
+      return c;
+    };
+    // 動態規劃：每一段的每個選項，記住到這裡為止的最小成本（沒有實際路徑的段落當成不限制前後）
+    const C = [], BK = [];
+    steps.forEach((st, j) => {
+      const O = opts[j], P = j ? C[j - 1] : null, PK = j && opts[j - 1]?.length ? opts[j - 1].map(o => o.gk) : null;
+      if (!O || !O.length) { C.push([P ? Math.min(...P) : 0]); BK.push([P ? P.indexOf(Math.min(...P)) : -1]); return; }
+      const cur = [], bk = [];
+      for (const o of O) {
+        let best = 0, arg = -1;
+        if (P) { best = Infinity; P.forEach((pc, a) => { const t = pc + (PK && PK[a] !== o.sk ? 400 : 0); if (t < best) { best = t; arg = a; } }); }
+        cur.push(best + cost(st, o)); bk.push(arg);
+      }
+      C.push(cur); BK.push(bk);
+    });
+    const pick = new Array(steps.length).fill(-1);
+    let b = C[steps.length - 1].indexOf(Math.min(...C[steps.length - 1]));
+    for (let j = steps.length - 1; j >= 0; j--) { pick[j] = opts[j]?.length ? b : -1; b = BK[j][b] ?? -1; if (b < 0 && j) b = C[j - 1].indexOf(Math.min(...C[j - 1])); }
+    // 記錄這班車佔用的股道
+    steps.forEach((st, j) => {
+      const o = opts[j]?.[pick[j]]; if (!o) return;
+      if (cost(st, o) - (o.pref || 0) * 0.5 >= 100) conflicts++;
+      if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) jumps++;
+      for (const [L, d] of o.seq) book('L' + L, st.a, st.b, { a: st.a, b: st.b, d });
+      if (st.dw) { const a = st.dw[0], bb = st.dw[1]; book(Pk(+o.gk.split(':')[0], o.gs), a, bb, { a, b: bb }); }
+      if (st.first) book(Pk(+o.sk.split(':')[0], o.ss), st.first[0], st.first[1], { a: st.first[0], b: st.first[1] });
+      o.used = (o.used || 0) + 1;
+    });
+    T.o = pick;
+  }
+  // 沒有任何班次用到的路徑刪掉（第一條保留給路線中心線用），重新編號
+  for (const s of net.segs) {
+    if (!s.to) continue;
+    s._map = s.to.map(os => { if (!os) return null; const m = new Map(); const keep = os.filter((o, i) => i === 0 || o.used); keep.forEach((o, i) => m.set(os.indexOf(o), i)); return { keep, m }; });
+  }
+  for (const T of trips) {
+    if (!T.o) continue; let j = 0;
+    T.h.forEach(pid => { if (pid < 0) return; for (const sg of paths[pid]) { const s = net.segs[Math.abs(sg) - 1], d = sg > 0 ? 0 : 1; if (T.o[j] >= 0 && s._map?.[d]) T.o[j] = s._map[d].m.get(T.o[j]) ?? 0; j++; } });
+  }
+  let kept = 0;
+  for (const s of net.segs) {
+    if (!s.to) continue;
+    s.to = s._map.map(x => x ? x.keep.map(o => { kept++; return { c: o.c, h: o.h, g: o.g }; }) : null); delete s._map;
+    s.tp = [s.to[0]?.[0] || null, s.to[1]?.[0] || null];
+  }
+  return { steps: nSteps, conflicts, jumps, kept, sec: (Date.now() - t0) / 1000 };
 }
 
 // ---------------------------------------------------------------- 主程式
@@ -799,7 +891,7 @@ await writeJSON(path.join(OUT, 'network.json'), {
   generated: new Date().toISOString(), source: 'TDX 運輸資料流通服務',
   lines: net.lines,
   stations: net.stations.map(s => [s.name, R5(s.lng), R5(s.lat), s.sys, s.tier]),
-  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.tp ? { tp: s.tp } : {}) })),
+  segs: net.segs.map(s => ({ a: s.a, b: s.b, l: s.l, c: s.c.map(p => [R5(p[0]), R5(p[1])]), z: s.z, ...(s.o ? { o: 1 } : {}), ...(s.w ? { w: s.w } : {}), ...(s.hz ? { hz: s.hz } : {}), ...(s.to && (s.to[0] || s.to[1]) ? { to: s.to } : {}) })),
 });
 await writeJSON(path.join(OUT, 'trips.json'), { generated: new Date().toISOString(), date: traDate || taipeiDate(new Date()), paths, trips });
 
@@ -848,5 +940,6 @@ for (const w of [...new Set(warn)].slice(0, 20)) console.warn('  注意：' + w)
 const zc = { g: 0, e: 0, k: 0, u: 0 };
 for (const s of net.segs) for (let i = 1; i < s.c.length; i++) zc[s.z[i]] += km(s.c[i - 1], s.c[i]);
 console.log(`路段結構：地面 ${zc.g.toFixed(0)} 公里、高架 ${zc.e.toFixed(0)} 公里、路堤 ${zc.k.toFixed(0)} 公里、地下 ${zc.u.toFixed(0)} 公里`);
+if (fin.dispatch) { const D = fin.dispatch; console.log(`派車：${D.steps} 個行駛段，保留 ${D.kept} 條股道路徑；${D.conflicts} 段無法避開別的列車、${D.jumps} 處前後股道接不上，${D.sec.toFixed(1)} 秒`); }
 console.log(`完成：${net.stations.length} 站、${net.segs.length} 路段、${paths.length} 條路徑；班次 台鐵 ${counts.tra}、高鐵 ${counts.thsr}、捷運 ${counts.mrt}` +
   (noPath ? `；${noPath} 段找不到路網路徑，以直線代替` : ''));

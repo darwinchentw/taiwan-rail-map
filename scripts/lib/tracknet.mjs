@@ -109,6 +109,30 @@ export class TrackNet {
     }
     return last;
   }
+  // 一段路（車站 A → B，同一個行車方向）的所有可行股道路徑：A 站、B 站各取前幾條候選股道，兩兩找路
+  // 每條路徑記下起訖股道（sk、gk＝連結編號:方向），派車時前後兩段要接在同一條股道上
+  routeOptions(A, hA, B, hB, ty, side, maxKm, K = 3) {
+    const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null; this.rty = ty; this.avoid = null;
+    let last = null;
+    for (const relax of [false, true]) {
+      const SA = this.candidates(A, hA, ty, side, alt, relax).slice(0, K), SB = this.candidates(B, hB, ty, side, alt, relax).slice(0, K);
+      if (!SA.length || !SB.length) { last = { fail: !SA.length ? 'no-start' : 'no-goal', nA: SA.length, nB: SB.length }; continue; }
+      this.turn = relax ? Math.cos(55 * Math.PI / 180) : TURN;
+      const out = [], seen = new Set();
+      for (const a of SA) for (const b of SB) {
+        const r = this.route1(a, b, maxKm); if (!r) continue;
+        const key = r.seq.map(x => x.join(':')).join(','); if (seen.has(key)) continue; seen.add(key);
+        r.sk = a.L + ':' + a.dir; r.gk = b.L + ':' + b.dir; r.ss = a.s; r.gs = b.s; r.pref = a.score + b.score; r.relaxed = relax; out.push(r);
+      }
+      if (out.length) {
+        // 太繞的路徑（比最短的長 15% 以上）不要
+        const lenOf = r => r.seq.reduce((t, [L]) => t + this.links[L].len, 0), m = Math.min(...out.map(lenOf));
+        return out.filter(r => lenOf(r) <= m * 1.15 + 0.1).sort((x, y) => x.pref - y.pref);
+      }
+      last = { fail: 'no-path', nA: SA.length, nB: SB.length, reach: this.lastReach };
+    }
+    return last;
+  }
   route1(s, g, maxKm) {
     const len = L => this.links[L].len, cost = L => len(L) * (this.links[L].svc ? 1.3 : 1) * (this.rty && this.links[L].ty !== this.rty ? 4 : 1) * (this.avoid && this.avoid.has(L) ? 3 : 1); // 盡量走自己類型的軌道（高鐵走高鐵軌道）；反方向已經用掉的股道盡量不重複走（雙線各走各的）
     let best = null, bestCost = Infinity;
@@ -146,7 +170,7 @@ export class TrackNet {
       const pts = this.sub(L, a, b);
       for (let j = co.length ? 1 : 0; j < pts.length; j++) { co.push(pts[j].p); st.push(pts[j].e.st); layer.push(pts[j].e.layer); }
     });
-    return co.length > 1 ? { co, st, layer, links: seq.map(x => x[0]) } : null;
+    return co.length > 1 ? { co, st, layer, links: seq.map(x => x[0]), seq } : null;
   }
   // 連結上從 a 到 b（公里）的一段，a>b 表示反方向
   sub(L, a, b) {
