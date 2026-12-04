@@ -146,16 +146,18 @@ export class TrackNet {
       if (c >= bestCost || c > maxKm) break;
       if (c > dist.get(L + ':' + dir)) continue;
       const lk = this.links[L], n = dir > 0 ? lk.n1 : lk.n0, t = this.tanEnd(L, dir);
-      for (const [L2, end2] of this.ends.get(n) || []) {
-        if (L2 === L && (end2 === 1) === (dir > 0)) continue;
-        const d2 = end2 === 0 ? 1 : -1, t2 = this.tanStart(L2, d2);
-        if (t[0] * t2[0] + t[1] * t2[1] < (this.turn ?? TURN)) continue;
+      // 道岔：直進那一股不加成本，轉進側股加 60 公尺，避免為了一點點距離在站內連續跨越好幾股（之字形）
+      const nx = (this.ends.get(n) || []).filter(([L2, end2]) => !(L2 === L && (end2 === 1) === (dir > 0))).map(([L2, end2]) => { const d2 = end2 === 0 ? 1 : -1, t2 = this.tanStart(L2, d2); return [L2, end2, d2, t[0] * t2[0] + t[1] * t2[1]]; });
+      const straight = nx.reduce((m, x) => Math.max(m, x[3]), -2);
+      for (const [L2, end2, d2, dot] of nx) {
+        if (dot < (this.turn ?? TURN)) continue;
+        const sw = nx.length > 1 && dot < straight - 1e-4 ? 0.06 : 0;
         if (L2 === g.L && d2 === g.dir) {
-          const tot = c + (d2 > 0 ? g.s : len(L2) - g.s);
+          const tot = c + sw + (d2 > 0 ? g.s : len(L2) - g.s);
           if (tot < bestCost) { bestCost = tot; best = { end: [L2, d2], from: L + ':' + dir }; }
           continue;
         }
-        const k2 = L2 + ':' + d2, nc = c + cost(L2);
+        const k2 = L2 + ':' + d2, nc = c + sw + cost(L2);
         if (nc < (dist.get(k2) ?? Infinity)) { dist.set(k2, nc); prev.set(k2, L + ':' + dir); heapPush(h, [nc, L2, d2]); }
       }
     }

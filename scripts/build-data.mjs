@@ -426,6 +426,9 @@ class Net {
   addStation(key, name, pos, sys, tier) {
     const lng = +pos?.PositionLon, lat = +pos?.PositionLat;
     if (this.idx.has(key) || !isFinite(lng) || !isFinite(lat) || !lng) return;
+    // 「臺北-環島」這類票務用站名和本站是同一個車站：併成同一站，免得列車在兩個站名之間亂切股道、跟停在本站的車重疊
+    const m = /^(.+)-環島$/.exec(name), base = m && this.stations.findIndex(x => x.sys === sys && x.name === m[1]);
+    if (base != null && base >= 0) { this.idx.set(key, base); return; }
     this.idx.set(key, this.stations.length);
     this.stations.push({ name, lng, lat, sys, tier });
   }
@@ -714,6 +717,7 @@ function normalize(raw, dem, grades) {
       a ??= dep; dep ??= a; a += add; dep += add;
       if (last >= 0 && a < last - 600) { add += 1440; a += 1440; dep += 1440; } // 跨午夜
       if (dep < a) dep += 1440;
+      if (s.length && s[s.length - 1][0] === i) { s[s.length - 1][2] = Math.max(s[s.length - 1][2], R1(dep)); last = dep; continue; } // 同一站的兩個站名：合併停靠時間
       last = dep; s.push([i, R1(a), R1(dep)]);
     }
     if (s.length < 2) return;

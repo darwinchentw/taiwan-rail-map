@@ -864,13 +864,7 @@ function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUN
   const wid=x=>{let f=1;if(c.rear&&x<s0+lr){const tip=TIP[c.rear[0]];f=tip+(1-tip)*ease((x-s0)/lr)}else if(c.front&&x>s1-lf){const tip=TIP[c.front[0]];f=tip+(1-tip)*ease((s1-x)/lf)}return f*c.w/2};
   const u=ugAt(g,(s0+s1)/2),[body,stripe,roof]=LIVS[c.liv],H=c.H,lo=H*.38,st=H*.47,wt=H*.72;
   const o0=x=>(offAt.get(x)??off0)-wid(x),o1=x=>(offAt.get(x)??off0)+wid(x),bs=x=>hvAt(g,x)+RAILTOP;
-  // 夜晚與地下才亮車燈
-  const lit=night||u;
   sweep(u?mbU:mbA,g,SS,{o0,o1,base:bs,levels:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
-  // 車頭燈（白）與車尾燈（紅）：夜晚與地下才亮
-  if(lit){const lamp=(x0,x1,col)=>{for(const sd of[-1,1])sweep(u?mbU:mbE,g,[x0,x1],{o0:x=>(offAt.get(x)??off0)+sd*c.w*.26-.3,o1:x=>(offAt.get(x)??off0)+sd*c.w*.26+.3,base:bs,levels:[[H*.18,H*.34,hex(col)]]})};
-   if(c===C.cars[0])lamp(s1-.0008,s1+.0003,'#ffffff');
-   if(c===C.cars[C.cars.length-1]||s0<=.002)lamp(s0-.0003,s0+.0008,'#ff3b30')}
   s1=s0-.001}}
 // ── 日照：依模擬時刻算太陽方位（天文公式，與 SunCalc 相同的算法），控制 3D 建築、高架、列車的明暗與夜色 ──
 function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),d0.getUTCDate())+(t-480)*60000;
