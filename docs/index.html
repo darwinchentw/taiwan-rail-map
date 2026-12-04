@@ -73,7 +73,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
 .st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .st select{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 6px;font-size:13px;color:inherit;flex:none}
-#night{position:absolute;inset:0;pointer-events:none;background:#1b2747;mix-blend-mode:multiply;opacity:0;transition:opacity .8s;z-index:1}
+
 .list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
 .list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:5px 16px;align-items:center}
 .list li i{width:10px;height:10px;border-radius:50%;border:2px solid var(--c);background:var(--panel);justify-self:center}
@@ -395,7 +395,7 @@ let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;cl
 // ---------- 3D ----------
 // 建築高度來自 OpenFreeMap 向量圖磚的 building 圖層（render_height / render_min_height，源自 OpenStreetMap）
 // 建築：參考 Mini Tokyo 3D 的暖白色（hsl(30,53%,96%)），由光照與垂直漸層表現立體感
-const bldColor=()=>dark()?['interpolate',['linear'],['coalesce',['get','render_height'],6],0,'#2a3439',120,'#36444b']:'hsl(30, 53%, 96%)';
+const bldColor=()=>dark()?['interpolate',['linear'],['coalesce',['get','render_height'],6],0,'#2a3439',120,'#36444b']:'hsl(30, 53%, 96%)';  // 不開日照時也是亮暖白
 function addBuildings(){if(!online||map.getLayer('bld'))return;
  if(!map.getSource('ofm'))map.addSource('ofm',{type:'vector',url:'https://tiles.openfreemap.org/planet'});
  const z=v=>['interpolate',['linear'],['zoom'],14,0,15,v];
@@ -403,12 +403,12 @@ function addBuildings(){if(!online||map.getLayer('bld'))return;
   filter:['!=',['get','hide_3d'],true],
   paint:{'fill-extrusion-color':bldColor(),
    'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
-   'fill-extrusion-opacity':.85,'fill-extrusion-vertical-gradient':true}},'lines-case');styleBase()}
+   'fill-extrusion-opacity':.9,'fill-extrusion-vertical-gradient':false}},'lines-case');styleBase();SUNL.f=-1;applyLight()}
 // 底圖配色參考 Mini Tokyo 3D：近白的暖色地面、淡藍水面、淡綠公園、白色道路（只在淺色主題套用）
 const MT={bg:'hsl(20, 20%, 98%)',water:'hsl(221, 100%, 81%)',park:'hsla(115, 40%, 85%, 0.8)',wood:'hsla(115, 40%, 80%, 0.8)',grass:'hsla(115, 50%, 91%, 0.8)',
  resid:'hsl(20, 7%, 97%)',industrial:'hsla(230, 10%, 85%, 0.5)',commercial:'hsla(0, 22%, 84%, 0.6)',hospital:'hsla(0, 20%, 82%, 0.8)',school:'hsl(40, 7%, 88%)',
  road:'#ffffff',roadCase:'hsl(20, 15%, 85%)',minor:'hsl(0, 0%, 100%)',path:'hsl(295, 10%, 96%)',bld2d:'hsl(30, 20%, 92%)'};
-function styleBase(){if(!online||dark()||!map)return;
+function styleBase(MTP=MT){if(!online||dark()||!map)return;const MT=MTP;
  for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;const id=L.id,set=(k,v)=>{try{map.setPaintProperty(id,k,v)}catch(e){}};
   if(L.type==='background')set('background-color',MT.bg);
   else if(L.type==='fill'){
@@ -823,7 +823,7 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   box(.0003,.0012,q0,q1,0,5.6,DARK);box(0,.0003,q0+.6,q0+1,5.1,5.4,LAMP);box(0,.0003,q1-1,q1-.6,5.1,5.4,LAMP)}
  R3.upload('st',mb.f32);R3.upload('stu',mu.f32)}
 // 列車：每節車廂是一個連續網格，坡道上整節跟著傾斜；兩端車頭依車型收窄
-function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
+function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUNL.night>.45;
  if(w.at>=0){if(w.at>0){k=w.at-1;g=hopGeom(T,k);s=g.len}else{k=0;g=hopGeom(T,0);s=0}}
  else{k=w.next-1;g=hopGeom(T,k);s=w.f*g.len}
  if(s<C.tot){if(k>0){s+=hopGeom(T,k-1).len;g=pairGeom(T,k)}else s=Math.min(g.len,Math.max(s,C.tot))}
@@ -849,8 +849,15 @@ function trainMesh(T,w,mbA,mbU){const C=consist(T);let g,s,k;
   for(let i=SS.length-1;i>=0;i--)offFor(SS[i]);if(first){T._off=offAt.get(SS[SS.length-1]);first=false}
   const wid=x=>{let f=1;if(c.rear&&x<s0+lr){const tip=TIP[c.rear[0]];f=tip+(1-tip)*ease((x-s0)/lr)}else if(c.front&&x>s1-lf){const tip=TIP[c.front[0]];f=tip+(1-tip)*ease((s1-x)/lf)}return f*c.w/2};
   const u=ugAt(g,(s0+s1)/2),[body,stripe,roof]=LIVS[c.liv],H=c.H,lo=H*.38,st=H*.47,wt=H*.72;
-  sweep(u?mbU:mbA,g,SS,{o0:x=>(offAt.get(x)??off0)-wid(x),o1:x=>(offAt.get(x)??off0)+wid(x),base:x=>hvAt(g,x)+RAILTOP,
-   levels:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
+  const o0=x=>(offAt.get(x)??off0)-wid(x),o1=x=>(offAt.get(x)??off0)+wid(x),bs=x=>hvAt(g,x)+RAILTOP;
+  // 夜晚車窗亮燈（自發光，不受夜色影響）；地下的列車本來就畫在照明下
+  const lit=night||u;
+  sweep(u?mbU:mbA,g,SS,{o0,o1,base:bs,levels:lit?[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[wt,H,hex(roof)]]:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
+  if(lit){const W=hex('#ffe7a8');sweep(u?mbU:mbE,g,SS,{o0,o1,base:bs,levels:[[st,wt,W]]})}
+  // 車頭燈（白）與車尾燈（紅）：夜晚與地下才亮
+  if(lit){const lamp=(x0,x1,col)=>{for(const sd of[-1,1])sweep(u?mbU:mbE,g,[x0,x1],{o0:x=>(offAt.get(x)??off0)+sd*c.w*.26-.3,o1:x=>(offAt.get(x)??off0)+sd*c.w*.26+.3,base:bs,levels:[[H*.18,H*.34,hex(col)]]})};
+   if(c===C.cars[0])lamp(s1-.0008,s1+.0003,'#ffffff');
+   if(c===C.cars[C.cars.length-1]||s0<=.002)lamp(s0-.0003,s0+.0008,'#ff3b30')}
   s1=s0-.001}}
 // ── 日照：依模擬時刻算太陽方位（天文公式，與 SunCalc 相同的算法），控制 3D 建築、高架、列車的明暗與夜色 ──
 function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),d0.getUTCDate())+(t-480)*60000;
@@ -858,17 +865,37 @@ function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC
  const e=rad*23.4397,dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),lw=rad*-lng,phi=rad*lat,H=rad*(280.16+360.9856235*d)-lw-ra;
  const alt=Math.asin(Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H)),az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(dec)*Math.cos(phi));
  return{alt:alt/rad,az:(az/rad+180+360)%360}}  // az：北＝0 順時針
-const SUNL={k:[1,1,1]};
-function applyLight(){if(!ready)return;let n=$('#night');if(!n){n=document.createElement('div');n.id='night';n.setAttribute('aria-hidden','true');map.getContainer().appendChild(n)}
- if(!state.light){SUNL.k=[1,1,1];n.style.opacity=0;try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.5,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
+const SUNL={k:[1,1,1],night:0,f:-1};
+// 顏色混合（夜色）：任何 CSS 顏色字串 → [r,g,b]
+const _cv=document.createElement('canvas').getContext('2d');
+const rgbOf=c=>{_cv.fillStyle='#000';_cv.fillStyle=c;const v=_cv.fillStyle;if(v[0]==='#')return[1,3,5].map(i=>parseInt(v.slice(i,i+2),16));const m=v.match(/[\d.]+/g).map(Number);return m.slice(0,3)};
+const alphaOf=c=>{_cv.fillStyle='#000';_cv.fillStyle=c;const v=_cv.fillStyle;return v[0]==='#'?1:(v.match(/[\d.]+/g).map(Number)[3]??1)};
+const mixC=(a,b,t)=>{const A=rgbOf(a),B=rgbOf(b),al=alphaOf(a);return`rgba(${A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')},${al})`};
+// 夜晚的底圖配色（深藍灰），白天配色見 MT
+const NT={bg:'#151b26',water:'#0d1930',park:'#16241d',wood:'#13201a',grass:'#18261f',resid:'#181e28',industrial:'#1a1e28',commercial:'#211f29',hospital:'#231d24',school:'#1d1f27',
+ road:'#3a4558',roadCase:'#222936',minor:'#323c4d',path:'#283040',bld2d:'#1e2430'};
+const BLD_DAY='hsl(30, 53%, 96%)',BLD_NIGHT='#2b3242';
+// 夜晚的建築：深色牆面加上隨機亮著的窗戶（貼圖），白天是 Mini Tokyo 3D 的亮暖白
+function winImage(){const W=64,c=document.createElement('canvas');c.width=c.height=W;const x=c.getContext('2d');x.fillStyle=BLD_NIGHT;x.fillRect(0,0,W,W);
+ for(let r=0;r<8;r++)for(let k=0;k<8;k++){const on=Math.random()<.42;x.fillStyle=on?(Math.random()<.7?'#ffd98a':'#fff2cf'):'#353d50';x.fillRect(k*8+2,r*8+2,4,4)}
+ return x.getImageData(0,0,W,W)}
+function nightBase(f){const set=(id,k,v)=>{try{map.setPaintProperty(id,k,v)}catch(e){}};
+ const P=Object.fromEntries(Object.keys(MT).map(k=>[k,mixC(MT[k],NT[k]||NT.bg,f)]));
+ if(online&&!dark())styleBase(P);
+ if(!dark())set('lines-case','line-color',mixC('#ffffff','#1c2433',f));
+ map.getContainer().style.background=f>.02?mixC(getComputedStyle(document.body).getPropertyValue('--sky')||'#cfe0e4','#0c1220',f):'';  // 天空（3D 斜看時地平線以上）
+ if(map.getLayer('bld')){set('bld','fill-extrusion-color',dark()?bldColor():mixC(BLD_DAY,BLD_NIGHT,f));
+  if(f>.55){if(!map.hasImage('win'))map.addImage('win',winImage());set('bld','fill-extrusion-pattern','win')}else set('bld','fill-extrusion-pattern',undefined)}}
+function applyLight(){if(!ready)return;
+ if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;if(SUNL.f!==0){SUNL.f=0;nightBase(0)}try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.2,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
  const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt;
  // 白天 1、日出日落前後漸變、夜晚 0
- const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10);
- // 3D 物件的色調：白天原色、黃昏偏暖、夜晚偏冷（整體變暗交給夜色濾鏡）
- SUNL.k=[1-.18*(1-day),1-.18*dusk-.12*(1-day),1-.35*dusk];
- n.style.opacity=(.62*(1-day)).toFixed(3);
+ const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10),f=1-day;SUNL.night=f;
+ // 3D 物件：白天原色、黃昏偏暖、夜晚變暗偏藍
+ SUNL.k=[(1-.62*f)*(1-.05*dusk),(1-.6*f)*(1-.15*dusk),(1-.5*f)*(1-.3*dusk)];
+ if(Math.abs(f-SUNL.f)>.04||(f>.55)!==(SUNL.f>.55)){SUNL.f=f;nightBase(f)}
  const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
- try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.25+.35*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
+ try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.12+.18*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
  map.triggerRepaint()}
 $('#lt').onclick=()=>{state.light=!state.light;store.set('raillt',state.light?'1':'0');$('#lt').setAttribute('aria-pressed',state.light);applyLight();
  toast(state.light?'日照已開啟：建築、高架、列車的明暗會跟著時刻變化':'日照已關閉')};
@@ -899,6 +926,8 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
   draw('stu',state.xr?.9:.28,true,false);  // 地下軌道
   draw('dy',.22,false,false);   // 被建築擋住的列車仍會淡淡透出輪廓
   draw('dy',1,true,true);
+  gl.uniform3fv(R3.loc.l,[1,1,1]);  // 自發光（車窗、車燈）與地下（照明下）不受日照影響
+  draw('em',1,true,true);
   draw('ug',state.xr?1:.6,false,false); // 地下列車不被地面擋住，平常也看得清楚
   gl.depthMask(true);gl.disable(gl.BLEND)}};
 // 車站共用方向：每個車站找方向最相反的兩個路段，用它們的平均方向當兩端邊緣的法線依據
@@ -936,9 +965,9 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
   if(bb&&w.p[0]>bb[0]&&w.p[0]<bb[2]&&w.p[1]>bb[1]&&w.p[1]<bb[3]){near.push([T,w,(w.p[0]-c[0])**2+(w.p[1]-c[1])**2]);LASTPOS.push([T.id,w.p])}}
  map.getSource('trains').setData({type:'FeatureCollection',features:feats});
  // 3D 車廂只畫畫面附近的車，最多 40 列（離畫面中心近的優先）
- if(near.length||had3d){const A=new MB(),U=new MB();if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
-  for(const [T,w] of near.slice(0,40))trainMesh(T,w,A,U);
-  R3.upload('dy',A.f32);R3.upload('ug',U.f32);had3d=near.length>0}
+ if(near.length||had3d){const A=new MB(),U=new MB(),E=new MB();if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+  for(const [T,w] of near.slice(0,40))trainMesh(T,w,A,U,E);
+  R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);had3d=near.length>0}
  $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
 }
 
@@ -954,7 +983,7 @@ function themeMap(){if(!ready)return;const dk=dark(),k=ck();
  for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
  map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
  map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b');
- if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase()}
+ if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase();SUNL.f=-1;applyLight()}
 new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
