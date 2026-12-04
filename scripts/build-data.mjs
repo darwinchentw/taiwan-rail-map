@@ -45,6 +45,8 @@ import { TrackNet, profile, compress3 } from './lib/tracknet.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = path.join(ROOT, 'data', 'raw');
+// 軌島整理的實體股道與軌面高程（scripts/import-railisland.mjs 產生）；有這個檔就不再向 Overpass 抓 OSM、也不自己求解高度
+const RI_TRACKS = await fs.readFile(path.join(ROOT, 'data', 'railisland-tracks.json'), 'utf8').then(JSON.parse).catch(() => null);
 const OUT = path.join(ROOT, 'docs', 'data');
 const META = path.join(RAW, '_meta.json');
 const ARGS = new Set(process.argv.slice(2));
@@ -172,7 +174,7 @@ async function fetchOSM(meta) {
 
 async function fetchAll() {
   const meta = (await readJSON(META)) || {};
-  await fetchOSM(meta);
+  if (!RI_TRACKS) await fetchOSM(meta);
   const today = taipeiDate(new Date());
   const need = [];
   for (const [k, p, kind] of EP) {
@@ -866,7 +868,8 @@ function dispatch(net, trips, paths) {
 if (!OFFLINE) await fetchAll();
 const raw = {};
 for (const [k] of EP) raw[k] = await readJSON(path.join(RAW, k + '.json'));
-raw['osm-rail'] = await readJSON(path.join(RAW, OSM_KEY + '.json'));
+raw['osm-rail'] = RI_TRACKS ? RI_TRACKS.ways : await readJSON(path.join(RAW, OSM_KEY + '.json'));
+if (RI_TRACKS) console.log(`軌道：採用 data/railisland-tracks.json（${RI_TRACKS.ways.length} 段，${RI_TRACKS.attribution}）`);
 // 標準軌（1435 mm）的一般鐵路在台灣就是高鐵（OSM 上台北、板橋地下段常沒標 highspeed），歸成高鐵軌道，高鐵列車才不會跑到台鐵軌道上
 if (raw['osm-rail']) for (const w of raw['osm-rail']) if (w[0] === 'r' && w[4] === 1435) w[0] = 'h';
 if (!raw['osm-rail']) console.warn('沒有 OpenStreetMap 鐵道資料，所有路段視為地面');

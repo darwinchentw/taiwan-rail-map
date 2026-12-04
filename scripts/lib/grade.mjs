@@ -48,16 +48,17 @@ function cross(a, b, c, d) {
 }
 
 export function solveGrades(osm, dem, log = console.log) {
+  // osm 的第 8 欄若有 [里程比例[], 軌面海拔[]]，就直接採用（軌島整理的高程），不再自己求解那一條
   const t0 = Date.now(), ground = p => (dem && dem.elev(p[0], p[1])) ?? 0;
   // 每條軌道：沿線累計距離
-  const W = osm.map(([ty, st, co, svc, gauge, nodes, layer], id) => {
+  const W = osm.map(([ty, st, co, svc, gauge, nodes, layer, prof], id) => {
     const d = [0]; for (let i = 1; i < co.length; i++) d.push(d[i - 1] + mDist(co[i - 1], co[i]));
-    return { id, ty, st, co, gauge, nodes: nodes && nodes.length === co.length ? nodes : null, layer: layer || 0, d, len: d[d.length - 1], pins: [] };
+    return { id, ty, st, co, gauge, prof: prof || null, nodes: nodes && nodes.length === co.length ? nodes : null, layer: layer || 0, d, len: d[d.length - 1], pins: [] };
   });
   const at = (w, s) => { let i = 1; while (i < w.d.length - 1 && w.d[i] < s) i++; const t = (s - w.d[i - 1]) / ((w.d[i] - w.d[i - 1]) || 1); return [w.co[i - 1][0] + (w.co[i][0] - w.co[i - 1][0]) * t, w.co[i - 1][1] + (w.co[i][1] - w.co[i - 1][1]) * t]; };
   // OSM 標成隧道、但沿線地面明顯低於兩端洞口連線（深谷）的，其實是橋：改當高架
   let fixU = 0;
-  if (dem) for (const w of W) if (w.st === 'u' && w.len > 60) {
+  if (dem) for (const w of W) if (w.st === 'u' && !w.prof && w.len > 60) {
     const g0 = ground(w.co[0]), g1 = ground(w.co[w.co.length - 1]); let low = 0, n = 0;
     for (let s = 20; s < w.len - 20; s += 20) { const line = g0 + (g1 - g0) * s / w.len; n++; if (ground(at(w, s)) < line - 20) low++; }
     if (n && low / n > 0.5) { w.st = 'e'; fixU++; }
@@ -201,6 +202,10 @@ export function solveGrades(osm, dem, log = console.log) {
     w.H = s => { if (n === 1) return Hh[0]; let i = 1; while (i < n - 1 && S[i] < s) i++; const L = S[i] - S[i - 1] || 1, t = Math.max(0, Math.min(1, (s - S[i - 1]) / L)), t2 = t * t, t3 = t2 * t;
       return (2 * t3 - 3 * t2 + 1) * Hh[i - 1] + (t3 - 2 * t2 + t) * L * m[i - 1] + (-2 * t3 + 3 * t2) * Hh[i] + (t3 - t2) * L * m[i]; };
   }
+  // 有現成高程的軌道：照里程比例線性內插
+  let nFix = 0;
+  for (const w of W) if (w.prof) { const [F, P] = w.prof, n = F.length; nFix++;
+    w.H = s => { const f = s / (w.len || 1); if (f <= F[0]) return P[0]; let i = 1; while (i < n - 1 && F[i] < f) i++; const t = Math.max(0, Math.min(1, (f - F[i - 1]) / ((F[i] - F[i - 1]) || 1))); return P[i - 1] + (P[i] - P[i - 1]) * t; }; }
   // 每 20 公尺一點：座標、軌面海拔、地面海拔
   for (const w of W) {
     const co = [], h = [], g = [];
@@ -210,7 +215,7 @@ export function solveGrades(osm, dem, log = console.log) {
     }
     w.out = { co, h, g };
   }
-  log(`軌道海拔：${K.length} 個控制點、${links.length} 段連線、${crossings.length} 處立體交叉（抬升 ${tents} 次；隧道改橋 ${fixU} 條），${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+  log(`軌道海拔：${K.length} 個控制點、${links.length} 段連線、${crossings.length} 處立體交叉（抬升 ${tents} 次；隧道改橋 ${fixU} 條；採用現成高程 ${nFix} 條），${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
 
   // 查詢：某點、某方向、某類型軌道的軌面海拔（給列車路徑用，同一份高度）
   const sg = new Map(), CS = 0.0005;
