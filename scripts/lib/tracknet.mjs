@@ -18,23 +18,24 @@ export class TrackNet {
   // ways：[類型, 結構, 座標, 股道, 軌距, 節點編號, 層數]
   constructor(ways) {
     const pos = new Map(), adj = new Map(), info = new Map();
-    for (const [ty, st, co, svc, gauge, nodes, layer] of ways) {
+    for (const [ty, st, co, svc, gauge, nodes, layer, , srv] of ways) {
       if (!nodes || nodes.length !== co.length) continue;
       for (let i = 0; i < nodes.length; i++) { pos.set(nodes[i], co[i]); if (!adj.has(nodes[i])) adj.set(nodes[i], new Set()); }
       for (let i = 1; i < nodes.length; i++) {
         const a = nodes[i - 1], b = nodes[i]; if (a === b) continue;
-        adj.get(a).add(b); adj.get(b).add(a); info.set(ekey(a, b), { st, layer: layer || 0, ty, svc });
+        adj.get(a).add(b); adj.get(b).add(a); info.set(ekey(a, b), { st, layer: layer || 0, ty, svc, srv: srv || '' });
       }
     }
-    this.links = []; this.ends = new Map(); this.grid = new Map();
+    this.links = []; this.ends = new Map(); this.grid = new Map(); this.pos = pos; this.nodeAt = new Map(); // 節點 → [連結, 沿連結距離]
     const isJ = n => adj.get(n).size !== 2, seen = new Set();
     const walk = (s, nx) => { const nodes = [s, nx]; let prev = s, cur = nx; while (!isJ(cur) && cur !== s) { const nb = [...adj.get(cur)].find(x => x !== prev); prev = cur; cur = nb; nodes.push(cur); } return nodes; };
     const add = nodes => {
       for (let i = 1; i < nodes.length; i++) seen.add(ekey(nodes[i - 1], nodes[i]));
       const co = nodes.map(n => pos.get(n)), E = nodes.slice(1).map((n, i) => info.get(ekey(nodes[i], n)));
       const cum = [0]; for (let i = 1; i < co.length; i++) cum.push(cum[i - 1] + km(co[i - 1], co[i]));
-      const L = { co, E, cum, len: cum[cum.length - 1], ty: E[0].ty, svc: E.filter(e => e.svc).length > E.length / 2 ? 1 : 0, n0: nodes[0], n1: nodes[nodes.length - 1] };
+      const L = { co, E, cum, len: cum[cum.length - 1], ty: E[0].ty, svc: E.filter(e => e.svc).length > E.length / 2 ? 1 : 0, cross: E.filter(e => e.srv === 'crossover').length > E.length / 2 ? 1 : 0, yard: E.filter(e => /yard|spur/.test(e.srv)).length > E.length / 2 ? 1 : 0, n0: nodes[0], n1: nodes[nodes.length - 1] };
       const id = this.links.length; this.links.push(L);
+      nodes.forEach((n, i) => { if (!this.nodeAt.has(n) || (i > 0 && i < nodes.length - 1)) this.nodeAt.set(n, [id, cum[i]]); });
       for (const [n, end] of [[L.n0, 0], [L.n1, 1]]) { if (!this.ends.has(n)) this.ends.set(n, []); this.ends.get(n).push([id, end]); }
       // 空間索引：每段切成 50 公尺以內的小段，依中點放進 100 公尺格子
       for (let i = 1; i < co.length; i++) {
@@ -94,6 +95,90 @@ export class TrackNet {
   // 兩站之間在實際軌道上的路徑；找不到回傳 null
   // 起點、終點各取前三名候選軌道，依序嘗試，回傳第一個走得通的
   // 另一種類型也接受（高鐵軌道在 OSM 可能沒標 highspeed、部分捷運標成一般鐵路），但分數較差
+  // ---------------- 停車點（參考軌島：候選停車位置用 OSM railway=stop 節點，一條股道一個，一站最多 8 個）
+  // stops：[站名, 經度, 緯度, 節點編號]（節點編號為 null 時用座標投影到最近的股道）
+  setStops(stops) {
+    const norm = x => String(x || '').replaceAll('臺', '台').replace(/\s*[（(].*?[）)]/g, '').replace(/(火車站|車站)$/, '').replace(/-環島$/, '').trim();
+    this.norm = norm; this.stops = [];
+    for (const [name, lng, lat, node] of stops) {
+      let L = null, s = 0, p = null;
+      if (node != null && this.nodeAt.has(String(node))) { [L, s] = this.nodeAt.get(String(node)); p = this.pos.get(String(node)); }
+      else if (lng != null) { const q = this.nearest([lng, lat], 0.005); if (q) { L = q.L; s = q.s; p = q.p; } }
+      if (L == null) continue;
+      this.stops.push({ name: norm(name), L, s, p, ty: this.links[L].ty, key: node != null ? 'N' + node : 'S' + L + ':' + s.toFixed(4) });
+    }
+  }
+  // 點 p 最近的股道位置（maxKm 內）
+  nearest(p, maxKm, ok = () => true) {
+    const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1); let best = null;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+      if (!ok(L)) continue;
+      const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy || 1e-12;
+      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y);
+      if (d <= maxKm && (!best || d < best.d)) best = { L, s: s0 + Math.sqrt(L2) * u, d, p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u] };
+    }
+    return best;
+  }
+  // 連結 L 在 s 處的切線（沿 +1 方向）
+  tanAt(L, s) { const lk = this.links[L]; let i = 1; while (i < lk.co.length - 1 && lk.cum[i] < s) i++; return unit(lk.co[i - 1], lk.co[i]); }
+  // 車站的候選停車點：同名停車點 500 公尺內、沒寫站名的停車點 300 公尺內；同一條股道只留最近的一個，最多 8 個
+  // 沒有停車點的車站：250 公尺內同類型的股道（不含調車場、渡線）各取最近的一點
+  stopCandidates(name, p, ty, alt) {
+    const nm = this.norm ? this.norm(name) : name, okTy = L => this.links[L].ty === ty || (alt && this.links[L].ty === alt), per = new Map();
+    for (const st of this.stops || []) {
+      if (!okTy(st.L)) continue;
+      const d = km(st.p, p), named = !!st.name, match = st.name === nm;
+      if (named && !match) continue; if (d > (match ? 0.5 : 0.3)) continue;
+      const old = per.get(st.L); if (!old || d < old.d) per.set(st.L, { L: st.L, s: st.s, p: st.p, key: st.key, d, alt: this.links[st.L].ty !== ty });
+    }
+    let list = [...per.values()];
+    if (!list.length) {
+      const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1);
+      for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+        if (!okTy(L) || this.links[L].yard || this.links[L].cross) continue;
+        const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy || 1e-12;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > 0.25) continue;
+        const s = s0 + Math.sqrt(L2) * u, old = per.get(L);
+        if (!old || d < old.d) per.set(L, { L, s, p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], key: 'S' + L + ':' + s.toFixed(4), d, alt: this.links[L].ty !== ty });
+      }
+      list = [...per.values()];
+    }
+    return list.sort((a, b) => (a.alt - b.alt) || a.d - b.d).slice(0, 8);
+  }
+  // 兩站之間所有候選路徑：A 站每個停車點 → B 站每個停車點的最短路徑，再封掉中段算一條替代路徑（不超過最短的 115%）
+  // 偏好分數（越小越好，參考軌島）：起訖停車點在行車側的反側時，偏離量（公尺）×10；經過渡線每段 +2
+  // 每條路徑記 sk、gk＝起訖停車點＋方向：上一段的 gk 等於下一段的 sk，才算同一個停車點、不倒車地接續
+  stationOptions(CA, hA, CB, hB, ty, side, maxKm, avoid = null) {
+    if (!CA.length || !CB.length) return { fail: !CA.length ? 'no-start' : 'no-goal', nA: CA.length, nB: CB.length };
+    this.rty = ty; this.avoid = null; this.turn = TURN; this.block = null; // avoid 只用來排序（加在 route1 成本上會讓繞到對向正線的路徑超過距離上限而被丟掉）
+    const dirAt = (c, h) => { const t = this.tanAt(c.L, c.s); return t[0] * h[0] + t[1] * h[1] >= 0 ? 1 : -1; };
+    const mid = l => [l.reduce((t, c) => t + c.p[0], 0) / l.length, l.reduce((t, c) => t + c.p[1], 0) / l.length], mA = mid(CA), mB = mid(CB);
+    const sideOf = (c, m, h) => ((c.p[1] - m[1]) * KY * h[0] - (c.p[0] - m[0]) * KX * h[1]) * 1000; // 公尺，在行進方向左側為正
+    const out = [], seen = new Set();
+    const lenOf = r => { let t = 0; for (let i = 1; i < r.co.length; i++) t += km(r.co[i - 1], r.co[i]); return t; };
+    for (const a of CA) for (const b of CB) {
+      const sa = { L: a.L, s: a.s, dir: dirAt(a, hA) }, gb = { L: b.L, s: b.s, dir: dirAt(b, hB) };
+      const tries = [];
+      const r1 = this.route1(sa, gb, maxKm); if (!r1) continue; tries.push(r1);
+      const midL = r1.links[Math.floor(r1.links.length / 2)];
+      if (r1.links.length > 2) { this.block = new Set([midL]); const r2 = this.route1(sa, gb, lenOf(r1) * 1.15 + 0.1); this.block = null; if (r2) tries.push(r2); }
+      for (const r of tries) {
+        const key = r.seq.map(x => x.join(':')).join(',') + '|' + a.key + '|' + b.key; if (seen.has(key)) continue; seen.add(key);
+        const as = sideOf(a, mA, hA) * side, bs = sideOf(b, mB, hB) * side;
+        r.sk = a.key + ':' + sa.dir; r.gk = b.key + ':' + gb.dir; r.ss = a.s; r.gs = b.s; r._len = lenOf(r);
+        r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
+        out.push(r);
+      }
+    }
+    if (!out.length) return { fail: 'no-path', nA: CA.length, nB: CB.length, reach: this.lastReach };
+    const m = Math.min(...out.map(r => r._len));
+    const shared = r => avoid ? r.seq.reduce((t, [L]) => t + (avoid.has(L) ? this.links[L].len : 0), 0) * 100 : 0;
+    const sorted = out.filter(r => r._len <= m * 1.5 + 0.3).sort((x, y) => (x.pref + shared(x)) - (y.pref + shared(y)));
+    // 每一組起訖停車點都至少留一條（前後段才接得上），其餘的替代路徑排在後面
+    const firsts = [], rest = [], pairs = new Set();
+    for (const r of sorted) { const k = r.sk + '>' + r.gk; if (pairs.has(k)) rest.push(r); else { pairs.add(k); firsts.push(r); } }
+    return [...firsts, ...rest];
+  }
   route(A, hA, B, hB, ty, side, maxKm) {
     const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null; this.rty = ty;
     // 先用嚴格條件（車站附近 150 公尺、方向相近、道岔最多轉 35 度）；找不到再放寬（280 公尺、轉 55 度）
@@ -161,6 +246,7 @@ export class TrackNet {
           if (tot < bestCost) { bestCost = tot; best = { end: [L2, d2], from: L + ':' + dir }; }
           continue;
         }
+        if (this.block && this.block.has(L2)) continue;
         const k2 = L2 + ':' + d2, nc = c + sw + cost(L2);
         if (nc < (dist.get(k2) ?? Infinity)) { dist.set(k2, nc); prev.set(k2, L + ':' + dir); heapPush(h, [nc, L2, d2]); }
       }
