@@ -1,9 +1,9 @@
-name: 更新列車資料
+name: Update train data
 
 on:
   schedule:
-    - cron: '20 20 * * *'   # 每天台灣時間 04:20（UTC 20:20）
-  workflow_dispatch:         # 也可以在 Actions 頁面手動執行
+    - cron: '20 20 * * *'   # Daily at 04:20 Taiwan time (20:20 UTC)
+  workflow_dispatch:         # Can also be run manually from the Actions page
 
 permissions:
   contents: write
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -23,24 +23,42 @@ jobs:
         with:
           node-version: 20
 
-      # 保留上次抓的原始資料，靜態資料 7 天內就不重抓，省呼叫次數
+      # Keep the last raw downloads; static data is not refetched within 7 days, to save calls
       - uses: actions/cache@v4
         with:
           path: data/raw
           key: tdx-raw-${{ github.run_id }}
           restore-keys: tdx-raw-
 
-      - name: 抓 TDX 資料並轉檔
+      # Dispatch solver (Google OR-Tools CP-SAT, Apache 2.0 open source)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install OR-Tools
+        run: pip install ortools
+
+      # sharp, for decoding terrain tiles
+      - name: Install packages
+        run: npm install --no-audit --no-fund
+
+      # Terrain tiles (Mapterhorn z0–12, Taiwan area) are downloaded only once and then kept in the repo; shared by the web page and the track heights
+      - name: Download terrain tiles (first run only)
+        run: |
+          if [ ! -f docs/terrain/meta.json ]; then node scripts/fetch-terrain.mjs; fi
+
+      - name: Fetch and convert TDX data
         run: node scripts/build-data.mjs
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
-          METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC' }}
+          METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC,NTMC,NTDLRT,NTALRT,TYMC,TMRT,KLRT' }}
+          CPSAT_MINUTES: '25'
+          NODE_OPTIONS: '--max-old-space-size=6144'
 
-      - name: 提交更新後的資料
+      - name: Commit updated data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data
-          git diff --cached --quiet || git commit -m "更新列車資料 $(TZ=Asia/Taipei date +%F)"
+          git add docs/data docs/terrain data/dispatch-cache.json
+          git diff --cached --quiet || git commit -m "Update train data $(TZ=Asia/Taipei date +%F)"
           git push
