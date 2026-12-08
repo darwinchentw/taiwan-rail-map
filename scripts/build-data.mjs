@@ -976,6 +976,12 @@ function normalize(raw, dem, grades) {
     const full = new Map(); for (const x of routes) if (!full.has(x.r.LineID) || x.stops.length > full.get(x.r.LineID).length) full.set(x.r.LineID, x.stops.map(s => s.key));
     const skips = x => { const F = full.get(x.r.LineID), I = x.stops.map(s => F.indexOf(s.key)); return I.some((v, j) => j && v >= 0 && I[j - 1] >= 0 && Math.abs(v - I[j - 1]) > 1); };
     const kindOf = x => op === 'TYMC' ? (x.tt === 2 || (x.tt == null && skips(x)) ? '直達車' : '普通車') : '捷運';
+    // 同一條線、同一方向有好幾種停站模式（板南線往頂埔／亞東醫院、機捷普通車／直達車、中和新蘆線迴龍／蘆洲）：
+    // 班距推算出來的發車時刻會全部擠在同一分鐘，兩列車同時從同一個月台出發，只好一列走到對向的股道、一路逆向開到底。
+    // 改成錯開：在兩種模式第一個共同經過的車站，第 k 種比第一種晚 k／m 個班距
+    const grp = new Map(); for (const x of routes) { const k = x.r.LineID + '|' + x.dir; if (!grp.has(k)) grp.set(k, []); grp.get(k).push(x); }
+    for (const G of grp.values()) { G.sort((a, b) => b.stops.length - a.stops.length); const ref = G[0], m = G.length;
+      G.forEach((x, k) => { x.phase = k / m; x.lag = 0; if (!k) return; const sh = x.stops.find(s => ref.stops.some(t => t.key === s.key)); if (sh) x.lag = sh.a - ref.stops.find(t => t.key === sh.key).a; }); }
     for (const x of routes) {
       const cand = freq.filter(f => f.RouteID === x.r.RouteID); const fs = cand.length ? cand : freq.filter(f => f.LineID === x.r.LineID);
       const f = fs.find(f => f.ServiceDay && +f.ServiceDay[dow] === 1) || fs[0];
@@ -983,7 +989,8 @@ function normalize(raw, dem, grades) {
       if (!hw.length) { const ot = f?.OperationTime; hw.push({ s: hm(ot?.StartTime) ?? 360, e: hm(ot?.EndTime) ?? 1440, step: 6 }); warn.push(`${op} ${x.r.RouteID || x.r.LineID} 沒有班距資料，以 6 分鐘推算`); }
       for (const h of hw) {
         const e = h.e <= h.s ? h.e + 1440 : h.e;
-        for (let t0 = h.s; t0 < e; t0 += h.step)
+        const off = (((x.phase || 0) * h.step - (x.lag || 0)) % h.step + h.step) % h.step;
+        for (let t0 = h.s + off; t0 < e; t0 += h.step)
           mkTrip('mrt', kindOf(x), null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
       }
     }
