@@ -194,14 +194,17 @@ export class TrackNet {
         // 終點站例外：列車在終點折返，可以換到另一股月台（term：起、訖站是不是路線端點）
         // 捷運、輕軌雙線：起訖任一端停在逆向那一股（偏到行車側反側 1.5 公尺以上）重罰，比撞一格還貴：
         // 寧可在前一站待避，也不要整趟逆向開、把對向列車堵住（單線只有一個候選，偏移是 0，不受影響）
-        const WRONG = ty === 'm' ? 30000 : 0;
+        // 台鐵也一樣（靠左行駛），但罰得輕一點：單線區間的車站，交會時對向列車本來就要進另一股
+        const WRONG = ty === 'm' ? 30000 : ty === 'r' ? 15000 : 0;
         r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + (as < -1.5 && !term[0] ? WRONG : 0) + (bs < -1.5 && !term[1] ? WRONG : 0) + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
         delete r.sa; delete r.gb; out.push(r);
       }
     };
-    for (const a of CA) for (const b of CB) { const t = tryPair(a, b, dirAt(a, hA), dirAt(b, hB)); if (t) add(a, b, t); }
-    if (!out.length) for (const a of CA) for (const b of CB) {
-      let best = null; for (const da of [1, -1]) for (const db of [1, -1]) { const t = tryPair(a, b, da, db); if (t && (!best || lenOf(t[0]) < lenOf(best[0]))) best = t; }
+    // 每一組起訖停車點各自判斷：照大方向走不通，才四種方向都試（不能只在整段都失敗時才試：分岔處彎得很大時，
+    // 其中一股照大方向走得通、另一股走不通，走不通的那股會被漏掉，例如淡海輕軌濱海沙崙往淡海新市鎮）
+    for (const a of CA) for (const b of CB) {
+      const da0 = dirAt(a, hA), db0 = dirAt(b, hB), t0 = tryPair(a, b, da0, db0); if (t0) { add(a, b, t0); continue; }
+      let best = null; for (const da of [1, -1]) for (const db of [1, -1]) { if (da === da0 && db === db0) continue; const t = tryPair(a, b, da, db); if (t && (!best || lenOf(t[0]) < lenOf(best[0]))) best = t; }
       if (best) { add(a, b, best); this.anyDir = (this.anyDir || 0) + 1; }
     }
     if (!out.length) return { fail: 'no-path', nA: CA.length, nB: CB.length, reach: this.lastReach };

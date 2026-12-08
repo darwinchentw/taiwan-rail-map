@@ -89,6 +89,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = path.join(ROOT, 'data', 'raw');
 // 軌島整理的實體股道與軌面高程（scripts/import-railisland.mjs 產生）；有這個檔就不再向 Overpass 抓 OSM、也不自己求解高度
 const RI_TRACKS = await fs.readFile(path.join(ROOT, 'data', 'railisland-tracks.json'), 'utf8').then(JSON.parse).catch(() => null);
+// 手動補的股道（OSM 缺的實際軌道，scripts/make-manual-tracks.mjs 產生）：台中捷運北屯總站第二股、淡海輕軌濱海沙崙轉轍線
+const MANUAL_TRACKS = await fs.readFile(path.join(ROOT, 'data', 'manual-tracks.json'), 'utf8').then(JSON.parse).catch(() => null);
+if (RI_TRACKS && MANUAL_TRACKS?.ways?.length) { RI_TRACKS.ways.push(...MANUAL_TRACKS.ways); console.log(`手動補的股道：${MANUAL_TRACKS.ways.length} 條`); }
 const OUT = path.join(ROOT, 'docs', 'data');
 const META = path.join(RAW, '_meta.json');
 const ARGS = new Set(process.argv.slice(2));
@@ -1001,7 +1004,9 @@ function normalize(raw, dem, grades) {
       for (const h of hw) {
         const e = h.e <= h.s ? h.e + 1440 : h.e;
         const off = (((x.phase || 0) * h.step - (x.lag || 0)) % h.step + h.step) % h.step;
-        for (let t0 = h.s + off; t0 < e; t0 += h.step)
+        // 換班距時段的交界：新時段第一班和上一時段最後一班至少隔一個班距（不會兩列車幾秒內接連從同一月台出發）
+        let t0 = h.s + off; if (x.lastT != null && t0 < x.lastT + h.step) t0 = x.lastT + h.step;
+        for (; t0 < e; t0 += h.step, x.lastT = t0 - h.step)
           mkTrip('mrt', kindOf(x), null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
       }
     }
@@ -1072,7 +1077,7 @@ function dispatch(net, trips, paths) {
   const S0 = trips.map(T => T.s.map(x => x.slice())), REC = new Array(trips.length).fill(null);
   // 派車快照（參考軌島 dispatch.json）：上次的安排存在 data/dispatch-cache.json；
   // 今天的班次跟上次站序、時刻完全一樣時，沿用上次的股道與待避（不撞就不動），同一班車每天走同一股
-  const CACHE_FILE = path.join(ROOT, 'data', 'dispatch-cache.json'), VER = (RI_TRACKS?.imported || '') + ':v1';
+  const CACHE_FILE = path.join(ROOT, 'data', 'dispatch-cache.json'), VER = (RI_TRACKS?.imported || '') + ':v2';
   let CACHE = {}; try { const c = JSON.parse(fsSync.readFileSync(CACHE_FILE, 'utf8')); if (c.version === VER) CACHE = c.trips || {}; } catch (e) {}
   const tripKey = ti => { const T = trips[ti]; return T.y + ':' + (T.n ?? '') + ':' + S0[ti].map(x => x.join(',')).join(';'); };
   const sigOf = o => o.sk + '>' + o.gk + '|' + o.seq.map(x => x[0]).join('.');
