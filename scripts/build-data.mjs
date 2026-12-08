@@ -1152,7 +1152,7 @@ function dispatch(net, trips, paths) {
       for (let i = k + 1; i < T.s.length && rem > 1e-9; i++) { T.s[i][1] += rem; const need = T.s[i][1] + 0.5; if (i === T.s.length - 1) { T.s[i][2] = Math.max(T.s[i][2], T.s[i][1]); break; } if (T.s[i][2] >= need) rem = 0; else { rem = need - T.s[i][2]; T.s[i][2] = need; } } };
     let best = plan(); const hl = [];
     // 待避：還會撞的話，在衝突那段之前的停靠站延後發車（捷運最多 3 分鐘），最多試 3 處
-    const HMAX = T.y === 'mrt' ? 3 : 10; // 捷運班距短，最多只延 3 分鐘
+    const HMAX = T.y === 'mrt' ? (/機場/.test(net.lines[T.ln]?.name || '') ? 10 : 3) : 10; // 捷運班距短，最多只延 3 分鐘；機場捷運普通車要在有側線的車站讓直達車先過，最多 10 分鐘
     for (let round = 0; round < 3 && best.total > 0 && !noOcc; round++) {
       const j = best.bad.findIndex(v => v > 0), k = steps[j].k, snap = T.s.map(x => x.slice()); let done = false;
       for (let h = 0.5; h <= HMAX && !done; h += 0.5) {
