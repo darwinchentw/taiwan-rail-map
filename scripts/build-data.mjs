@@ -890,11 +890,14 @@ function normalize(raw, dem, grades) {
       const r = net.route(ia, ib); if (!r || !r.length) return null; const out = [[ia, 0]]; for (const sg of r) { const g = net.segs[Math.abs(sg) - 1]; out.push([sg > 0 ? g.b : g.a, g.km || 0]); } return out; };
     for (const { r, dest, st } of groups.values()) {
       if (st.size < 2) continue;
+      const LOOP = op === 'KLRT'; // 只有高雄環狀輕軌是環線
+      if (!LOOP && dest && st.has(dest)) st.delete(dest); // 直線路線：終點站本身的時刻（到站或折返）不算這一組的發車
+      if (st.size < 2) continue;
       const byIdx = new Map([...st.keys()].map(id => [net.idx.get(pre + id), id]));
       // 車站順序：往終點走的那一組，取離終點最遠的一站當起點，順著路網走到終點；
       // 環狀線（終點就是起點、而且自己也有發車）：用路線的站序，兩個方向都試，取接得起來比較多的
       const cands = [];
-      if (dest && !st.has(dest)) {
+      if (!LOOP && dest) {
         let best = null; for (const id of st.keys()) { const p = along(id, dest); if (p && (!best || p.reduce((t, x) => t + x[1], 0) > best.reduce((t, x) => t + x[1], 0))) best = p; }
         if (best) cands.push(best);
       } else {
