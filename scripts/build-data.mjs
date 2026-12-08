@@ -815,9 +815,10 @@ function normalize(raw, dem, grades) {
       return metroLn.get(k);
     };
     // TDX 站間行駛時間裡相鄰的兩站（起訖矩陣的系統不算）；淡海輕軌沒有站間資料：藍海線在濱海沙崙（V09）分岔到台北海洋大學（V26）
-    // known：TDX 站間資料裡完整的相鄰關係；淡海輕軌沒有站間資料，只手動修一處：站序裡 崁頂（V11）後面接 台北海洋大學（V26）不相連，V26 從濱海沙崙（V09）分岔
-    const known = new Set(), pk = (x, y) => { const a = net.idx.get(pre + x), b = net.idx.get(pre + y); return a != null && b != null ? Math.min(a, b) + '-' + Math.max(a, b) : null; };
-    const FIX = { NTDLRT: { cut: [['V11', 'V26']], add: [['V09', 'V26']] } }[op];
+    // known：TDX 站間資料裡完整的相鄰關係；淡海輕軌沒有站間資料，只手動修一處：站序裡 崁頂 後面接 台北海洋大學 不相連，台北海洋大學 從濱海沙崙分岔（用站名比對，TDX 站碼不固定）
+    const ofOp = nm => { for (const [k, i] of net.idx) if (k.startsWith(pre) && net.stations[i].name === nm) return i; return null; };
+    const known = new Set(), pk = (x, y) => { const a = ofOp(x), b = ofOp(y); return a != null && b != null ? Math.min(a, b) + '-' + Math.max(a, b) : null; };
+    const FIX = { NTDLRT: { cut: [['崁頂', '台北海洋大學']], add: [['濱海沙崙', '台北海洋大學']] } }[op];
     if (FIX) { known.partial = true; known.cut = new Set(FIX.cut.map(x => pk(...x))); for (const x of FIX.add) known.add(pk(...x)); } for (const r of arr(raw[`metro-${op}-s2s`], 'S2STravelTimes')) { const all = r.TravelTimes || [];
       if (all.filter((x, i) => i && x.FromStationID === all[i - 1].FromStationID).length > all.length / 3) continue;
       for (const x of all) { const a = net.idx.get(pre + x.FromStationID), b = net.idx.get(pre + x.ToStationID); if (a != null && b != null && a !== b) known.add(Math.min(a, b) + '-' + Math.max(a, b)); } }
