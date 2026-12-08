@@ -404,7 +404,7 @@ function addBuildings(){if(!online||map.getLayer('bld'))return;
  if(!map.getSource('ofm'))map.addSource('ofm',{type:'vector',url:'https://tiles.openfreemap.org/planet'});
  const z=v=>['interpolate',['linear'],['zoom'],14,0,15,v];
  map.addLayer({id:'bld',type:'fill-extrusion',source:'ofm','source-layer':'building',minzoom:14,
-  filter:['!=',['get','hide_3d'],true],
+  filter:aptHide(),  // buildings replaced by the airport models are left out
   paint:{'fill-extrusion-color':bldColor(),
    'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
    'fill-extrusion-opacity':.9,'fill-extrusion-vertical-gradient':false}},'lines-case');styleBase();applyLight()}
@@ -972,6 +972,110 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
   draw('em',1,true,true);
   draw('ug',state.xr?1:.6,false,false); // Underground trains are not hidden by the ground, so they stay clearly visible
   gl.depthMask(true);gl.disable(gl.BLEND)}};
+// ── Taoyuan Airport: original procedural 3D models of the terminals, piers and control tower ──
+// Outlines from OpenStreetMap (© OpenStreetMap contributors, ODbL); roof shapes, heights and colours are simplified approximations, not survey data.
+// The OpenFreeMap extrusions of the same buildings are hidden (see aptHide) so the models replace them.
+const APT={C:[121.232,25.078],KX:111320*Math.cos(25.078*Math.PI/180),KY:110574,buf:null,n:0,key:'',
+ // OSM way id → outline as 1e-6 degree offsets from 121.2 E, 25.06 N
+ RAW:{1307659387:[23968,12345,25638,10570,29118,13168,28288,13971,28119,14156,27361,14980,25944,13880],9847873:[37337,22532,36863,22183,36732,22086,36156,21662,37530,20224,38086,20663,38205,20756,38656,21113],9847872:[32051,18382,31835,18213,31230,17739,31039,17589,31201,17435,31071,17340,31532,16863,31662,16728,32106,16269,32249,16382,32378,16248,33131,16838,33358,17015],256728254:[34172,20887,34088,20976,33940,21131,33915,21111,33226,20564,32754,20188,32221,19764,31619,19286,31102,18875,30977,18775,30311,18246,29731,17785,29158,17343,28679,16963,28244,16610,28468,16374,30619,18023,31438,18629,31520,18540,31684,18671,31537,18818],1366343649:[22661,12271,28141,16529,28244,16610,28468,16374,22883,12036],360536646:[36441,18522,36414,18541,36702,18760,36724,18736,36986,18942,36957,18971,37127,19104,37155,19076,37786,19573,37645,19728,38203,20179,38222,20397,38288,20441,38419,20542,38443,20519,38745,20510,39149,20819,39220,20744,39324,20824,39349,20798,39694,21071,39664,21102,39769,21179,39793,21150,40151,21432,40120,21463,40187,21512,40097,21602,40686,22061,40903,22139,41285,22445,41418,22288,40977,21964,40899,21781,40914,21709,40920,21678,40899,21566,40872,21512,40853,21473,40768,21409,40703,21398,40651,21390,40538,21393,40446,21418,40382,21457,39770,20989,39817,20936,39833,20917,39880,20864,39859,20847,39625,20659,39547,20742,39193,20457,39222,20424,39229,20417,39271,20370,39251,20355,38984,20146,38910,20232,38560,19960,38592,19922,38609,19903,38637,19870,38621,19857,38365,19655,38283,19748,37930,19450,37953,19427,38007,19373,37979,19351,37731,19155,37646,19239,37300,18963,37332,18930,37377,18883,37380,18876,37055,18630,37041,18585,37027,18501,36963,18421,36861,18357,36791,18354,36730,18351,36725,18351,36662,18358,36584,18367],256728255:[36584,18367,36137,18012,35470,17483,35414,17439,34906,17036,34343,16590,33745,16116,33221,15700,32664,15258,32100,14811,31544,14370,30993,13933,30848,13818,30646,14026,33027,15895,32956,15968,32980,15989,32976,16044,33495,16450,33658,16588,33764,16467,33861,16542,33893,16517,34018,16616,33992,16644,34060,16695,34048,16710,34271,16880,34309,16840,35856,18069,35817,18102,35933,18186,35968,18156,36441,18522],256728256:[38782,24494,38743,24536,38702,24581,38452,24388,38401,24422,38335,24447,38236,24475,38132,24464,38060,24430,38036,24419,37968,24358,37937,24274,37944,24201,37664,23985,37605,23939,37625,23914,37672,23858,37334,23590,37244,23677,37010,23494,36961,23456,36995,23416,37035,23370,36683,23099,36606,23180,36364,22987,36326,22957,36364,22915,36403,22873,36049,22602,35975,22686,35749,22498,35701,22457,35730,22423,35765,22382,35414,22106,35337,22181,35122,22010,35063,21963,35095,21926,35183,21824,34576,21352,34487,21408,34382,21436,34335,21433,34289,21430,34176,21383,34108,21324,34077,21269,34052,21174,34060,21082,34088,20976,34172,20887,35540,21953,35656,21830,36262,22317,36536,22298,36662,22394,36696,22881],618029527:[31520,18540,31835,18213,31230,17739,31039,17589,30619,18023,31438,18629],256728260:[33495,16450,33131,16838,32378,16248,32783,15835,32956,15968,32980,15989,32976,16044],758856661:[34086,19338,34128,19347,34246,19452,34259,19481,34240,19512,34153,19591,34127,19589,33900,19406,33737,19584,34034,19825,34149,19863,34170,19863,34223,19796,34211,19785,34224,19772,34237,19781,34533,19472,34535,19453,34533,19431,34239,19199,34198,19179,34162,19176,34069,19177,34098,19199,34117,19228,34124,19262,34119,19295,34101,19325],758856662:[33737,19584,33393,19311,33572,19137,33900,19406],758856659:[34001,19364,34039,19362,34073,19348,34086,19338,34101,19325,34119,19295,34124,19262,34117,19228,34098,19199,34069,19177,34033,19166,33998,19165,33964,19175,33936,19193,33915,19219,33904,19250,33905,19282,33917,19312,33938,19337,33967,19355],256728261:[38086,20663,38205,20756,38419,20542,38288,20441]}};
+APT.HIDE=Object.keys(APT.RAW).map(Number);
+const aptRing=id=>{const a=APT.RAW[id],R=[];for(let i=0;i<a.length;i+=2)R.push([(121.2+a[i]/1e6-APT.C[0])*APT.KX,(25.06+a[i+1]/1e6-APT.C[1])*APT.KY]);
+ let s=0;for(let i=0;i<R.length;i++){const p=R[i],q=R[(i+1)%R.length];s+=p[0]*q[1]-q[0]*p[1]}
+ if(s<0)R.reverse();  // counter-clockwise
+ return R.filter((p,i)=>{const a=R[(i+R.length-1)%R.length],b=R[(i+1)%R.length];  // drop duplicate and collinear points
+  return Math.abs((p[0]-a[0])*(b[1]-a[1])-(p[1]-a[1])*(b[0]-a[0]))>.5})};
+// Ear clipping for flat roofs (the piers have concave outlines with gate bumps)
+function aptTri(R){const idx=R.map((_,i)=>i),out=[],cr=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+ for(let guard=0;idx.length>3&&guard<4000;guard++){let cut=false;
+  for(let i=0;i<idx.length;i++){const ia=idx[(i+idx.length-1)%idx.length],ib=idx[i],ic=idx[(i+1)%idx.length],a=R[ia],b=R[ib],c=R[ic];
+   if(cr(a,b,c)<=0)continue;let ok=true;
+   for(const j of idx){if(j===ia||j===ib||j===ic)continue;const p=R[j];if(cr(a,b,p)>=0&&cr(b,c,p)>=0&&cr(c,a,p)>=0){ok=false;break}}
+   if(ok){out.push([ia,ib,ic]);idx.splice(i,1);cut=true;break}}
+  if(!cut)break}
+ if(idx.length===3)out.push(idx.slice());return out}
+// Offset a ring outward by d metres (mitred corners, capped so sharp corners do not spike)
+const aptOff=(R,d)=>R.map((p,i)=>{const a=R[(i+R.length-1)%R.length],b=R[(i+1)%R.length];
+ const n=(u,v)=>{const x=v[0]-u[0],y=v[1]-u[1],l=Math.hypot(x,y)||1;return[y/l,-x/l]},n1=n(a,p),n2=n(p,b),k=Math.max(.5,1+n1[0]*n2[0]+n1[1]*n2[1]);
+ return[p[0]+(n1[0]+n2[0])/k*d,p[1]+(n1[1]+n2[1])/k*d]});
+// Palette: warm white and pale blue glass by day theme, muted blue-greys in the dark theme
+const aptPal=()=>{const d=dark(),h=v=>hex(v);return d?
+ {roof:h('#3c4a51'),wall:h('#36444b'),trim:h('#2c383e'),glass:h('#2d5874'),glass2:h('#264b63'),band:h('#2f6a94'),white:h('#4a585f')}:
+ {roof:h('#f6f0e9'),wall:h('#eeeae5'),trim:h('#d8d1c8'),glass:h('#93bfdc'),glass2:h('#7aa9cc'),band:h('#7fb2d9'),white:h('#f5f4f1')}};
+function aptBuild(){
+ const k=EV+'|'+terrainOn()+'|'+dark();if(k===APT.key&&APT.buf)return;APT.key=k;
+ let G0=0;if(terrainOn()){try{const v=map.queryTerrainElevation(APT.C);if(v!=null&&isFinite(v))G0=v+camElev()}catch(e){}}
+ const P=aptPal(),mb=new MB(1<<17),LL=(x,y)=>[APT.C[0]+x/APT.KX,APT.C[1]+y/APT.KY];
+ const V=(p,z)=>{const g=LL(p[0],p[1]);return mb.v(g[0],g[1],G0+z)};
+ const quad=(a,b,c,d,col)=>mb.quad(a,b,c,d,col);
+ // Walls in horizontal bands [z0, z1, colour]; a band may lean outward (top edge offset by `lean` metres)
+ const walls=(R,bands)=>{for(const [z0,z1,col,lean] of bands){const T=lean?aptOff(R,lean):R;
+   for(let i=0;i<R.length;i++){const j=(i+1)%R.length;quad(V(R[i],z0),V(R[j],z0),V(T[j],z1),V(T[i],z1),col)}}};
+ const cap=(R,z,col)=>{for(const [a,b,c] of aptTri(R))quad(V(R[a],z),V(R[b],z),V(R[c],z),V(R[c],z),col)};
+ // Rotated local frame: u along the axis at angle t (radians from east), v across it
+ const frame=(c,t)=>(u,v)=>[c[0]+u*Math.cos(t)-v*Math.sin(t),c[1]+u*Math.sin(t)+v*Math.cos(t)];
+ const obb=(R,t)=>{let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;for(const p of R){const u=p[0]*Math.cos(t)+p[1]*Math.sin(t),v=-p[0]*Math.sin(t)+p[1]*Math.cos(t);u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)}
+  const uc=(u0+u1)/2,vc=(v0+v1)/2;return{c:[uc*Math.cos(t)-vc*Math.sin(t),uc*Math.sin(t)+vc*Math.cos(t)],Lu:u1-u0,Lv:v1-v0}};
+ // A curved roof over a rectangle with glass walls set back underneath it: h(u,v) is the roof height, col(i,j) the colour of each roof panel
+ const shell=(c,t,Lu,Lv,h,o)=>{const F=frame(c,t),nu=o.nu,nv=o.nv,U=i=>-Lu/2+Lu*i/nu,W=j=>-Lv/2+Lv*j/nv;
+  for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const a=[U(i),W(j)],b=[U(i+1),W(j)],cc=[U(i+1),W(j+1)],d=[U(i),W(j+1)];
+   quad(V(F(...a),h(...a)),V(F(...b),h(...b)),V(F(...cc),h(...cc)),V(F(...d),h(...d)),o.col(i,j))}
+  // Fascia: the roof's edge, 1.4 m thick, all the way round
+  const edge=[];for(let i=0;i<nu;i++)edge.push([U(i),-Lv/2]);for(let j=0;j<nv;j++)edge.push([Lu/2,W(j)]);for(let i=nu;i>0;i--)edge.push([U(i),Lv/2]);for(let j=nv;j>0;j--)edge.push([-Lu/2,W(j)]);
+  for(let i=0;i<edge.length;i++){const a=edge[i],b=edge[(i+1)%edge.length];quad(V(F(...a),h(...a)-1.4),V(F(...b),h(...b)-1.4),V(F(...b),h(...b)),V(F(...a),h(...a)),P.white)}
+  // Glass walls set back `inset` metres, their top following the roof; a solid plinth at the bottom
+  const s=o.inset,Lu2=Lu/2-s,Lv2=Lv/2-s,wall=[];const n2=Math.max(nu,nv);
+  for(let i=0;i<n2;i++)wall.push([-Lu2+2*Lu2*i/n2,-Lv2]);for(let i=0;i<n2;i++)wall.push([Lu2,-Lv2+2*Lv2*i/n2]);for(let i=n2;i>0;i--)wall.push([-Lu2+2*Lu2*i/n2,Lv2]);for(let i=n2;i>0;i--)wall.push([-Lu2,-Lv2+2*Lv2*i/n2]);
+  for(let i=0;i<wall.length;i++){const a=wall[i],b=wall[(i+1)%wall.length],ha=h(...a)-1.4,hb=h(...b)-1.4;
+   quad(V(F(...a),0),V(F(...b),0),V(F(...b),o.plinth),V(F(...a),o.plinth),P.wall);
+   quad(V(F(...a),o.plinth),V(F(...b),o.plinth),V(F(...b),hb),V(F(...a),ha),i%2?P.glass:P.glass2)}};
+ // Surface of revolution for the tower: profile [[radius, height, colour], …] from the ground up
+ const lathe=(c,prof,seg=32)=>{const pt=(r,a)=>[c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)];
+  for(let k=0;k<prof.length-1;k++){const [r0,z0,col]=prof[k],[r1,z1]=prof[k+1];
+   for(let s=0;s<seg;s++){const a0=2*Math.PI*s/seg,a1=2*Math.PI*(s+1)/seg;quad(V(pt(r0,a0),z0),V(pt(r0,a1),z0),V(pt(r1,a1),z1),V(pt(r1,a0),z1),col)}}
+  const [rt,zt]=prof[prof.length-1];for(let s=0;s<seg;s++){const a0=2*Math.PI*s/seg,a1=2*Math.PI*(s+1)/seg;quad(V(c,zt),V(pt(rt,a0),zt),V(pt(rt,a1),zt),V(pt(rt,a1),zt),P.white)}};
+ const deg=Math.PI/180;
+ // Piers (concourses): three storeys with two ribbons of glass, a parapet and a skylight along the spine
+ const pier=(id,H=17)=>{const R=aptRing(id);
+  walls(R,[[0,3,P.wall],[3,8,P.glass],[8,10,P.wall],[10,15,P.glass2],[15,H,P.white]]);cap(R,H,P.roof);
+  const t=41*deg,b=obb(R,t),F=frame(b.c,t),L=b.Lu*.86,S=[F(-L/2,-3),F(L/2,-3),F(L/2,3),F(-L/2,3)];
+  walls(S,[[H,H+1.6,P.band]]);cap(S,H+1.6,P.glass)};
+ [360536646,256728256,256728254,256728255].forEach(id=>pier(id));
+ pier(1366343649,19);
+ // Terminal 1: rectangular hall under a saddle roof that rises towards both ends of its long facades, ribbed front to back
+ {const t=41*deg,b=obb(aptRing(9847873),t);
+  shell(b.c,t,b.Lu,b.Lv,(u,v)=>21+11*Math.pow(2*v/b.Lv,2)+2.5*(1-Math.pow(2*u/b.Lu,2)),{nu:10,nv:26,inset:7,plinth:5,col:(i,j)=>j%2?P.roof:P.trim})}
+ // Terminal 2: four-storey hall, upper glass leaning outward, flat roof with a large sloped glass skylight
+ {const R=aptRing(9847872);walls(R,[[0,5,P.wall],[5,22,P.glass,4],]);const T=aptOff(R,4);walls(T,[[22,25,P.white]]);cap(T,25,P.roof);
+  const t=131*deg,b=obb(R,t),F=frame(b.c,t),S=[F(-b.Lu*.36,-b.Lv*.26),F(b.Lu*.36,-b.Lv*.26),F(b.Lu*.36,b.Lv*.26),F(-b.Lu*.36,b.Lv*.26)];
+  walls(S,[[25,26,P.white],[26,32,P.glass,-4]]);cap(aptOff(S,-4),32,P.glass2)}
+ [618029527,256728260].forEach(id=>{const R=aptRing(id);walls(R,[[0,4,P.wall],[4,18,P.glass],[18,20,P.white]]);cap(R,20,P.roof)});
+ // Terminal 3: wave roof about 414 × 242 m (crests running across the hall), arched slightly higher in the middle
+ {const t=40*deg,b=obb(aptRing(1307659387),t),Lu=Math.min(414,b.Lu),Lv=Math.min(242,b.Lv),k=14;
+  shell(b.c,t,Lu,Lv,(u,v)=>27+8*(1-Math.pow(2*v/Lv,2))+3.2*(.5-.5*Math.cos(2*Math.PI*k*(u/Lu+.5))),{nu:k*6,nv:14,inset:12,plinth:4,col:(i,j)=>Math.floor(i/3)%2?P.roof:P.trim})}
+ // Air traffic control tower (65 m including the antenna) and its operations building
+ {const R=aptRing(758856661);walls(R,[[0,3,P.wall],[3,7,P.glass],[7,8.5,P.wall],[8.5,12,P.glass2],[12,14,P.white]]);cap(R,14,P.roof);
+  const R2=aptRing(758856662);walls(R2,[[0,9,P.wall],[9,10,P.trim]]);cap(R2,10,P.roof);
+  // Link between Terminal 1 and its north pier: an upper-level bridge. OSM tags it building:min_level=100 (a typo for 1), which makes OpenFreeMap draw a box from 11 m up to 366 m
+  const B=aptRing(256728261);walls(B,[[3.7,6,P.wall],[6,12,P.glass],[12,14.6,P.white]]);cap(B,14.6,P.roof);cap(B,3.7,P.trim);
+  const T=aptRing(758856659);let cx=0,cy=0;for(const p of T){cx+=p[0];cy+=p[1]}const c=[cx/T.length,cy/T.length];
+  lathe(c,[[7,0,P.white],[5.6,38,P.white],[5.6,40,P.band],[6.2,41.5,P.white],[9.5,45,P.band],[10,46.5,P.white],[10.3,48,P.band],[10.6,49.5,P.white],[10.6,50.5,P.glass2],[11.6,54,P.white],[11.6,55.5,P.band],[11.2,56.5,P.white],[8,58.5,P.white],[3.2,59,P.white],[3.2,61,P.trim],[.5,61,P.trim],[.35,65,P.trim]])}
+ const f=mb.f32;APT.n=f.length/6;const gl=R3.gl;if(!gl)return;if(!APT.buf)APT.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,APT.buf);gl.bufferData(gl.ARRAY_BUFFER,f,gl.STATIC_DRAW)}
+// Hide the OpenFreeMap boxes of the modelled buildings (OpenFreeMap feature ids are the OSM id × 10 plus a type digit)
+const aptHide=()=>['all',['!=',['get','hide_3d'],true],['!',['in',['floor',['/',['id'],10]],['literal',APT.HIDE]]]];
+const APT3D={id:'apt3d',type:'custom',renderingMode:'3d',
+ onAdd(){},
+ render(gl,matrix){const z=map.getZoom();if(!state.is3d||z<13.8||!R3.prog)return;
+  const b=map.getBounds();if(b.getWest()>121.26||b.getEast()<121.19||b.getSouth()>25.1||b.getNorth()<25.05)return;
+  aptBuild();if(!APT.n)return;
+  const M=matrix,m=new Float32Array(16);for(let i=0;i<16;i++)m[i]=M[i];
+  const dz=terrainOn()?-camElev()*MPU(map.getCenter().lat):0;for(let r=0;r<4;r++)m[12+r]=M[r]*ORG[0]+M[4+r]*ORG[1]+M[8+r]*dz+M[12+r];
+  const a=Math.min(1,(z-13.8)/.6)*(state.xr?.25:1);
+  gl.useProgram(R3.prog);gl.uniformMatrix4fv(R3.loc.m,false,m);gl.uniform3fv(R3.loc.l,SUNL.k);gl.uniform1f(R3.loc.a,a);
+  gl.bindBuffer(gl.ARRAY_BUFFER,APT.buf);gl.enableVertexAttribArray(R3.loc.p);gl.vertexAttribPointer(R3.loc.p,3,gl.FLOAT,false,24,0);
+  gl.enableVertexAttribArray(R3.loc.c);gl.vertexAttribPointer(R3.loc.c,3,gl.FLOAT,false,24,12);
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(a>=1);
+  if(a<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
+  gl.drawArrays(gl.TRIANGLES,0,APT.n);gl.depthMask(true);gl.disable(gl.BLEND)}};
 // Shared station direction: at each station take the two segments pointing most nearly opposite and use their average direction as the normal for both ends' edges
 function nodeTangents(){const at=new Map();
  for(const s of NET.segs){const g=segGeo(s);if(g.len<.01)continue;for(const [n,end] of[[s.a,0],[s.b,1]]){if(!at.has(n))at.set(n,[]);at.get(n).push({g,end})}}
@@ -1091,7 +1195,7 @@ function addLayers(){const k=ck(),dk=dark(),fc=f=>({type:'geojson',data:{type:'F
  map.addLayer({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
   'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6,'circle-opacity':fade,'circle-stroke-opacity':fade}});
  // 3D viaducts, tunnel portals and trains (WebGL meshes)
- map.addLayer(RAIL3D)}
+ map.addLayer(RAIL3D);map.addLayer(APT3D)}  // then the Taoyuan Airport models
 
 function labelList(){const labs=[],ord={tra:0,thsr:1,mrt:2};
  const list=NET.stations.map((s,i)=>i).sort((a,b)=>ord[NET.stations[a].sys]-ord[NET.stations[b].sys]);
