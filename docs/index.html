@@ -537,11 +537,14 @@ function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sy
 // 車輛資訊：車型、編組、車次、起訖、即時速度、下一站、進度
 const TYPEN={thsr:'高鐵 700T',emu3000:'EMU3000 城際電聯車',puyuma:'普悠瑪（TEMU2000）',taroko:'太魯閣（TEMU1000）',pp:'推拉式自強號',tze:'自強號電聯車',chu:'莒光號（機車頭牽引）',fu:'復興號（機車頭牽引）',local:'區間車電聯車',
  mrt:'高運量電聯車',wenhu:'中運量電聯車（文湖線）',circ:'中運量電聯車（環狀線）',krtc:'高雄捷運電聯車',lrt:'輕軌列車',tymc:'機場捷運電聯車',tmrt:'台中捷運電聯車',sanying:'三鶯線電聯車'};
+// 捷運沒有車次號碼（TDX 捷運時刻表只有發車時刻）：改顯示同一條線、同一方向、同一終點的今日第幾班
+function runNo(T){if(T._run)return T._run;const same=TRIPS.filter(x=>x.ln===T.ln&&x.dir===T.dir&&x.term===T.term).sort((a,b)=>a.start-b.start);
+ return T._run=`往${T.term} 今日第 ${same.indexOf(T)+1} 班（共 ${same.length} 班）`}
 function vehInfo(T){const el=$('#veh');if(!el)return;const t=state.t,w=where(T,t),S=T.stops,nm=k=>NET.stations[S[k].i].name,C=consist(T),ty=typeOf(T);
  let v=0;if(w&&w.at<0){const w2=where(T,t+.05);if(w2&&w2.p&&w.p)v=Math.round(hav(w.p,w2.p)/.05*60)}
  const k=w?(w.at>=0?w.at:w.next):(t<T.start?0:S.length-1),done=S.filter(s=>s.d<t).length;
  const rows=[['車型',(T.sys==='tra'&&T.vt?T.vt+'　':'')+(TYPEN[ty]||ty)],['編組',`${C.cars.length} 節 · 全長 ${Math.round(C.tot*1000)} 公尺`],
-  ['車次',T.num?T.num+' 次':(T.kind&&T.kind!=='捷運'?T.kind:'—')],['起訖',`${T.orig} ${fmt(T.start)} → ${T.term} ${fmt(T.end)}`],
+  [T.num?'車次':'班次',T.num?T.num+' 次':(T.kind&&T.kind!=='捷運'?T.kind+' · ':'')+runNo(T)],['起訖',`${T.orig} ${fmt(T.start)} → ${T.term} ${fmt(T.end)}`],
   ['速度',!w?'—':w.at>=0?'停靠中':`約 ${v} 公里／時`],['下一站',!w?'—':w.at>=0&&w.at<S.length-1?`${nm(w.at+1)} ${fmt(S[w.at+1].a)} 到`:w.at<0?`${nm(k)} ${fmt(S[k].a)} 到`:'終點'],
   ['進度',`第 ${Math.min(S.length,Math.max(1,done))}／${S.length} 站`]];
  el.innerHTML=rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}
