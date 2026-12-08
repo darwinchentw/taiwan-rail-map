@@ -1001,13 +1001,17 @@ function normalize(raw, dem, grades) {
       const f = fs.find(f => f.ServiceDay && +f.ServiceDay[dow] === 1) || fs[0];
       const hw = (f?.Headways || []).map(h => ({ s: hm(h.StartTime), e: hm(h.EndTime), step: Math.max(2, ((+h.MinHeadwayMins || 0) + (+h.MaxHeadwayMins || +h.MinHeadwayMins || 6)) / 2) })).filter(h => h.s != null && h.e != null);
       if (!hw.length) { const ot = f?.OperationTime; hw.push({ s: hm(ot?.StartTime) ?? 360, e: hm(ot?.EndTime) ?? 1440, step: 6 }); warn.push(`${op} ${x.r.RouteID || x.r.LineID} 沒有班距資料，以 6 分鐘推算`); }
-      for (const h of hw) {
-        const e = h.e <= h.s ? h.e + 1440 : h.e;
-        const off = (((x.phase || 0) * h.step - (x.lag || 0)) % h.step + h.step) % h.step;
-        // 換班距時段的交界：新時段第一班和上一時段最後一班至少隔一個班距（不會兩列車幾秒內接連從同一月台出發）
-        let t0 = h.s + off; if (x.lastT != null && t0 < x.lastT + h.step) t0 = x.lastT + h.step;
-        for (; t0 < e; t0 += h.step, x.lastT = t0 - h.step)
-          mkTrip('mrt', kindOf(x), null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
+      // 各時段的班距可能重疊（全天一段、尖峰另一段更密）：合成一條連續的發車序列，任何時刻用涵蓋那一刻的時段裡最短的班距，
+      // 不會在時段交界兩列車幾秒內接連發車，也不會漏掉尖峰加密的班次
+      const W = hw.map(h => ({ s: h.s, e: h.e <= h.s ? h.e + 1440 : h.e, step: h.step })).sort((a, b) => a.s - b.s);
+      const stepAt = t => { let m = Infinity; for (const w of W) if (w.s <= t + 1e-9 && t < w.e - 1e-9) m = Math.min(m, w.step); return m; };
+      const offOf = step => (((x.phase || 0) * step - (x.lag || 0)) % step + step) % step;
+      let t0 = W.length ? W[0].s + offOf(W[0].step) : Infinity; const END = Math.max(...W.map(w => w.e));
+      for (let guard = 0; t0 < END && guard < 2000; guard++) {
+        const st = stepAt(t0);
+        if (!isFinite(st)) { const nx = W.find(w => w.s > t0); if (!nx) break; t0 = nx.s + offOf(nx.step); continue; } // 兩個時段中間沒有班距資料：跳到下一個時段
+        mkTrip('mrt', kindOf(x), null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
+        t0 += st;
       }
     }
   }
