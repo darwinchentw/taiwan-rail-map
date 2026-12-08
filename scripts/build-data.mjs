@@ -500,10 +500,11 @@ class Net {
     }
     return edges;
   }
-  addPath(keys, polys, ln) {
+  addPath(keys, polys, ln, loop = false) {
     const P = polys.map(prepPoly);
     const ids = [...new Set(keys.map(k => this.idx.get(k)).filter(i => i != null))];
-    for (const [a, b] of this.lineEdges(ids)) {
+    const E = this.lineEdges(ids); if (loop && ids.length > 2) E.push([ids[ids.length - 1], ids[0]]); // 環狀線：最後一站接回第一站
+    for (const [a, b] of E) {
       if (a === b) continue;
       const k = a < b ? a + '-' + b : b + '-' + a;
       if (this.segIdx.has(k)) continue;
@@ -784,7 +785,7 @@ function normalize(raw, dem, grades) {
       return metroLn.get(k);
     };
     for (const sol of arr(raw[`metro-${op}-stationofline`], 'StationOfLines'))
-      net.addPath([...(sol.Stations || [])].sort(bySeq).map(s => pre + s.StationID), shapes.get(sol.LineID) || [], lineIdx(sol.LineID));
+      net.addPath([...(sol.Stations || [])].sort(bySeq).map(s => pre + s.StationID), shapes.get(sol.LineID) || [], lineIdx(sol.LineID), op === 'KLRT' && sol.LineID === 'C'); // 高雄環狀輕軌是一整圈
     raw[`_lineIdx_${op}`] = lineIdx;
   }
 
@@ -884,7 +885,9 @@ function normalize(raw, dem, grades) {
       for (const stops of pick.res) {
         if (stops.length < 3 && stops[0].key !== pre + pick.order[0][0]) { short++; continue; } // 中途冒出來只跑一站的零碎時刻：多半是對不上的資料，不畫
         if (dest && !st.has(dest) && stops[stops.length - 1].key === pre + lastId && net.idx.has(pre + dest)) stops.push({ key: pre + dest, t: stops[stops.length - 1].t + 2 });
-        mkTrip('mrt', '捷運', null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
+        // 淡海輕軌：經過台北海洋大學、沙崙、淡水漁人碼頭的是藍海線，其餘是綠山線
+        const kind = op === 'NTDLRT' ? (stops.some(x => /台北海洋大學|沙崙$|漁人碼頭/.test(net.stations[net.idx.get(x.key)]?.name || '') && !/濱海沙崙/.test(net.stations[net.idx.get(x.key)]?.name || '')) ? '藍海線' : '綠山線') : '捷運';
+        mkTrip('mrt', kind, null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
         made++;
       }
     }

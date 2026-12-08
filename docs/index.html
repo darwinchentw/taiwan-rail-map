@@ -386,7 +386,7 @@ const fmtS=m=>fmt(m)+':'+pad(Math.floor((m*60)%60));
 const nowMin=()=>{const d=new Date();return(d.getUTCHours()*60+d.getUTCMinutes()+d.getUTCSeconds()/60+480)%1440};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
-const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+(T.kind&&T.kind!=='捷運'?' '+T.kind:' 列車'):(T.kind+(T.num?' '+T.num+' 次':''));
+const title=T=>T.sys==='mrt'?(/線$/.test(T.kind||'')?lineName(T).replace(/\s.*$/,'')+' '+T.kind:lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+(T.kind&&T.kind!=='捷運'?' '+T.kind:' 列車')):(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
 const state={fm:'position',light:false,terrain:false,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
