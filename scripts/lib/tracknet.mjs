@@ -138,11 +138,13 @@ export class TrackNet {
     // 捷運、輕軌：OSM 常只在一股標停車點（台中捷運北屯總站、舊社），另一股就永遠不會被選到，兩個方向擠在同一股對撞。
     // 有停車點時，車站 25 公尺內其他沒有停車點的同類型股道也各取最近一點當候選
     if (list.length && ty === 'm') {
+      // 同名但其實是別條線的停車點（淡海輕軌紅樹林配到北捷紅樹林的月台，132 公尺外）：搜尋範圍放大到比最近的同名停車點近 30 公尺
+      const R = Math.min(0.15, Math.max(0.025, Math.min(...list.map(c => c.d)) - 0.03));
       const have = new Set(list.map(c => c.L)), x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), add = new Map();
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
         if (have.has(L) || this.links[L].ty !== ty || this.links[L].yard || this.links[L].cross) continue;
         const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy || 1e-12;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > 0.025) continue;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > R) continue;
         const s = s0 + Math.sqrt(L2) * u, old = add.get(L);
         if (!old || d < old.d) add.set(L, { L, s, p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], key: 'S' + L + ':' + s.toFixed(4), d, alt: false });
       }
