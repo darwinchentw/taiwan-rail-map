@@ -232,5 +232,18 @@ export function solveGrades(osm, dem, log = console.log) {
     }
     return best;
   }
-  return { ways: W, heightAt, ground };
+  // 同一點附近所有符合條件的軌道（每條軌道取最近的一點）：上下疊在一起的車站股道（例如古亭、中正紀念堂兩線上下層）會有好幾個
+  function heightsAt(p, dir, ty, tol = 1.5) {
+    const cx = Math.floor(p[0] / CS), cy = Math.floor(p[1] / CS), per = new Map();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [w, k] of sg.get((cx + i) + ',' + (cy + j)) || []) {
+      if (ty && w.ty !== ty) continue;
+      const o = w.out, a = o.co[k - 1], b = o.co[k], dx = (b[0] - a[0]) * KX, dy = (b[1] - a[1]) * KY, L2 = dx * dx + dy * dy; if (!L2) continue;
+      if (dir) { const L = Math.sqrt(L2); if (Math.abs((dx * dir[0] + dy * dir[1]) / L) < 0.8) continue; }
+      const t = Math.max(0, Math.min(1, (((p[0] - a[0]) * KX) * dx + ((p[1] - a[1]) * KY) * dy) / L2));
+      const d = Math.hypot((a[0] - p[0]) * KX + dx * t, (a[1] - p[1]) * KY + dy * t) * 1000;
+      if (d < tol && (!per.has(w) || d < per.get(w).d)) per.set(w, { d, h: o.h[k - 1] + (o.h[k] - o.h[k - 1]) * t, g: o.g[k - 1] + (o.g[k] - o.g[k - 1]) * t, st: w.st });
+    }
+    return [...per.values()];
+  }
+  return { ways: W, heightAt, heightsAt, ground };
 }

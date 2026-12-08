@@ -54,9 +54,28 @@ function gradeProfile(r, grades, ty, dem) {
     orig.push(P.length); P.push(r.co[i]);
   }
   const H = [], G = []; let miss = 0;
+  // 每一點列出附近所有軌道的高度，再用動態規劃挑一串前後連續的高度：
+  // 上下疊在一起的股道（古亭、中正紀念堂這類兩線上下層的車站）如果每一點各自挑最近的，會在上下層之間跳來跳去
+  // 成本＝離軌道的水平距離（公尺）＋高度跳動超過坡度允許的部分 × 5
+  const C = P.map((p, i) => {
+    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = (b[0] - a[0]) * KX_, dy = (b[1] - a[1]) * KY_, L = Math.hypot(dx, dy) || 1, d = [dx / L, dy / L];
+    let c = grades.heightsAt(P[i], d, ty); if (!c.length) c = grades.heightsAt(P[i], d, null, 3); return c;
+  });
+  const pick = new Array(P.length).fill(null);
+  { let prev = null, prevI = -1; const back = [];
+    for (let i = 0; i < P.length; i++) {
+      const c = C[i]; if (!c.length) continue;
+      const gap = prevI < 0 ? 0 : Math.hypot((P[i][0] - P[prevI][0]) * KX_, (P[i][1] - P[prevI][1]) * KY_) * 1000, allow = 1 + gap * 0.05;
+      const cur = c.map(q => { if (!prev) return { q, cost: q.d, from: -1 };
+        let best = Infinity, from = -1; prev.forEach((r, k) => { const v = r.cost + Math.max(0, Math.abs(q.h - r.q.h) - allow) * 5; if (v < best) { best = v; from = k; } });
+        return { q, cost: best + q.d, from }; });
+      back.push({ i, cur }); prev = cur; prevI = i;
+    }
+    if (back.length) { let k = 0; const last = back[back.length - 1].cur; last.forEach((r, j) => { if (r.cost < last[k].cost) k = j; });
+      for (let m = back.length - 1; m >= 0 && k >= 0; m--) { const r = back[m].cur[k]; pick[back[m].i] = r.q; k = r.from; } }
+  }
   for (let i = 0; i < P.length; i++) {
-    const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = (b[0] - a[0]) * KX_, dy = (b[1] - a[1]) * KY_, L = Math.hypot(dx, dy) || 1;
-    const q = grades.heightAt(P[i], [dx / L, dy / L], ty) || grades.heightAt(P[i], [dx / L, dy / L], null, 3);
+    const q = pick[i];
     if (q) { H.push(q.h); G.push(q.g); } else { H.push(null); G.push(grades.ground(P[i])); miss++; }
   }
   // 少數取不到的點（例如路徑在道岔處稍微離開軌道）用前後內插
@@ -77,12 +96,13 @@ const OFFLINE = ARGS.has('--offline');
 const FULL = ARGS.has('--full');
 
 await loadDotEnv();
-const METRO = (process.env.METRO_OPERATORS || 'TRTC,KRTC').split(',').map(s => s.trim()).filter(Boolean);
+// 台北、高雄、新北（環狀線、三鶯線）、淡海輕軌、安坑輕軌、桃園機場捷運、台中捷運、高雄輕軌
+const METRO = (process.env.METRO_OPERATORS || 'TRTC,KRTC,NTMC,NTDLRT,NTALRT,TYMC,TMRT,KLRT').split(',').map(s => s.trim()).filter(Boolean);
 // 基礎（免費）會員每把金鑰每分鐘 5 次，所以每次呼叫間隔 13 秒
 const GAP_MS = +(process.env.TDX_GAP_MS || 13000);
 const STATIC_MAX_AGE = 7 * 86400e3;
 
-const OPN = { TRTC: '台北捷運', KRTC: '高雄捷運', TYMC: '桃園機場捷運', TMRT: '台中捷運', NTMC: '新北捷運', NTDLRT: '淡海輕軌', KLRT: '高雄輕軌', TRTCMG: '貓空纜車' };
+const OPN = { TRTC: '台北捷運', KRTC: '高雄捷運', TYMC: '桃園機場捷運', TMRT: '台中捷運', NTMC: '新北捷運', NTDLRT: '淡海輕軌', NTALRT: '安坑輕軌', KLRT: '高雄輕軌', TRTCMG: '貓空纜車' };
 
 // [檔名, 路徑, 更新頻率]
 const EP = [
@@ -719,6 +739,7 @@ const METRO_COL = {
   TRTC: { BR: '#c48c31', R: '#e3002c', G: '#008659', O: '#f8b61c', BL: '#0070bd', Y: '#ffdb00' },
   KRTC: { R: '#e20b65', O: '#f39a1e' },
   TYMC: { A: '#8246af' }, TMRT: { G: '#8cc540' }, NTDLRT: { V: '#e4007f' }, KLRT: { C: '#7cbd52' },
+  NTMC: { Y: '#fedb00', LB: '#7ec8e3' }, NTALRT: { K: '#c3b091' },
 };
 const normColor = (c, op, lineId) => {
   if (typeof c === 'string' && /^#?[0-9a-f]{6}$/i.test(c.trim())) return '#' + c.trim().replace('#', '').toLowerCase();
@@ -750,7 +771,9 @@ function normalize(raw, dem, grades) {
   const metroLn = new Map();
   for (const op of METRO) {
     const pre = `mrt:${op}:`;
-    for (const s of arr(raw[`metro-${op}-station`], 'Stations')) net.addStation(pre + s.StationID, zh(s.StationName), s.StationPosition, 'mrt', 3);
+    // 高雄輕軌的站名在 TDX 裡多了「站」字（例如「籬仔內站」），去掉；「車站」結尾的保留
+    const stName = s => { const n = zh(s.StationName).trim(); return op === 'KLRT' && /[^車]站$/.test(n) ? n.slice(0, -1) : n; };
+    for (const s of arr(raw[`metro-${op}-station`], 'Stations')) net.addStation(pre + s.StationID, stName(s), s.StationPosition, 'mrt', 3);
     const lineInfo = new Map(arr(raw[`metro-${op}-line`], 'Lines').map(l => [l.LineID, l]));
     const shapes = groupShapes(arr(raw[`metro-${op}-shape`], 'Shapes'));
     const lineIdx = id => {
@@ -823,6 +846,10 @@ function normalize(raw, dem, grades) {
       rev[rev.length - 1].d = rev[rev.length - 1].a;
       if (!seen.has(keyOf(rev))) { routes.push({ r: x.r, stops: rev, dir: 1 }); seen.add(keyOf(rev)); }
     }
+    // 機場捷運：中間有跳過車站的是直達車，其餘是普通車（只開一段的區間車也算普通車）
+    const full = new Map(); for (const x of routes) if (!full.has(x.r.LineID) || x.stops.length > full.get(x.r.LineID).length) full.set(x.r.LineID, x.stops.map(s => s.key));
+    const skips = x => { const F = full.get(x.r.LineID), I = x.stops.map(s => F.indexOf(s.key)); return I.some((v, j) => j && v >= 0 && I[j - 1] >= 0 && Math.abs(v - I[j - 1]) > 1); };
+    const kindOf = x => op === 'TYMC' ? (skips(x) ? '直達車' : '普通車') : '捷運';
     for (const x of routes) {
       const cand = freq.filter(f => f.RouteID === x.r.RouteID); const fs = cand.length ? cand : freq.filter(f => f.LineID === x.r.LineID);
       const f = fs.find(f => f.ServiceDay && +f.ServiceDay[dow] === 1) || fs[0];
@@ -831,7 +858,7 @@ function normalize(raw, dem, grades) {
       for (const h of hw) {
         const e = h.e <= h.s ? h.e + 1440 : h.e;
         for (let t0 = h.s; t0 < e; t0 += h.step)
-          mkTrip('mrt', '捷運', null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
+          mkTrip('mrt', kindOf(x), null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
       }
     }
   }
@@ -852,11 +879,11 @@ function normalize(raw, dem, grades) {
 //  2. 佔用資源：每條股道切成 100 公尺一格，整列車身（車長一半＋餘裕）壓到這一格的時段就算佔用，不分方向
 //  3. 接續：上一段停在哪一股、下一段就從那一股出發（gk === sk），沒有就盡量少換
 //  4. 一班一班依出發時刻排：每段挑不衝突的股道；怎麼挑都會撞到時，在前一個停靠站延後發車（待避，最多 10 分鐘）
-const DYN = { thsr: [.72, .9], emu3000: [.75, .8], puyuma: [.8, .85], taroko: [.8, .85], pp: [.5, .7], tze: [.6, .75], chu: [.35, .6], fu: [.35, .6], local: [.9, .9], mrt: [1, 1], wenhu: [1, 1.1], circ: [1, 1], krtc: [1, 1], lrt: [.9, 1] };
+const DYN = { thsr: [.72, .9], emu3000: [.75, .8], puyuma: [.8, .85], taroko: [.8, .85], pp: [.5, .7], tze: [.6, .75], chu: [.35, .6], fu: [.35, .6], local: [.9, .9], mrt: [1, 1], wenhu: [1, 1.1], circ: [1, 1], krtc: [1, 1], lrt: [.9, 1], tymc: [.9, 1], tmrt: [1, 1], sanying: [1, 1] };
 function trainType(T, lineName) {
   if (T.y === 'thsr') return 'thsr';
   if (T.y === 'tra') { const v = T.v || T.k || ''; return /3000/.test(v) ? 'emu3000' : /普悠瑪/.test(v) ? 'puyuma' : /太魯閣/.test(v) ? 'taroko' : /推拉/.test(v) ? 'pp' : /自強/.test(v) ? 'tze' : /莒光/.test(v) ? 'chu' : /復興/.test(v) ? 'fu' : 'local'; }
-  return /文湖/.test(lineName) ? 'wenhu' : /輕軌/.test(lineName) ? 'lrt' : /環狀/.test(lineName) ? 'circ' : /高雄/.test(lineName) ? 'krtc' : 'mrt';
+  return /文湖/.test(lineName) ? 'wenhu' : /輕軌/.test(lineName) ? 'lrt' : /環狀/.test(lineName) ? 'circ' : /三鶯/.test(lineName) ? 'sanying' : /機場/.test(lineName) ? 'tymc' : /台中|臺中/.test(lineName) ? 'tmrt' : /高雄/.test(lineName) ? 'krtc' : 'mrt';
 }
 // 和網頁 prof() 同一條公式：行駛 t 秒後走了全程的幾成
 function profFrac(ty, D, Ts, t) {
@@ -869,7 +896,7 @@ function profFrac(ty, D, Ts, t) {
 function dispatch(net, trips, paths) {
   const t0 = Date.now(), CELL = 0.1, PAD = 0.1, TB = 30; // 格子 100 公尺、時間餘裕 6 秒（派車和網頁用同一條行車曲線，可以抓緊一點） // 格子 100 公尺；時間餘裕 15 秒；時間索引每 5 分鐘一桶
   // 車長（公里）：和網頁 TYPES 的編組一致（節數 × 每節長）
-  const LEN = { thsr: 0.3, emu3000: 0.24, puyuma: 0.16, taroko: 0.16, pp: 0.28, tze: 0.18, chu: 0.2, fu: 0.14, local: 0.16, mrt: 0.141, wenhu: 0.055, circ: 0.088, krtc: 0.066, lrt: 0.034 };
+  const LEN = { thsr: 0.3, emu3000: 0.24, puyuma: 0.16, taroko: 0.16, pp: 0.28, tze: 0.18, chu: 0.2, fu: 0.14, local: 0.16, mrt: 0.141, wenhu: 0.055, circ: 0.088, krtc: 0.066, lrt: 0.034, tymc: 0.11, tmrt: 0.045, sanying: 0.04 };
   const segLen = net.segs.map(s => lengthOf(s.c));
   const res = new Map(); // 'L:格' → [{a, b, ti}]
   // 終點到站（end）和起點發車（start）在同一格重疊不算撞：多半是同一列車折返接下一班

@@ -366,7 +366,7 @@ const tAdj=(T,t)=>T.end>1440&&t<T.end-1440?t+1440:t;
 // 加減速：依車型的加速度、減速度（m/s²），由站間距離和行駛時間反推巡航速度，
 // 算出「加速→等速→減速」的位置。時間太緊做不到時，退回平滑曲線
 const DYN={thsr:[.72,.9],emu3000:[.75,.8],puyuma:[.8,.85],taroko:[.8,.85],pp:[.5,.7],tze:[.6,.75],chu:[.35,.6],fu:[.35,.6],
- local:[.9,.9],mrt:[1,1],wenhu:[1,1.1],circ:[1,1],krtc:[1,1],lrt:[.9,1]};
+ local:[.9,.9],mrt:[1,1],wenhu:[1,1.1],circ:[1,1],krtc:[1,1],lrt:[.9,1],tymc:[.9,1],tmrt:[1,1],sanying:[1,1]};
 function prof(T,D,Ts,t){if(D<=0||Ts<=0)return 1;
  const [a,b]=DYN[T.ty||(T.ty=typeOf(T))]||[.8,.8],k=(1/a+1/b)/2,disc=Ts*Ts-4*k*D;
  if(disc<0){const f=Math.max(0,Math.min(1,t/Ts));return f*f*(3-2*f)}
@@ -386,7 +386,7 @@ const fmtS=m=>fmt(m)+':'+pad(Math.floor((m*60)%60));
 const nowMin=()=>{const d=new Date();return(d.getUTCHours()*60+d.getUTCMinutes()+d.getUTCSeconds()/60+480)%1440};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
-const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+' 列車':(T.kind+(T.num?' '+T.num+' 次':''));
+const title=T=>T.sys==='mrt'?lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+(T.kind&&T.kind!=='捷運'?' '+T.kind:' 列車'):(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
 const state={fm:'position',light:false,terrain:false,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
@@ -571,11 +571,13 @@ const TYPES={
  local:{n:8,L:20,w:2.9,nose:['b',1.5],liv:'local',H:3.6},
  mrt:{n:6,L:23.5,w:3.18,nose:['b',1.2],liv:'mrt',H:3.5},wenhu:{n:4,L:13.7,w:2.65,nose:['b',1],liv:'mrt',H:3.3},
  circ:{n:4,L:22,w:3,nose:['m',2],liv:'mrt',H:3.5},krtc:{n:3,L:22,w:3,nose:['b',1.2],liv:'mrt',H:3.5},
- lrt:{n:5,L:6.8,w:2.65,nose:['m',1.5],liv:'lrt',H:3.4}};
+ lrt:{n:5,L:6.8,w:2.65,nose:['m',1.5],liv:'lrt',H:3.4},
+ tymc:{n:5,L:21.5,w:3,nose:['m',2.5],liv:'mrt',H:3.6},tmrt:{n:2,L:22,w:2.9,nose:['m',2],liv:'mrt',H:3.5},
+ sanying:{n:2,L:19.5,w:2.7,nose:['m',2],liv:'mrt',H:3.4}};
 const TIP={p:.2,m:.45,b:.75};
 function typeOf(T){if(T.sys==='thsr')return'thsr';
  if(T.sys==='tra'){const v=T.vt||T.kind;return/3000/.test(v)?'emu3000':/普悠瑪/.test(v)?'puyuma':/太魯閣/.test(v)?'taroko':/推拉/.test(v)?'pp':/自強/.test(v)?'tze':/莒光/.test(v)?'chu':/復興/.test(v)?'fu':'local'}
- const nm=lineName(T);return/文湖/.test(nm)?'wenhu':/輕軌/.test(nm)?'lrt':/環狀/.test(nm)?'circ':/高雄/.test(nm)?'krtc':'mrt'}
+ const nm=lineName(T);return/文湖/.test(nm)?'wenhu':/輕軌/.test(nm)?'lrt':/環狀/.test(nm)?'circ':/三鶯/.test(nm)?'sanying':/機場/.test(nm)?'tymc':/台中|臺中/.test(nm)?'tmrt':/高雄/.test(nm)?'krtc':'mrt'}
 // 編組：每節 {L 長度, liv 塗裝, front 前端車頭, rear 後端車頭}，第 0 節在最前面
 function consist(T){if(T.cs)return T.cs;const t=TYPES[typeOf(T)],cars=[];
  for(let i=0;i<t.n;i++){const isLoco=(t.loco&&i===0)||(t.loco==='both'&&i===t.n-1);

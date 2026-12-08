@@ -51,7 +51,7 @@ jobs:
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
-          METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC' }}
+          METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC,NTMC,NTDLRT,NTALRT,TYMC,TMRT,KLRT' }}
           CPSAT_MINUTES: '25'
           NODE_OPTIONS: '--max-old-space-size=6144'
 

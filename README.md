@@ -61,7 +61,7 @@
 ```
 TDX_CLIENT_ID=你的 Client Id
 TDX_CLIENT_SECRET=你的 Client Secret
-METRO_OPERATORS=TRTC,KRTC
+METRO_OPERATORS=TRTC,KRTC,NTMC,NTDLRT,NTALRT,TYMC,TMRT,KLRT
 ```
 
 等號前後不要加空白。
@@ -181,7 +181,7 @@ npm run serve
 
 ## 之後想調整
 
-- **加其他捷運系統**：在 GitHub repo 的 **Settings › Secrets and variables › Actions › Variables** 新增變數 `METRO_OPERATORS`，值填例如 `TRTC,KRTC,TYMC,TMRT`（TYMC 桃園機捷、TMRT 台中捷運、NTDLRT 淡海輕軌、KLRT 高雄輕軌）。每多一個系統，每週多 6 次呼叫。
+- **捷運系統**：預設抓全部 8 個：TRTC 台北捷運、KRTC 高雄捷運、NTMC 新北捷運（環狀線、三鶯線）、NTDLRT 淡海輕軌、NTALRT 安坑輕軌、TYMC 桃園機場捷運、TMRT 台中捷運、KLRT 高雄輕軌。只想抓其中幾個，就在 GitHub repo 的 **Settings › Secrets and variables › Actions › Variables** 新增變數 `METRO_OPERATORS`，值填例如 `TRTC,KRTC`。注意：這個變數一設，就只會抓裡面列的系統。每個系統每週 6 次呼叫。
 - **修改地圖頁**：改 `docs/index.html`，在 GitHub Desktop 按 Commit，再按 **Push origin**，網站一兩分鐘後就會更新。
 - **即時誤點**：要升級成 TDX 銅級方案（每月 200 元），並加一個小後端，之後再做。
 
