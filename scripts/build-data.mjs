@@ -1257,7 +1257,10 @@ function dispatch(net, trips, paths) {
   for (const r of REC) {
     if (!r) continue; const T = trips[r.ti]; nSteps += r.steps.length;
     r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (!o) return; o.used = (o.used || 0) + 1; const nm = T.y + ' ' + stepName(st);
-      if (r.bad[j] > 0) { conflicts++; tally(diag.conflict, nm); } if (r.jmp.includes(j)) { jumps++; tally(diag.jump, nm); const P = r.opts[j - 1]?.[r.pick[j - 1]]; if ((diag.jumpEx ||= []).length < 40 && !diag.jumpEx.some(x => x.nm === nm && x.prev === P?.gk)) diag.jumpEx.push({ nm, prev: P?.gk, prevSeg: stepName(r.steps[j - 1]), sk: o.sk, avail: [...new Set((r.opts[j] || []).map(x => x.sk))] }); } });
+      if (r.bad[j] > 0) { conflicts++; tally(diag.conflict, nm);
+        if ((diag.conflictEx ||= []).filter(x => x.nm === nm).length < 2 && diag.conflictEx.length < 80) { const ln = t => net.lines[trips[t].ln]?.name + ' ' + (trips[t].k || '') + ' 往' + net.stations[trips[t].s[trips[t].s.length - 1][0]]?.name + ' ' + fmtT(trips[t].s[0][2]);
+          const ov = []; for (const [key, a, b, kind] of r.occ(st, o)) for (const e of overlapList(key, a, b, r.ti, kind)) if (ov.length < 3) ov.push({ other: ln(e.ti), cell: key, me: [fmtT(a), fmtT(b), kind], it: [fmtT(e.a), fmtT(e.b), e.kind] });
+          diag.conflictEx.push({ nm, me: ln(r.ti), ov }); } } if (r.jmp.includes(j)) { jumps++; tally(diag.jump, nm); const P = r.opts[j - 1]?.[r.pick[j - 1]]; if ((diag.jumpEx ||= []).length < 40 && !diag.jumpEx.some(x => x.nm === nm && x.prev === P?.gk)) diag.jumpEx.push({ nm, prev: P?.gk, prevSeg: stepName(r.steps[j - 1]), sk: o.sk, avail: [...new Set((r.opts[j] || []).map(x => x.sk))] }); } });
     for (const [k, h] of r.hl) { holds++; holdMin += h; maxHold = Math.max(maxHold, h); tally(diag.hold, T.y + ' ' + (net.stations[T.s[k][0]]?.name || '?')); }
   }
   for (const s of net.segs) for (const os of s.to || []) for (const o of os || []) { delete o._cells; delete o.sp; }
@@ -1282,8 +1285,9 @@ function dispatch(net, trips, paths) {
     try { fsSync.writeFileSync(CACHE_FILE, JSON.stringify({ version: VER, generated: new Date().toISOString(), trips: out })); } catch (e) { console.warn('  派車快照寫入失敗：' + e.message); }
     console.log(`  派車快照：沿用上次安排 ${cacheHit.size} 班，存下 ${Object.keys(out).length} 班`); }
   const top = m => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 80);
+  function fmtT(t) { t = ((t % 1440) + 1440) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + (t % 60).toFixed(1).padStart(4, '0'); }
   const bySys = m => Object.entries(m).reduce((o, [k, v]) => (o[k.split(' ')[0]] = (o[k.split(' ')[0]] || 0) + v, o), {});
-  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000, diag: { conflictBySys: bySys(diag.conflict), jumpBySys: bySys(diag.jump), holdBySys: bySys(diag.hold), conflict: top(diag.conflict), jump: top(diag.jump), hold: top(diag.hold), jumpEx: diag.jumpEx || [] } };
+  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000, diag: { conflictBySys: bySys(diag.conflict), jumpBySys: bySys(diag.jump), holdBySys: bySys(diag.hold), conflict: top(diag.conflict), jump: top(diag.jump), hold: top(diag.hold), jumpEx: diag.jumpEx || [], conflictEx: diag.conflictEx || [] } };
 }
 
 // ---------------------------------------------------------------- 主程式
