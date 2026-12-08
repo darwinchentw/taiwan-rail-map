@@ -135,6 +135,19 @@ export class TrackNet {
     // 同一條股道上有好幾個停車點（OSM 常標在月台兩端）：取中間（參考軌島：整列車停在月台股道正中間）
     let list = [...per.entries()].map(([L, l]) => { const s = l.reduce((t, x) => t + x.st.s, 0) / l.length, k = l.slice().sort((a, b) => a.d - b.d)[0];
       return { L, s, p: this.pointOn(L, s), key: l.length > 1 ? 'M' + L + ':' + s.toFixed(4) : k.st.key, d: k.d, alt: this.links[L].ty !== ty }; });
+    // 捷運、輕軌：OSM 常只在一股標停車點（台中捷運北屯總站、舊社），另一股就永遠不會被選到，兩個方向擠在同一股對撞。
+    // 有停車點時，車站 60 公尺內其他沒有停車點的同類型股道也各取最近一點當候選
+    if (list.length && ty === 'm') {
+      const have = new Set(list.map(c => c.L)), x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), add = new Map();
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
+        if (have.has(L) || this.links[L].ty !== ty || this.links[L].yard || this.links[L].cross) continue;
+        const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy || 1e-12;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > 0.06) continue;
+        const s = s0 + Math.sqrt(L2) * u, old = add.get(L);
+        if (!old || d < old.d) add.set(L, { L, s, p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], key: 'S' + L + ':' + s.toFixed(4), d, alt: false });
+      }
+      list.push(...add.values());
+    }
     if (!list.length) {
       const x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1);
       for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
