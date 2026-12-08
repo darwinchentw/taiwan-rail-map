@@ -69,6 +69,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .ch h2{margin:0;font-size:20px;line-height:1.2}
 .ch p{margin:2px 0 0;color:var(--mute);font-size:13px}
 .ch .x{position:absolute;right:6px;top:6px;border:0;background:none;width:40px;height:40px;font-size:20px;color:var(--mute)}
+.veh{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px}.veh dt{opacity:.65}.veh dd{margin:0;font-variant-numeric:tabular-nums}
 .st{padding:10px 16px;font-weight:500;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
 .st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
 .st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
@@ -520,6 +521,7 @@ function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(T.c)}"></span>
   <h2>${esc(title(T))}</h2><p>${esc(lineName(T))} · ${esc(dirName(T))}${T.sub?' · '+esc(T.sub):''}</p>
   <button class="x" aria-label="關閉">×</button></div>
+  <dl class="veh" id="veh"></dl>
   <div class="st"><span id="stat"></span><select id="fm" aria-label="跟車鏡頭">${FMODES.map(([k,n])=>`<option value="${k}"${k===state.fm?' selected':''}>${n}</option>`).join('')}</select></div>
   <ol class="list" style="--c:${esc(T.c)}">${T.stops.map((s,k)=>`<li data-k="${k}"><i></i><span>${esc(NET.stations[s.i].name)}</span><time>${fmt(k===0?s.d:s.a)}</time></li>`).join('')}</ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;
@@ -532,9 +534,20 @@ function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sy
   <div class="st"><span>即將發車</span><span style="color:var(--mute);font-size:13px">往後 90 分鐘</span></div><ol class="list" id="brd"></ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;tickCard()}
 
+// 車輛資訊：車型、編組、車次、起訖、即時速度、下一站、進度
+const TYPEN={thsr:'高鐵 700T',emu3000:'EMU3000 城際電聯車',puyuma:'普悠瑪（TEMU2000）',taroko:'太魯閣（TEMU1000）',pp:'推拉式自強號',tze:'自強號電聯車',chu:'莒光號（機車頭牽引）',fu:'復興號（機車頭牽引）',local:'區間車電聯車',
+ mrt:'高運量電聯車',wenhu:'中運量電聯車（文湖線）',circ:'中運量電聯車（環狀線）',krtc:'高雄捷運電聯車',lrt:'輕軌列車',tymc:'機場捷運電聯車',tmrt:'台中捷運電聯車',sanying:'三鶯線電聯車'};
+function vehInfo(T){const el=$('#veh');if(!el)return;const t=state.t,w=where(T,t),S=T.stops,nm=k=>NET.stations[S[k].i].name,C=consist(T),ty=typeOf(T);
+ let v=0;if(w&&w.at<0){const w2=where(T,t+.05);if(w2&&w2.p&&w.p)v=Math.round(hav(w.p,w2.p)/.05*60)}
+ const k=w?(w.at>=0?w.at:w.next):(t<T.start?0:S.length-1),done=S.filter(s=>s.d<t).length;
+ const rows=[['車型',(T.sys==='tra'&&T.vt?T.vt+'　':'')+(TYPEN[ty]||ty)],['編組',`${C.cars.length} 節 · 全長 ${Math.round(C.tot*1000)} 公尺`],
+  ['車次',T.num?T.num+' 次':(T.kind&&T.kind!=='捷運'?T.kind:'—')],['起訖',`${T.orig} ${fmt(T.start)} → ${T.term} ${fmt(T.end)}`],
+  ['速度',!w?'—':w.at>=0?'停靠中':`約 ${v} 公里／時`],['下一站',!w?'—':w.at>=0&&w.at<S.length-1?`${nm(w.at+1)} ${fmt(S[w.at+1].a)} 到`:w.at<0?`${nm(k)} ${fmt(S[k].a)} 到`:'終點'],
+  ['進度',`第 ${Math.min(S.length,Math.max(1,done))}／${S.length} 站`]];
+ el.innerHTML=rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}
 function tickCard(){
  if(state.sel!=null){const T=TRIPS[state.sel],t=tAdj(T,state.t),w=where(T,state.t),st=$('#stat');if(!st)return;
-  const S=T.stops,nm=k=>NET.stations[S[k].i].name;
+  const S=T.stops,nm=k=>NET.stations[S[k].i].name;vehInfo(T);
   if(!w)st.textContent=t<T.start?`尚未發車 · ${fmt(T.start)} 自${T.orig}開出`:`已抵達終點 ${T.term}`;
   else if(w.at>=0)st.textContent=w.at===S.length-1?`抵達終點 ${nm(w.at)}`:`停靠 ${nm(w.at)} · ${fmt(S[w.at].d)} 開`;
   else st.textContent=`行駛中 → ${nm(w.next)} ${fmt(S[w.next].a)} 到`;
@@ -734,7 +747,7 @@ const sysTy={tra:'r',thsr:'h',mrt:'m'};
 // 某點左右的高架軌道（橫向位置、高度），相鄰高架的橋面接成一整片用
 function elevNeighbors(p,d,ty,myId){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.floor(y/.1),nx=-d[1],ny=d[0];let L=null,R=null;
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const q of TRK.grid.get((cx+i)+','+(cy+j))||[]){
-  if(q[6]===myId||q[7]!==ty||Math.abs(q[4]*d[0]+q[5]*d[1])<.97)continue;
+  if(q[6]===myId||q[7]!==ty||Math.abs(q[4]*d[0]+q[5]*d[1])<.97||TRK.ways[q[6]]?.st==='u')continue; // 隧道裡的股道不算（橋面不往隧道那邊延伸）
   const dx=q[2]-q[0],dy=q[3]-q[1],L2=dx*dx+dy*dy,t=((x-q[0])*dx+(y-q[1])*dy)/L2;if(t<0||t>1)continue;
   const o=((q[0]+dx*t-x)*nx+(q[1]+dy*t-y)*ny)*1000,h=q[8]+(q[9]-q[8])*t;if(Math.abs(o)<1||Math.abs(o)>14)continue;
   if(o>0&&(L==null||o<L.o))L={o,h};if(o<0&&(R==null||o>R.o))R={o,h}}
@@ -753,6 +766,32 @@ function portalsOf(W){if(W._pt)return W._pt;const g=W.g,n=g.hv.length,out=[];
  if(W.st==='u')for(const e of[0,1]){const p=e?g.co[n-1]:g.co[0],nb=(TRK.ends.get(endKey(p))||[]).filter(([V])=>V!==W);
   if(nb.some(([V])=>V.st!=='u'))out.push({inw:e?-1:1,sb:e?g.len:0,p})}
  W.ugd=g.hv.map(v=>W.st==='u'||(v<-2&&W.st!=='e'));return W._pt=out}
+// 並排股道的洞口合併成一個（實際的雙線隧道是同一個洞口）：
+// OSM 上兩股的隧道起點常前後錯開十幾到幾十公尺；分開畫的話，先進洞那股的洞口和覆土會擋在另一股還在高架上的橋面前面（看起來像撞牆）。
+// 同方向進洞、橫向 14 公尺內、沿線 40 公尺內的洞口歸成一組，洞口放在最外面那一個；
+// 其他股從合併洞口到自己隧道起點的那一小段（原本是高架或地面）改當隧道：不畫橋面橋墩、軌道畫成地下、上面覆土（W.cov）
+let PGRP=null,PGRPn=-1;
+function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.length;
+ for(const W of TRK.ways){W.cov=null;W.covC=null}
+ const all=[];for(const W of TRK.ways)for(const P of portalsOf(W)){const g=W.g,x=Math.min(Math.max(P.sb,.001),g.len-.001),d=dirAt(g,x);all.push({...P,W,g,din:[d[0]*P.inw,d[1]*P.inw],hv:y=>hvAt(g,y)})}
+ const par=all.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i])),M=(A,B)=>[(B.p[0]-A.p[0])*KX*1000,(B.p[1]-A.p[1])*KY*1000];
+ const grid=new Map(),gk=p=>Math.floor(p[0]*KX/.05)+','+Math.floor(p[1]*KY/.05);all.forEach((P,i)=>{const k=gk(P.p);if(!grid.has(k))grid.set(k,[]);grid.get(k).push(i)});
+ all.forEach((A,i)=>{const [cx,cy]=gk(A.p).split(',').map(Number);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const j of grid.get((cx+a)+','+(cy+b))||[]){if(j<=i)continue;const B=all[j];
+  if(B.W.ty!==A.W.ty||A.din[0]*B.din[0]+A.din[1]*B.din[1]<.95)continue;const [dx,dy]=M(A,B),o=-dx*A.din[1]+dy*A.din[0],al=dx*A.din[0]+dy*A.din[1];
+  if(Math.abs(o)<=14&&Math.abs(al)<=40)par[f(j)]=f(i)}});
+ const G=new Map();all.forEach((P,i)=>{const r=f(i);if(!G.has(r))G.set(r,[]);G.get(r).push(P)});
+ PGRP=[];for(const mem of G.values()){
+  const F=mem.reduce((x,y)=>{const [dx,dy]=M(x,y);return dx*x.din[0]+dy*x.din[1]<0?y:x}); // 最外面（沿進洞方向最前面）的那一個
+  const nx=-F.din[1],ny=F.din[0];let lo=0,hi=0;
+  for(const P of mem){const [dx,dy]=M(F,P),o=(dx*nx+dy*ny)*(F.inw),al=dx*F.din[0]+dy*F.din[1];lo=Math.min(lo,o);hi=Math.max(hi,o);
+   if(P===F||al<1)continue;
+   // 這一股從合併洞口到自己隧道起點：沿著接在隧道起點的那條非隧道軌道往外量 al 公尺
+   for(const [V,ve] of TRK.ends.get(endKey(P.p))||[]){if(V===P.W||V.st==='u')continue;const L=Math.min(V.g.len,al/1000+.001);
+    (V.cov||(V.cov=[])).push(ve?[V.g.len-L,V.g.len]:[0,L]);(V.covC||(V.covC=[])).push(ve?[V.g.len-L+.002,V.g.len]:[0,L-.002]);break}}
+  PGRP.push({F,lo,hi,mem})}
+ return PGRP}
+// 區間相減：從 R（[起,迄] 的陣列）拿掉 C 裡的區間
+const cutRanges=(R,C)=>{if(!C||!C.length)return R;let out=R;for(const [c0,c1] of C){const nx=[];for(const [a,b] of out){if(c1<=a||c0>=b){nx.push([a,b]);continue}if(c0>a)nx.push([a,c0]);if(c1<b)nx.push([c1,b])}out=nx}return out.filter(([a,b])=>b-a>1e-4)};
 // 靜態結構：只建畫面附近的高架橋（橋面＋箱型梁＋橋墩）、軌道、隧道口，地圖移動後重建
 function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  if(!ready||map.getZoom()<13.2){BUILT=null;R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
@@ -762,7 +801,7 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const EARTH=hex(dk?'#3a4640':'#d3d9cc'),CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
  const COVER=hex('#d4d8cf'),BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
- const haveTracks=TRK.ways.length>0,PORT=[];
+ const haveTracks=TRK.ways.length>0;portalGroups();
  for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
   if(!inView(s.bb))continue;
@@ -804,7 +843,8 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   // 高架：OSM 標成橋，或軌面離地 6 公尺以上（高填方照實際做法畫成高架，不畫成一面土牆）
   // 每股道一片 5 公尺寬的橋面＋下方 2.8 公尺寬的箱梁；旁邊有同高度的高架股道時橋面延伸到中間接成一整片，護欄只畫在外側
   const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6); // 隧道裡不畫橋（軌面比模型地面高是地形模型太粗）
-  for(const [a,b] of runs(g,isVia)){const S=samples(g,a,b,hz,.02),zo=(W.id%3)*.015;
+  const COV=W.cov;
+  for(const [a,b] of cutRanges(runs(g,isVia),COV)){const S=samples(g,a,b,hz,.02),zo=(W.id%3)*.015;
    const ext=new Map(),side=x=>{if(ext.has(x))return ext.get(x);const nb=elevNeighbors(pointAt(g,x),dirAt(g,x),W.ty,W.id),h=hv(x);
     const R=nb[1]&&nb[1].h>.25&&Math.abs(nb[1].h-h)<2,L=nb[0]&&nb[0].h>.25&&Math.abs(nb[0].h-h)<2;
     const r=[R?Math.min(-2.5,nb[1].o/2-.05):-2.5,L?Math.max(2.5,nb[0].o/2+.05):2.5,R,L];ext.set(x,r);return r};
@@ -817,10 +857,11 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
     sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-2.5,o1:()=>2.5,base:()=>0,levels:[[cb,h-2.35,PIER]]});
     sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-1.1,o1:()=>1.1,base:()=>0,levels:[[gp,cb,PIER]]})}}
   // 路基：比地面高、但不到高架的地面軌道（填方），道碴路基一路接到地面
-  for(const [a,b] of runs(g,i=>W.st!=='u'&&g.hv[i]>.25&&!isVia(i)))
+  for(const [a,b] of cutRanges(runs(g,i=>W.st!=='u'&&g.hv[i]>.25&&!isVia(i)),COV))
    sweep(mb,g,samples(g,a,b,hz),{o0:()=>-1.8,o1:()=>1.8,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),0,BANK]],top:false});
-  // 隧道口：地下軌道的端點接到地面或高架軌道的地方；並排的幾條軌道（14 公尺內）合成一個洞口
-  for(const P of portalsOf(W))PORT.push({...P,W,g,hv});
+  // 合併洞口後歸到隧道裡的那一小段：上面覆土（和隧道一樣寬）
+  if(W.covC)for(const [a,b] of W.covC){if(b-a<.001)continue; // 覆土在合併洞口後 2 公尺才開始，洞口正面不被擋住
+sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(6.4,-hv(x)+.3),COVER]]})}
   // 覆土：隧道頂（軌面上約 6.3 公尺）會露出地形的地方（軌面在模型地面下不到 6.5 公尺；多半是洞口附近的陡坡被地形模型抹低），
   // 用土把隧道蓋起來，一直蓋到地形夠高為止。寬度只比隧道寬一點（每股中心線左右各 2.6 公尺，雙線的兩股合起來就是雙線隧道），
   // 不蓋到旁邊的其他軌道；顏色和底圖的地面一樣；洞口那 2 公尺留空，洞口正面才看得清楚
@@ -828,16 +869,11 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
    for(let [a,b] of runs(g,i=>g.hv[i]>-6.5)){for(const sb of pts){if(Math.abs(a-sb)<.002)a=sb+.002;if(Math.abs(b-sb)<.002)b=sb-.002}if(b-a<.003)continue;
     const S=samples(g,a,b,hz,.01);sweep(mb,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(6.4,-hv(x)+.3),COVER]]})}}
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
-  const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of runs(g,i=>UG[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
+  const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of(under?runs(g,i=>UG[i]).concat(COV||[]):cutRanges(runs(g,i=>!UG[i]),COV))){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
- // 隧道口：同一個洞口的幾條軌道（端點相距 14 公尺內、方向相同）合在一起畫
- const used=new Set();
- for(let i=0;i<PORT.length;i++){if(used.has(i))continue;const A=PORT[i],g=A.g,sb=A.sb,inw=A.inw,d=dirAt(g,Math.min(Math.max(sb,.001),g.len-.001)),nx=-d[1],ny=d[0];
-  let lo=0,hi=0;
-  for(let j=i+1;j<PORT.length;j++){if(used.has(j))continue;const B=PORT[j],dB=dirAt(B.g,Math.min(Math.max(B.sb,.001),B.g.len-.001));
-   if(Math.abs(d[0]*dB[0]+d[1]*dB[1])<.95)continue;const dx=(B.p[0]-A.p[0])*KX*1000,dy=(B.p[1]-A.p[1])*KY*1000,o=dx*nx+dy*ny,al=dx*d[0]+dy*d[1];
-   if(Math.abs(o)>14||Math.abs(al)>6)continue;used.add(j);lo=Math.min(lo,o);hi=Math.max(hi,o)}
+ // 隧道口：每一組（並排股道合併）畫一個，放在最外面那一股的隧道起點
+ for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
   // 洞口：淨寬＝最外側兩股中心線各往外 2.1 公尺（單線 4.2 公尺），只比軌道寬一點，不蓋到旁邊的軌道
   const h=A.hv(sb),q0=lo-2.1,q1=hi+2.1,F=.6;
   const box=(d0,d1,a0,a1,z0,z1,c)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
@@ -917,6 +953,7 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
   const M=matrix,ox=ORG[0],oy=ORG[1],m=new Float32Array(16);for(let i=0;i<16;i++)m[i]=M[i];
   const dz=terrainOn()?-camElev()*MPU(map.getCenter().lat):0;
   for(let r=0;r<4;r++)m[12+r]=M[r]*ox+M[4+r]*oy+M[8+r]*dz+M[12+r];
+  R3.lastM=m; // 點選 3D 列車時用同一個矩陣把車廂投影到螢幕
   gl.useProgram(R3.prog);gl.uniformMatrix4fv(R3.loc.m,false,m);gl.uniform3fv(R3.loc.l,SUNL.k);
   const draw=(k,alpha,depthTest,depthWrite)=>{if(!R3.n[k])return;gl.bindBuffer(gl.ARRAY_BUFFER,R3.buf[k]);
    gl.enableVertexAttribArray(R3.loc.p);gl.vertexAttribPointer(R3.loc.p,3,gl.FLOAT,false,24,0);
@@ -942,8 +979,18 @@ function nodeTangents(){const at=new Map();
    let tx=out[i][0]-out[best][0],ty=out[i][1]-out[best][1];const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;
    if(o.end)o.g.t1=[-tx,-ty];else o.g.t0=[tx,ty]})}}
 // 點選 3D 列車：找畫面上離點擊處最近的列車
-let LASTPOS=[];
-function pickTrain(pt){let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
+let LASTPOS=[],DRAWN=[];
+// 點選 3D 列車：把畫面上每一列車的車廂三角形用 3D 圖層同一個矩陣投影到螢幕，點在哪個車廂裡（或 10 像素內）就是哪一列；
+// 車身很長、在高架上的車也點得到（原本只比對車頭的平面位置）
+function pick3D(pt){const m=R3.lastM;if(!m||!DRAWN.length)return null;const cv=map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight;let best=null,bd=10*10;
+ const P=(a,i)=>{const x=a[i],y=a[i+1],z=a[i+2],w=m[3]*x+m[7]*y+m[11]*z+m[15];if(w<=0)return null;
+  return[((m[0]*x+m[4]*y+m[8]*z+m[12])/w+1)/2*W,(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)/2*H]};
+ for(const [id,M] of DRAWN)for(const a of[M.a,M.u])for(let i=0;i+17<a.length;i+=18){const A=P(a,i),B=P(a,i+6),C=P(a,i+12);if(!A||!B||!C)continue;
+  const d=(p,q,r)=>(q[0]-p[0])*(pt.y-p[1])-(q[1]-p[1])*(pt.x-p[0]),s1=d(A,B,C),s2=d(B,C,A),s3=d(C,A,B);
+  if((s1>=0&&s2>=0&&s3>=0)||(s1<=0&&s2<=0&&s3<=0))return id;
+  for(const q of[A,B,C]){const e=(q[0]-pt.x)**2+(q[1]-pt.y)**2;if(e<bd){bd=e;best=id}}}
+ return best}
+function pickTrain(pt){const p3=pick3D(pt);if(p3!=null)return p3;let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
 // 靜態結構一次建畫面周圍約 2.6 倍的範圍；地圖移動時只要畫面還在已建好的範圍內、縮放差不多，就不重建
 let staticT,BUILT=null;
 function rebuildStatic(delay=0,fresh=true){clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
@@ -974,13 +1021,13 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
  // 列車圓點（GeoJSON）重新切圖很耗時：放大到 3D 範圍時每 0.25 秒更新一次就夠
  {const now=performance.now();if(map.getZoom()<13.2||now-lastSet>250||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
  // 3D 車廂只畫畫面附近的車，最多 40 列（離畫面中心近的優先）
- if(near.length||had3d){const A=new MB(1<<16),U=new MB(1<<12),E=new MB(1<<12);if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+ DRAWN=[];if(near.length||had3d){const A=new MB(1<<16),U=new MB(1<<12),E=new MB(1<<12);if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
   for(const [T,w] of near.slice(0,40)){
    // 停在車站的列車（位置沒變）直接沿用上次建好的網格
    const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
    let M=TCACHE.get(T.id);
    if(!M||M.key!==key){const a=new MB(1<<12),u=new MB(1<<10),e=new MB(1<<10);trainMesh(T,w,a,u,e);M={key,a:a.f32.slice(),u:u.f32.slice(),e:e.f32.slice()};TCACHE.set(T.id,M)}
-   M.used=performance.now();A.add(M.a);U.add(M.u);E.add(M.e)}
+   M.used=performance.now();A.add(M.a);U.add(M.u);E.add(M.e);DRAWN.push([T.id,M])}
   if(TCACHE.size>120){const now=performance.now();for(const [k,v] of TCACHE)if(now-v.used>20000)TCACHE.delete(k)}
   R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);had3d=near.length>0}
  $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
