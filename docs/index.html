@@ -397,7 +397,7 @@ let map,ready=false,online=false;
 // If it cannot start (no token, token refused, allowance used up, network), the page falls back to MapLibre + OpenFreeMap exactly as before.
 // MAPBOX_TOKEN: a public token (starts with pk.). It is visible in the page source; a card-free trial token cannot be URL-restricted, so the fallback is what keeps the site working.
 // ?engine=maplibre forces the fallback; ?engine=mapbox retries Mapbox even if it failed earlier today.
-const MAPBOX_TOKEN='';
+const MAPBOX_TOKEN='pk.eyJ1IjoiZGFyd2luMTEyMzAyMDE2IiwiYSI6ImNteGVnaDZ1NTAweHkyeHE2dDFmNGM2ZXoifQ.nzlEvpRya7foK4TcGLhDxw';
 const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
 let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
 const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
