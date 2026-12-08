@@ -136,7 +136,6 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 
 <div id="msg" class="pnl">正在載入地圖…</div>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 {
 // Lines and stations: [name, lat, lon, flags]  x=Tze-Chiang/express stop  m=shown in overview
@@ -393,6 +392,16 @@ const state={fm:'position',light:false,terrain:true,xr:false,t:nowMin(),speed:1,
 const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
+// ---------- Map engine ----------
+// Mapbox GL JS with the Mapbox Standard style (3D buildings and landmarks) is used while the Mapbox allowance lasts.
+// If it cannot start (no token, token refused, allowance used up, network), the page falls back to MapLibre + OpenFreeMap exactly as before.
+// MAPBOX_TOKEN: a public token (starts with pk.). It is visible in the page source; a card-free trial token cannot be URL-restricted, so the fallback is what keeps the site working.
+// ?engine=maplibre forces the fallback; ?engine=mapbox retries Mapbox even if it failed earlier today.
+const MAPBOX_TOKEN='';
+const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
+let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
+const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
+let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p)}};
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)};
 
@@ -400,7 +409,7 @@ let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;cl
 // Building heights come from the building layer of the OpenFreeMap vector tiles (render_height / render_min_height, from OpenStreetMap)
 // Buildings: warm white as in Mini Tokyo 3D (hsl(30,53%,96%)); depth comes from lighting and a vertical gradient
 const bldColor=()=>dark()?['interpolate',['linear'],['coalesce',['get','render_height'],6],0,'#2a3439',120,'#36444b']:'hsl(30, 53%, 96%)';  // Bright warm white also when sunlight simulation is off
-function addBuildings(){if(!online||map.getLayer('bld'))return;
+function addBuildings(){if(isMB()||!online||map.getLayer('bld'))return;
  if(!map.getSource('ofm'))map.addSource('ofm',{type:'vector',url:'https://tiles.openfreemap.org/planet'});
  const z=v=>['interpolate',['linear'],['zoom'],14,0,15,v];
  map.addLayer({id:'bld',type:'fill-extrusion',source:'ofm','source-layer':'building',minzoom:14,
@@ -412,7 +421,7 @@ function addBuildings(){if(!online||map.getLayer('bld'))return;
 const MT={bg:'hsl(20, 20%, 98%)',water:'hsl(221, 100%, 81%)',park:'hsla(115, 40%, 85%, 0.8)',wood:'hsla(115, 40%, 80%, 0.8)',grass:'hsla(115, 50%, 91%, 0.8)',
  resid:'hsl(20, 7%, 97%)',industrial:'hsla(230, 10%, 85%, 0.5)',commercial:'hsla(0, 22%, 84%, 0.6)',hospital:'hsla(0, 20%, 82%, 0.8)',school:'hsl(40, 7%, 88%)',
  road:'#ffffff',roadCase:'hsl(20, 15%, 85%)',minor:'hsl(0, 0%, 100%)',path:'hsl(295, 10%, 96%)',bld2d:'hsl(30, 20%, 92%)'};
-function styleBase(MTP=MT){if(!online||dark()||!map)return;const MT=MTP;
+function styleBase(MTP=MT){if(!online||dark()||!map||isMB())return;const MT=MTP;  // Mapbox Standard keeps its own look
  for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;const id=L.id,set=(k,v)=>{try{map.setPaintProperty(id,k,v)}catch(e){}};
   if(L.type==='background')set('background-color',MT.bg);
   else if(L.type==='fill'){
@@ -435,7 +444,7 @@ let TERR=null;fetch('terrain/meta.json').then(r=>r.ok?r.json():null).then(m=>{TE
 const demSrc=()=>TERR?{type:'raster-dem',tiles:[location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'')+'terrain/{z}/{x}/{y}.webp'],tileSize:512,encoding:'terrarium',minzoom:0,maxzoom:TERR.maxzoom||12,bounds:TERR.bounds,attribution:'<a href="https://mapterhorn.com/attribution/">© Mapterhorn</a>'}
  :{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'};
 function apply3d(on){
- if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
+ if(isMB())mbCfg('show3dObjects',on&&!state.xr);else if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
  if(!online)return;
  if(on&&!map.getSource('dem')){map.addSource('dem',demSrc());
   map.addSource('demh',demSrc());
@@ -462,7 +471,7 @@ function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))con
  for(const id of['lines','lines-el','lines-case','stations','stations-mrt'])if(map.getLayer(id)){const k=map.getLayer(id).type==='circle'?'circle-opacity':'line-opacity';
   if(on){if(!XRSAVE.has(id+'|'+k))XRSAVE.set(id+'|'+k,map.getPaintProperty(id,k)??1);map.setPaintProperty(id,k,.3)}else if(XRSAVE.has(id+'|'+k)){map.setPaintProperty(id,k,XRSAVE.get(id+'|'+k));XRSAVE.delete(id+'|'+k)}}}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
- if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}map.triggerRepaint()}
+ if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d)}map.triggerRepaint()}
 // Terrain: always on (in 3D mode hillsides, piers and tunnel portals follow the real terrain)
 $('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下模式：地面變淡，地下的軌道與列車改為實色':'回到地面模式')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
@@ -627,7 +636,8 @@ let ORG=MERC(121,23.7); // Use the centre of Taiwan as the origin, to avoid jitt
 // MapLibre returns heights relative to the ground at the screen centre, so store absolute heights and subtract that once when drawing
 let EV=0,elevMiss=false;
 const terrainOn=()=>state.terrain&&state.is3d&&online&&ready;
-const camElev=()=>{try{return map.transform&&map.transform.elevation||0}catch(e){return 0}};
+const camElev=()=>{if(isMB())return 0;  // Mapbox: queryTerrainElevation and the custom-layer matrix are both relative to sea level, so no centre correction
+ try{return map.transform&&map.transform.elevation||0}catch(e){return 0}};
 function eprof(g){if(!terrainOn())return null;if(g._ev===EV)return g._ep;
  const n=Math.max(2,Math.ceil(g.len/.02)+1),e=new Array(n),ce=camElev();let any=false;
  for(let i=0;i<n;i++){let v=null;try{v=map.queryTerrainElevation(pointAt(g,g.len*i/(n-1)))}catch(x){}
@@ -927,7 +937,12 @@ function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC
  const alt=Math.asin(Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H)),az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(dec)*Math.cos(phi));
  return{alt:alt/rad,az:(az/rad+180+360)%360}}  // az: north = 0, clockwise
 const SUNL={k:[1,1,1],night:0};
-function applyLight(){if(!ready)return;let n=$('#night');if(!n){n=document.createElement('div');n.id='night';n.setAttribute('aria-hidden','true');map.getContainer().appendChild(n)}
+function applyLight(){if(!ready)return;
+ if(isMB()){const nt=$('#night');if(nt)nt.style.opacity=0;
+  if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;mbPreset(dark()?'night':'day');map.triggerRepaint();return}
+  const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt,day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10),dim=.45+.55*day;
+  SUNL.night=1-day;SUNL.k=[(1-.18*(1-day))*dim,(1-.18*dusk-.12*(1-day))*dim,(1-.35*dusk)*dim];  // the base map is darkened by the preset; our meshes are darkened here
+  mbPreset(a>8?'day':a>-6?(S.az<180?'dawn':'dusk'):'night');map.triggerRepaint();return}let n=$('#night');if(!n){n=document.createElement('div');n.id='night';n.setAttribute('aria-hidden','true');map.getContainer().appendChild(n)}
  if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;n.style.opacity=0;try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.2,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
  const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt;
  // 1 in daytime, a gradual change around sunrise and sunset, 0 at night
@@ -1065,7 +1080,7 @@ function aptBuild(){
 const aptHide=()=>['all',['!=',['get','hide_3d'],true],['!',['in',['floor',['/',['id'],10]],['literal',APT.HIDE]]]];
 const APT3D={id:'apt3d',type:'custom',renderingMode:'3d',
  onAdd(){},
- render(gl,matrix){const z=map.getZoom();if(!state.is3d||z<13.8||!R3.prog)return;
+ render(gl,matrix){const z=map.getZoom();if(isMB()||!state.is3d||z<13.8||!R3.prog)return;
   const b=map.getBounds();if(b.getWest()>121.26||b.getEast()<121.19||b.getSouth()>25.1||b.getNorth()<25.05)return;
   aptBuild();if(!APT.n)return;
   const M=matrix,m=new Float32Array(16);for(let i=0;i<16;i++)m[i]=M[i];
@@ -1176,24 +1191,26 @@ function lineFeats(){const out=[];
   let st=0;for(let i=1;i<=s.co.length;i++){if(i<s.co.length&&s.z[i]===s.z[st])continue;
    const c=s.co.slice(Math.max(0,st-1),i);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:s.z[st]}});st=i}}
  return out}
-function addLayers(){const k=ck(),dk=dark(),fc=f=>({type:'geojson',data:{type:'FeatureCollection',features:f}});
+function addLayers(){const SLOT={'lines-case':'middle','lines-el':'middle','lines':'middle','lines-ug':'middle','stations':'middle','stations-mrt':'middle','sel':'top','trains':'top'},
+  add=L=>map.addLayer(isMB()&&SLOT[L.id]?{...L,slot:SLOT[L.id]}:L);
+ const k=ck(),dk=dark(),fc=f=>({type:'geojson',data:{type:'FeatureCollection',features:f}});
  map.addSource('lines',fc(lineFeats()));
  map.addSource('stations',fc(NET.stations.map((s,i)=>({type:'Feature',geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))));
  map.addSource('trains',fc([]));
  const lw=(a,b)=>['interpolate',['linear'],['zoom'],6,a,13,b],LO={'line-cap':'round','line-join':'round'};
  // At street level the flat lines of elevated sections fade, so the 3D decks take over
  const elFade=['interpolate',['linear'],['zoom'],14,1,15.5,['case',['in',['get','s'],['literal',['e','k']]],.25,.8],17,['case',['in',['get','s'],['literal',['e','k']]],0,.15]]; // When zoomed in, the 3D tracks take over
- map.addLayer({id:'lines-case',type:'line',source:'lines',layout:LO,paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
- map.addLayer({id:'lines-el',type:'line',source:'lines',layout:LO,filter:['in',['get','s'],['literal',['e','k']]],paint:{'line-color':dk?'#8fa3ab':'#55636b','line-width':lw(3.8,10),'line-opacity':elFade}});
- map.addLayer({id:'lines',type:'line',source:'lines',layout:LO,filter:['!=',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':elFade}});
- map.addLayer({id:'lines-ug',type:'line',source:'lines',layout:{'line-join':'round'},filter:['==',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':.6,'line-dasharray':[1.4,1.1]}});
+ add({id:'lines-case',type:'line',source:'lines',layout:LO,paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
+ add({id:'lines-el',type:'line',source:'lines',layout:LO,filter:['in',['get','s'],['literal',['e','k']]],paint:{'line-color':dk?'#8fa3ab':'#55636b','line-width':lw(3.8,10),'line-opacity':elFade}});
+ add({id:'lines',type:'line',source:'lines',layout:LO,filter:['!=',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':elFade}});
+ add({id:'lines-ug',type:'line',source:'lines',layout:{'line-join':'round'},filter:['==',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':.6,'line-dasharray':[1.4,1.1]}});
  const stp={'circle-color':dk?'#18242a':'#fff','circle-stroke-color':['get',k],'circle-stroke-width':1.5,'circle-radius':lw(1.6,5)};
- map.addLayer({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
- map.addLayer({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
+ add({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
+ add({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
  const big=(a,b)=>['case',['==',['get','big'],1],a,b],fade=['interpolate',['linear'],['zoom'],13.6,1,14.3,0];
- map.addLayer({id:'sel',type:'circle',source:'trains',filter:['==',['get','id'],-1],paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(9,8),13,big(16,14)],
+ add({id:'sel',type:'circle',source:'trains',filter:['==',['get','id'],-1],paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(9,8),13,big(16,14)],
   'circle-color':'rgba(0,0,0,0)','circle-stroke-width':2.5,'circle-stroke-color':dk?'#fff':'#14232b'}});
- map.addLayer({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
+ add({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
   'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6,'circle-opacity':fade,'circle-stroke-opacity':fade}});
  // 3D viaducts, tunnel portals and trains (WebGL meshes)
  map.addLayer(RAIL3D);map.addLayer(APT3D)}  // then the Taoyuan Airport models
@@ -1211,13 +1228,13 @@ function addLabels(){const labs=labelList();
   map.addSource('lbl',{type:'geojson',data:{type:'FeatureCollection',features:labs.map(l=>({type:'Feature',geometry:{type:'Point',coordinates:l.p},
    properties:{t:l.text,tier:l.tier,tra:l.sys.has('tra'),thsr:l.sys.has('thsr'),mrt:l.sys.has('mrt')}}))}});
   for(const [id,tier,minzoom] of[['lbl1',1,0],['lbl2',2,8.2],['lbl3',3,11.5]])
-   map.addLayer({id,type:'symbol',source:'lbl',minzoom,filter:['==',['get','tier'],tier],
-    layout:{'text-field':['get','t'],'text-font':[tier===1?'Noto Sans Bold':'Noto Sans Regular'],'text-size':tier===1?13:12,
+   map.addLayer({id,type:'symbol',source:'lbl',minzoom,...(isMB()?{slot:'top'}:{}),filter:['==',['get','tier'],tier],
+    layout:{'text-field':['get','t'],'text-font':isMB()?[tier===1?'DIN Pro Bold':'DIN Pro Medium','Arial Unicode MS Regular']:[tier===1?'Noto Sans Bold':'Noto Sans Regular'],'text-size':tier===1?13:12,
      'text-anchor':'left','text-offset':[.7,0],'text-padding':3,'symbol-sort-key':tier},
     paint:{'text-color':dk?'#e6eef0':'#14232b','text-halo-color':dk?'#0b161b':'#ffffff','text-halo-width':1.6}});
   return}
  for(const l of labs){const el=document.createElement('div');el.className=`lbl t${l.tier} `+[...l.sys].map(x=>'s-'+x).join(' ');
-  el.textContent=l.text;new maplibregl.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
+  el.textContent=l.text;new GL.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
@@ -1244,6 +1261,28 @@ function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||locat
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
  refresh()}
 
+const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
+const twDay=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
+// Start Mapbox and wait for its first load. Resolves false (and removes the half-started map) when it cannot be used.
+// A refused token or used-up allowance (401/402/403/429) is remembered until the end of the Taiwan day, so later visits go straight to MapLibre without spending another Mapbox map load.
+async function tryMapbox(opts){const q=new URLSearchParams(location.search).get('engine');
+ if(!MAPBOX_TOKEN||q==='maplibre')return false;
+ if(q!=='mapbox'&&store.get('mbfail')===twDay())return false;
+ const base=`https://api.mapbox.com/mapbox-gl-js/v${MAPBOX_VER}/mapbox-gl`;
+ try{await Promise.all([loadScript(base+'.js'),loadCss(base+'.css')])}catch(e){return false}
+ const mb=window.mapboxgl;if(!mb||(mb.supported&&!mb.supported()))return false;
+ mb.accessToken=MAPBOX_TOKEN;
+ return new Promise(done=>{let m=null,fin=false,to=0;
+  const fail=(why,remember)=>{if(fin)return;fin=true;clearTimeout(to);console.warn('Mapbox unavailable, falling back to MapLibre:',why);
+   if(remember)store.set('mbfail',twDay());try{m&&m.remove()}catch(e){}map=null;done(false)};
+  to=setTimeout(()=>fail('timeout',false),12000);
+  try{m=map=new mb.Map({...opts,style:'mapbox://styles/mapbox/standard',projection:'mercator',language:'zh-Hant',
+   config:{basemap:{show3dObjects:false,showPointOfInterestLabels:false,showTransitLabels:false,lightPreset:dark()?'night':'day'}}})}
+  catch(e){fail(e,false);return}
+  m.on('error',e=>{if(fin)return;const st=e&&e.error&&e.error.status;
+   if([401,402,403,429].includes(st))fail('HTTP '+st,true);else if(!m.isStyleLoaded())fail(e&&e.error&&e.error.message||e,false)});
+  m.once('load',()=>{if(fin)return;fin=true;clearTimeout(to);done(true)})})}
 const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[TW]}}}},
  layers:[{id:'bg',type:'background',paint:{'background-color':dark()?'#0b161b':'#cfe0e4'}},
   {id:'land',type:'fill',source:'land',paint:{'fill-color':dark()?'#18242a':'#f6f5f0'}},
@@ -1256,16 +1295,23 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  $('#src').textContent=SRC==='tdx'?`資料來源：交通部 TDX · 時刻表 ${SRC_DATE}${SRC_DATE&&SRC_DATE!==today?'（不是今天的時刻表）':''} · 捷運班次依班距推算`
   :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
  if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）';
- if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
- const URL='https://tiles.openfreemap.org/styles/positron';
- try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
- if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
  const narrow=innerWidth<700;
- try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // Defaults: Taipei City, 2D, terrain off
-  pixelRatio:Math.min(devicePixelRatio||1,1.5),  // Cap high-DPI screens at 1.5×, more than halving the drawing work
-  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]})}
- catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
- map.on('load',init);
+ const opts={container:'map',center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // Defaults: Taipei City, 2D, terrain off
+  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]};
+ if(await tryMapbox(opts)){ENGINE='mapbox';GL=window.mapboxgl;online=true;
+  $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
+  init()}
+ else{  // Fallback: MapLibre + OpenFreeMap, as before
+  try{await loadScript(`https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.js`)}catch(e){}
+  if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
+  GL=window.maplibregl;
+  const URL='https://tiles.openfreemap.org/styles/positron';
+  try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
+  if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
+  try{map=new maplibregl.Map({...opts,style:online?URL:offlineStyle(),
+   pixelRatio:Math.min(devicePixelRatio||1,1.5)})}  // Cap high-DPI screens at 1.5×, more than halving the drawing work
+  catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
+  map.on('load',init)}
  let last=performance.now(),lastUp=0,lastUi=0;
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}

@@ -114,6 +114,23 @@ When you're done, go back to the terminal and press `Ctrl + C` to stop the previ
 | `Conversion produced no stations or trips` | The field names TDX returned don't match what the script expects. Paste the terminal output to Claude together with the relevant files from `data/raw/`. After it's fixed, run `npm run data:offline` to reconvert without calling TDX again. |
 | Lines on the map are straight instead of following the tracks | The line shape data didn't match. Paste the start of `data/raw/tra-shape.json` to Claude. |
 
+## Optional: Mapbox 3D city (with automatic fallback)
+
+The map can use Mapbox GL JS with the Mapbox Standard style, which has Mapbox's 3D buildings and landmarks. If Mapbox can't start, the page falls back to MapLibre + OpenFreeMap, which is the setup used before this option existed. Mapbox can fail to start when there's no token, Mapbox refuses the token, the free allowance is used up, or the network is down.
+
+1. Copy your public token from the [Mapbox Access Tokens page](https://console.mapbox.com/account/access-tokens/). It starts with `pk.`. Never use a token that starts with `sk.`.
+2. In `docs/index.html`, find `const MAPBOX_TOKEN='';` and paste the token between the quotes.
+3. Commit and push. GitHub Pages picks up the change.
+
+Things to know:
+
+- **The token is visible to anyone who opens the page source.** On a card-free trial account it can't be limited to your site's URL, so someone could copy it and use up your allowance. You won't be charged, because trial accounts have no payment method. The site switches to the fallback map instead.
+- **Trial allowance:** 5,000 Mapbox map loads a month. Every page visit counts, including 2D-only visits.
+- **When Mapbox refuses the token or the allowance is used up** (HTTP 401/402/403/429), each visitor's browser remembers this until midnight Taiwan time. Later visits that day go straight to the fallback, so they don't spend another map load.
+- **Test the fallback:** open the map with `?engine=maplibre` added to the address.
+- **Force a Mapbox retry today:** open it with `?engine=mapbox`.
+- **In Mapbox mode, the Taoyuan Airport models are switched off.** Mapbox draws its own buildings there, and those can't be hidden one by one. The models still appear in the fallback mode.
+
 ---
 
 ## Data sources
@@ -122,3 +139,4 @@ When you're done, go back to the terminal and press `Ctrl + C` to stop the previ
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn
+- Optional 3D city: Mapbox (© Mapbox, © OpenStreetMap)
