@@ -159,21 +159,31 @@ export class TrackNet {
     const sideOf = (c, m, h) => ((c.p[1] - m[1]) * KY * h[0] - (c.p[0] - m[0]) * KX * h[1]) * 1000; // 公尺，在行進方向左側為正
     const out = [], seen = new Set();
     const lenOf = r => { let t = 0; for (let i = 1; i < r.co.length; i++) t += km(r.co[i - 1], r.co[i]); return t; };
-    for (const a of CA) for (const b of CB) {
+    // 起訖方向先依路線大方向判斷；整段都找不到路時（例如關渡→竹圍軌道繞一個大彎，直線方向和軌道方向對不上），
+    // 每一組起訖停車點改成四種方向都試，取最短的一條
+    const HALF = { r: 0.08, h: 0.15, m: 0.06 }[ty] || 0.08, head = (c, dir) => Math.max(0, Math.min(this.links[c.L].len, c.s + dir * HALF));
+    const tryPair = (a, b, da, db) => {
       // 停車點是整列車的中心，路徑的端點是車頭：沿行進方向往前推半列（典型車長；超出股道就停在股道端）
-      const HALF = { r: 0.08, h: 0.15, m: 0.06 }[ty] || 0.08, head = (c, dir) => Math.max(0, Math.min(this.links[c.L].len, c.s + dir * HALF));
-      const da = dirAt(a, hA), db = dirAt(b, hB), sa = { L: a.L, s: head(a, da), dir: da }, gb = { L: b.L, s: head(b, db), dir: db };
+      const sa = { L: a.L, s: head(a, da), dir: da }, gb = { L: b.L, s: head(b, db), dir: db };
       const tries = [];
-      const r1 = this.route1(sa, gb, maxKm); if (!r1) continue; tries.push(r1);
+      const r1 = this.route1(sa, gb, maxKm); if (!r1) return null; tries.push(r1);
       const midL = r1.links[Math.floor(r1.links.length / 2)];
       if (r1.links.length > 2) { this.block = new Set([midL]); const r2 = this.route1(sa, gb, lenOf(r1) * 1.15 + 0.1); this.block = null; if (r2) tries.push(r2); }
+      return tries.map(r => { r.sa = sa; r.gb = gb; return r; });
+    };
+    const add = (a, b, tries) => {
       for (const r of tries) {
         const key = r.seq.map(x => x.join(':')).join(',') + '|' + a.key + '|' + b.key; if (seen.has(key)) continue; seen.add(key);
         const as = sideOf(a, mA, hA) * side, bs = sideOf(b, mB, hB) * side;
-        r.sk = a.key + ':' + sa.dir; r.gk = b.key + ':' + gb.dir; r.ss = sa.s; r.gs = gb.s; r._len = lenOf(r); r.gside = bs; r.sside = as;
+        r.sk = a.key + ':' + r.sa.dir; r.gk = b.key + ':' + r.gb.dir; r.ss = r.sa.s; r.gs = r.gb.s; r._len = lenOf(r); r.gside = bs; r.sside = as;
         r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
-        out.push(r);
+        delete r.sa; delete r.gb; out.push(r);
       }
+    };
+    for (const a of CA) for (const b of CB) { const t = tryPair(a, b, dirAt(a, hA), dirAt(b, hB)); if (t) add(a, b, t); }
+    if (!out.length) for (const a of CA) for (const b of CB) {
+      let best = null; for (const da of [1, -1]) for (const db of [1, -1]) { const t = tryPair(a, b, da, db); if (t && (!best || lenOf(t[0]) < lenOf(best[0]))) best = t; }
+      if (best) { add(a, b, best); this.anyDir = (this.anyDir || 0) + 1; }
     }
     if (!out.length) return { fail: 'no-path', nA: CA.length, nB: CB.length, reach: this.lastReach };
     const m = Math.min(...out.map(r => r._len));

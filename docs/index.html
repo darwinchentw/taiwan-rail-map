@@ -745,6 +745,26 @@ function tracksAt(p,d,ty){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.
   const dx=q[2]-q[0],dy=q[3]-q[1],L2=dx*dx+dy*dy,t=((x-q[0])*dx+(y-q[1])*dy)/L2;if(t<-.02||t>1.02)continue;
   const o=((q[0]+dx*t-x)*nx+(q[1]+dy*t-y)*ny)*1000;if(Math.abs(o)<12)out.push(o)}
  return out}
+// 隧道口（每條軌道算一次）：放在軌道真正鑽進地下的位置（軌面降到地面以下 2 公尺，和地下段半透明的分界同一點），不用 OSM 隧道標記的起點
+// 1. 同一條軌道中間由地面轉地下：內插出軌面剛好 -2 公尺的位置；地下段或地面段太短（50 公尺以下）的不算
+// 2. 軌道端點是地下、接在這一點的其他軌道是地面：洞口在端點
+// 山岳隧道（往洞內 40 公尺，上方已經有 7 公尺以上的山）和都市隧道（軌道慢慢降進平地底下）分開：
+//  · 都市：洞口在 -2 公尺處，後面有洞身頂蓋與覆土坡
+//  · 山岳：洞口往內移到上方約 6.5 公尺覆土的地方，洞口上方的擋土牆一路做到山坡地面；洞口前到 -2 公尺之間是明挖路塹（兩側擋土牆、軌道畫成實體），不做頂蓋與覆土
+function portalsOf(W){if(W._pt)return W._pt;const g=W.g,n=g.hv.length,ug=g.ug,out=[],hv=x=>hvAt(g,Math.max(0,Math.min(g.len,x)));
+ const kind=(sb,inw)=>{let x=sb,face=null;for(let k=1;k<=60;k++){x=sb+inw*k*.002;if(x<0||x>g.len)break;if(-hv(x)>=6.5){face=x;break}}
+  const d40=-hv(sb+inw*.04);return face!=null&&d40>7&&Math.abs(face-sb)<.1?{kind:'m',face}:{kind:'u',face:sb}};
+ const push=(sb,inw,p)=>{const k=kind(sb,inw);out.push({inw,sb:k.face,sc:sb,p:k.face===sb?p:pointAt(g,k.face),kind:k.kind})};
+ for(let i=1;i<n;i++){if(ug[i]===ug[i-1])continue;const into=ug[i]?1:-1,a=g.hv[i-1],b=g.hv[i],t=Math.abs(a-b)>1e-6?Math.max(0,Math.min(1,(a+2)/(a-b))):.5,sb=g.cum[i-1]+(g.cum[i]-g.cum[i-1])*t;
+  const runLen=(k,dir)=>{let j=k;while(j+dir>=0&&j+dir<n&&ug[j+dir]===ug[k])j+=dir;return Math.abs(g.cum[j]-g.cum[k])};
+  const inLen=into>0?runLen(i,1):runLen(i-1,-1),outLen=into>0?runLen(i-1,-1):runLen(i,1);
+  const atEndIn=into>0?runLen(i,1)+g.cum[i]>=g.len-1e-6:g.cum[i-1]-runLen(i-1,-1)<=1e-6,atEndOut=into>0?g.cum[i-1]-runLen(i-1,-1)<=1e-6:runLen(i,1)+g.cum[i]>=g.len-1e-6;
+  if((inLen<.05&&!atEndIn)||(outLen<.05&&!atEndOut))continue;push(sb,into,pointAt(g,sb))}
+ for(const e of[0,1]){const k=e?n-1:0;if(!ug[k])continue;const p=e?g.co[n-1]:g.co[0],nb=(TRK.ends.get(endKey(p))||[]).filter(([V])=>V!==W);
+  if(nb.length&&nb.every(([V,ve])=>!V.g.ug[ve?V.g.hv.length-1:0]))push(e?g.len:0,e?-1:1,p)}
+ // 山岳隧道洞口前的路塹：軌道畫成實體（不是半透明的地下段）
+ const ugd=ug.slice();for(const P of out)if(P.kind==='m'){const lo=Math.min(P.sc,P.sb),hi=Math.max(P.sc,P.sb);for(let i=0;i<n;i++)if(g.cum[i]>=lo-.003&&g.cum[i]<=hi)ugd[i]=false}
+ W.ugd=ugd;return W._pt=out}
 // 靜態結構：只建畫面附近的高架橋（橋面＋箱型梁＋橋墩）、軌道、隧道口，地圖移動後重建
 function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  if(!ready||map.getZoom()<13.2){BUILT=null;R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
@@ -812,20 +832,9 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   for(const [a,b] of runs(g,i=>g.hv[i]>.25&&!isVia(i)))
    sweep(mb,g,samples(g,a,b,hz),{o0:()=>-1.8,o1:()=>1.8,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),0,BANK]],top:false});
   // 隧道口：地下軌道的端點接到地面或高架軌道的地方；並排的幾條軌道（14 公尺內）合成一個洞口
-  // 洞口放在軌道真正鑽進地下的位置（軌面降到地面以下 2 公尺、和地下段半透明的分界同一點），不是 OSM 隧道標記的起點：
-  // 1. 同一條軌道中間由地面轉地下：內插出軌面剛好 -2 公尺的位置；地下段或地面段太短（50 公尺以下）的不算
-  // 2. 軌道端點是地下、接在這一點的其他軌道是地面：洞口在端點
-  {const n=g.hv.length,ug=g.ug;
-   for(let i=1;i<n;i++){if(ug[i]===ug[i-1])continue;const into=ug[i]?1:-1,a=g.hv[i-1],b=g.hv[i],t=Math.abs(a-b)>1e-6?Math.max(0,Math.min(1,(a+2)/(a-b))):.5,sb=g.cum[i-1]+(g.cum[i]-g.cum[i-1])*t;
-    const runLen=(k,dir)=>{let j=k;while(j+dir>=0&&j+dir<n&&ug[j+dir]===ug[k])j+=dir;return Math.abs(g.cum[j]-g.cum[k])};
-    const inLen=into>0?runLen(i,1):runLen(i-1,-1),outLen=into>0?runLen(i-1,-1):runLen(i,1);
-    const atEndIn=into>0?runLen(i,1)+g.cum[i]>=g.len-1e-6:g.cum[i-1]-runLen(i-1,-1)<=1e-6,atEndOut=into>0?g.cum[i-1]-runLen(i-1,-1)<=1e-6:runLen(i,1)+g.cum[i]>=g.len-1e-6;
-    if((inLen<.05&&!atEndIn)||(outLen<.05&&!atEndOut))continue;
-    PORT.push({W,g,inw:into,p:pointAt(g,sb),sb,hv})}
-   for(const e of[0,1]){const k=e?n-1:0;if(!ug[k])continue;const p=e?g.co[n-1]:g.co[0],nb=(TRK.ends.get(endKey(p))||[]).filter(([V])=>V!==W);
-    if(nb.length&&nb.every(([V,ve])=>!V.g.ug[ve?V.g.hv.length-1:0]))PORT.push({W,g,inw:e?-1:1,p,sb:e?g.len:0,hv})}}
+  for(const P of portalsOf(W))PORT.push({...P,W,g,hv});
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
-  for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
+  const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of runs(g,i=>UG[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
  // 隧道口：同一個洞口的幾條軌道（端點相距 14 公尺內、方向相同）合在一起畫
@@ -833,15 +842,23 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  for(let i=0;i<PORT.length;i++){if(used.has(i))continue;const A=PORT[i],g=A.g,sb=A.sb,inw=A.inw,d=dirAt(g,Math.min(Math.max(sb,.001),g.len-.001)),nx=-d[1],ny=d[0];
   let lo=0,hi=0;
   for(let j=i+1;j<PORT.length;j++){if(used.has(j))continue;const B=PORT[j],dB=dirAt(B.g,Math.min(Math.max(B.sb,.001),B.g.len-.001));
-   if(Math.abs(d[0]*dB[0]+d[1]*dB[1])<.95)continue;const dx=(B.p[0]-A.p[0])*KX*1000,dy=(B.p[1]-A.p[1])*KY*1000,o=dx*nx+dy*ny,al=dx*d[0]+dy*d[1];
+   if(B.kind!==A.kind||Math.abs(d[0]*dB[0]+d[1]*dB[1])<.95)continue;const dx=(B.p[0]-A.p[0])*KX*1000,dy=(B.p[1]-A.p[1])*KY*1000,o=dx*nx+dy*ny,al=dx*d[0]+dy*d[1];
    if(Math.abs(o)>14||Math.abs(al)>25)continue;used.add(j);lo=Math.min(lo,o);hi=Math.max(hi,o)}
-  const hh=A.hv(sb),h=Math.max(-3,Math.min(0,hh)),hw=2.7,q0=lo-hw,q1=hi+hw;
+  const hh=A.hv(sb),MT=A.kind==='m',h=MT?Math.min(0,hh):Math.max(-3,Math.min(0,hh)),hw=2.7,q0=lo-hw,q1=hi+hw;
   const box=(d0,d1,a0,a1,z0,z1,c)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
    sweep(mb,g,[x0,x1],{o0:()=>a0,o1:()=>a1,base:()=>h,levels:[[z0,z1,c]]})};
   // 洞口正面（門框＋上方帽石）、兩側翼牆、黑色洞內、照明燈
   box(0,.0016,q0-1.2,q0,-.3,6.6,CON);box(0,.0016,q1,q1+1.2,-.3,6.6,CON);box(0,.0016,q0-1.2,q1+1.2,5.6,7.6,CON);
-  box(-.008,0,q0-1.6,q0-1.2,-.3,4.5,CON);box(-.008,0,q1+1.2,q1+1.6,-.3,4.5,CON);
   box(.0003,.0012,q0,q1,0,5.6,DARK);box(0,.0003,q0+.6,q0+1,5.1,5.4,LAMP);box(0,.0003,q1-1,q1-.6,5.1,5.4,LAMP)
+  if(MT){
+   // 山岳隧道：洞口上方的擋土牆一路做到山坡地面，後面直接是山（地形），不加頂蓋和覆土
+   const topM=Math.max(7.6,-h+.8);if(topM>7.6)box(0,.0016,q0-1.6,q1+1.6,7.6,topM,CON);
+   // 洞口前的明挖路塹：兩側擋土牆從軌面做到地面（高出 0.3 公尺），一直到軌道回到地面為止
+   const S=[];for(let k=0;k<=75;k++){const x=sb-inw*k*.002;if(x<0||x>g.len)break;S.push(x);if(k>2&&-A.hv(x)<.3)break}
+   if(S.length>1){const SS=S.slice().sort((a,b)=>a-b),hvx=x=>A.hv(x);
+    for(const [o0,o1] of[[q0-1.6,q0-1],[q1+1,q1+1.6]])sweep(mb,g,SS,{o0:()=>o0,o1:()=>o1,base:hvx,levels:[[-.3,x=>Math.max(.3,-hvx(x)+.3),CON]]})}
+   continue}
+  box(-.008,0,q0-1.6,q0-1.2,-.3,4.5,CON);box(-.008,0,q1+1.2,q1+1.6,-.3,4.5,CON);
   // 洞口後面依地形收邊（參考軌島：洞口不是一片孤立的門，後面要有實體）：
   // 1. 洞身頂蓋：洞口往內 12 公尺，實心混凝土，頂面至少高出地面 0.6 公尺，從上面看不會看到洞裡是空的
   // 2. 覆土坡：再往內 25 公尺，頂面從洞身頂逐漸降到地面，像土堤蓋住隧道；山區地形比較高時，這些都會埋在山坡裡

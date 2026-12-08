@@ -480,7 +480,7 @@ class Net {
   // 站序裡的支線常被接在主線最後（例如 淡水 → 新北投），所以不能直接把相鄰兩站連起來：
   // 1. 相鄰兩站距離遠大於這條線一般站距的，視為斷開
   // 2. 斷開後剩下的幾段，各自用「距離最近的兩站」接回主線（新北投 → 北投、小碧潭 → 七張）
-  lineEdges(ids) {
+  lineEdges(ids, known = null) {
     const pt = i => [this.stations[i].lng, this.stations[i].lat];
     const gaps = ids.slice(1).map((b, j) => km(pt(ids[j]), pt(b)));
     const sorted = gaps.slice().sort((x, y) => x - y), med = sorted[Math.floor(sorted.length / 2)] || 0;
@@ -488,22 +488,26 @@ class Net {
     const par = new Map(ids.map(i => [i, i]));
     const find = i => { while (par.get(i) !== i) { par.set(i, par.get(par.get(i))); i = par.get(i); } return i; };
     const edges = [];
-    gaps.forEach((g, j) => { if (g <= lim) { edges.push([ids[j], ids[j + 1]]); par.set(find(ids[j]), find(ids[j + 1])); } });
+    // 已知相鄰關係（TDX 站間行駛時間）：其中一站有已知的鄰站、這一對卻不在裡面，就不直接相連（例如淡海輕軌站序 崁頂 後面接 台北海洋大學，實際是從濱海沙崙分岔）
+    const deg = new Map(); if (known) for (const k of known) for (const x of k.split('-')) deg.set(+x, (deg.get(+x) || 0) + 1);
+    const allowed = (a, b) => !known || !known.size || known.has(Math.min(a, b) + '-' + Math.max(a, b)) || (!deg.get(a) && !deg.get(b));
+    gaps.forEach((g, j) => { if (g <= lim && allowed(ids[j], ids[j + 1])) { edges.push([ids[j], ids[j + 1]]); par.set(find(ids[j]), find(ids[j + 1])); } });
     for (;;) {
       const groups = new Map();
       for (const i of ids) { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); }
       if (groups.size <= 1) break;
       const main = [...groups.values()].sort((x, y) => y.length - x.length)[0], inMain = new Set(main);
       let best = null;
-      for (const u of main) for (const v of ids) if (!inMain.has(v)) { const d = km(pt(u), pt(v)); if (!best || d < best[2]) best = [u, v, d]; }
+      // 支線接回主線：TDX 站間行駛時間裡真的相鄰的兩站優先（小碧潭接七張、三重國小接大橋頭），沒有才取距離最近的兩站
+      for (const u of main) for (const v of ids) if (!inMain.has(v)) { const d = km(pt(u), pt(v)) - (known && known.has(Math.min(u, v) + '-' + Math.max(u, v)) ? 1000 : 0); if (!best || d < best[2]) best = [u, v, d]; }
       edges.push([best[0], best[1]]); par.set(find(best[1]), find(best[0]));
     }
     return edges;
   }
-  addPath(keys, polys, ln, loop = false) {
+  addPath(keys, polys, ln, loop = false, known = null) {
     const P = polys.map(prepPoly);
     const ids = [...new Set(keys.map(k => this.idx.get(k)).filter(i => i != null))];
-    const E = this.lineEdges(ids); if (loop && ids.length > 2) E.push([ids[ids.length - 1], ids[0]]); // 環狀線：最後一站接回第一站
+    const E = this.lineEdges(ids, known); if (loop && ids.length > 2) E.push([ids[ids.length - 1], ids[0]]); // 環狀線：最後一站接回第一站
     for (const [a, b] of E) {
       if (a === b) continue;
       const k = a < b ? a + '-' + b : b + '-' + a;
@@ -802,8 +806,13 @@ function normalize(raw, dem, grades) {
       if (!metroLn.has(k)) { const L = lineInfo.get(id); metroLn.set(k, net.addLine(`${OPN[op] || op} ${zh(L?.LineName) || id}`, 'mrt', normColor(L?.LineColor, op, id))); }
       return metroLn.get(k);
     };
+    // TDX 站間行駛時間裡相鄰的兩站（起訖矩陣的系統不算）；淡海輕軌沒有站間資料：藍海線在濱海沙崙（V09）分岔到台北海洋大學（V26）
+    const known = new Set(), EXTRA_ADJ = { NTDLRT: [['V09', 'V26']] };
+    for (const [x, y] of EXTRA_ADJ[op] || []) { const a = net.idx.get(pre + x), b = net.idx.get(pre + y); if (a != null && b != null) known.add(Math.min(a, b) + '-' + Math.max(a, b)); } for (const r of arr(raw[`metro-${op}-s2s`], 'S2STravelTimes')) { const all = r.TravelTimes || [];
+      if (all.filter((x, i) => i && x.FromStationID === all[i - 1].FromStationID).length > all.length / 3) continue;
+      for (const x of all) { const a = net.idx.get(pre + x.FromStationID), b = net.idx.get(pre + x.ToStationID); if (a != null && b != null && a !== b) known.add(Math.min(a, b) + '-' + Math.max(a, b)); } }
     for (const sol of arr(raw[`metro-${op}-stationofline`], 'StationOfLines'))
-      net.addPath([...(sol.Stations || [])].sort(bySeq).map(s => pre + s.StationID), shapes.get(sol.LineID) || [], lineIdx(sol.LineID), op === 'KLRT' && sol.LineID === 'C'); // 高雄環狀輕軌是一整圈
+      net.addPath([...(sol.Stations || [])].sort(bySeq).map(s => pre + s.StationID), shapes.get(sol.LineID) || [], lineIdx(sol.LineID), op === 'KLRT' && sol.LineID === 'C', known); // 高雄環狀輕軌是一整圈
     raw[`_lineIdx_${op}`] = lineIdx;
   }
 
@@ -1089,9 +1098,11 @@ function dispatch(net, trips, paths) {
       if (st.first) for (const key of stopCells(sL, o.ss, half, o.seq[0][1])) out.push([key, T.s[0][2] - 1, T.s[0][2] + PAD, 'start', 0, 0]);
       return out;
     };
-    const isM = T.y === 'mrt'; // 捷運每個方向固定走一條（參考軌島），不做佔用與待避，只求前後接續
+    // 捷運、輕軌也做佔用檢查：同一時間同一段股道只能有一列車（對向、同向都算），撞到就換一條接得上的股道路徑，還是撞就在前一站待避（最多 3 分鐘）
+    // isM 只用來把捷運排除在 CP-SAT 與派車快照之外（班次多，放進去模型太大）
+    const isM = T.y === 'mrt', noOcc = false;
     const memo = new Map(); // 同一段、同一條路徑、時刻沒變就不重算
-    const clash = (st, o) => { if (isM) return 0; const mk = steps.indexOf(st) + ':' + opts[steps.indexOf(st)].indexOf(o) + ':' + T.s[st.k][2] + ':' + T.s[st.k + 1][1] + ':' + T.s[st.k + 1][2];
+    const clash = (st, o) => { if (noOcc) return 0; const mk = steps.indexOf(st) + ':' + opts[steps.indexOf(st)].indexOf(o) + ':' + T.s[st.k][2] + ':' + T.s[st.k + 1][1] + ':' + T.s[st.k + 1][2];
       let c = memo.get(mk); if (c != null) return c; c = 0; for (const [key, a, b, kind] of occ(st, o)) c += overlaps(key, a, b, ti, kind); memo.set(mk, c); return c; };
     // 高鐵車站規則（參考軌島）：有側線的車站，停站的車停側線、通過的車走正線；台鐵通過車站也盡量走正線
     const rule = (st, o) => {
@@ -1127,7 +1138,7 @@ function dispatch(net, trips, paths) {
     let best = plan(); const hl = [];
     // 待避：還會撞的話，在衝突那段之前的停靠站延後發車（捷運最多 3 分鐘），最多試 3 處
     const HMAX = T.y === 'mrt' ? 3 : 10; // 捷運班距短，最多只延 3 分鐘
-    for (let round = 0; round < 3 && best.total > 0 && !isM; round++) {
+    for (let round = 0; round < 3 && best.total > 0 && !noOcc; round++) {
       const j = best.bad.findIndex(v => v > 0), k = steps[j].k, snap = T.s.map(x => x.slice()); let done = false;
       for (let h = 0.5; h <= HMAX && !done; h += 0.5) {
         shift(k, 0.5); const r = plan();
@@ -1141,7 +1152,7 @@ function dispatch(net, trips, paths) {
       const o = opts[j]?.[pick[j]]; if (!o) return;
       if (best.bad[j] > 0 && process.env.DBG && stepName(st).includes(process.env.DBG)) { const ex = occ(st, o).filter(([key, a, b, kind]) => overlaps(key, a, b, ti, kind)).slice(0, 2).map(([key, a, b, kind]) => key + ' ' + a.toFixed(2) + '~' + b.toFixed(2) + ' 撞 ' + overlapList(key, a, b, ti, kind).map(e => trips[e.ti].n + '[' + e.a.toFixed(2) + '~' + e.b.toFixed(2) + (e.kind || '') + ' ' + (e.o ? e.o.sk + '>' + e.o.gk : '') + ']').join(',')); console.log('DBG', stepName(st), T.n, 'step', j, 'opts', opts[j].length, 'pick', o.sk + '>' + o.gk, 'last', st.last, ex.join(' | ')); }
       if (j && opts[j - 1]?.[pick[j - 1]] && opts[j - 1][pick[j - 1]].gk !== o.sk) jmp.push(j);
-      if (!isM) for (const [key, a, b, kind] of occ(st, o)) { const e = bookIt(key, a, b, ti, kind); entries.push(e); if (process.env.DBG) e.o = o; }
+      if (!noOcc) for (const [key, a, b, kind] of occ(st, o)) { const e = bookIt(key, a, b, ti, kind); entries.push(e); if (process.env.DBG) e.o = o; }
     });
     T.o = pick; memo.clear(); tabs.clear(); // 排完就丟掉暫存（記錄會留著到最後，不清會吃掉好幾 GB 記憶體）
     return { ti, steps, opts, pick, bad: best.bad, jmp, hl, entries, occ, isM, partners: () => { const P = new Set(); steps.forEach((st, j) => { const o = opts[j]?.[pick[j]]; if (!o || !(best.bad[j] > 0)) return; for (const [key, a, b, kind] of occ(st, o)) for (const e of overlapList(key, a, b, ti, kind)) P.add(e.ti); }); return P; } };
@@ -1367,6 +1378,6 @@ for (const w of [...new Set(warn)].slice(0, 20)) console.warn('  注意：' + w)
 const zc = { g: 0, e: 0, k: 0, u: 0 };
 for (const s of net.segs) for (let i = 1; i < s.c.length; i++) zc[s.z[i]] += km(s.c[i - 1], s.c[i]);
 console.log(`路段結構：地面 ${zc.g.toFixed(0)} 公里、高架 ${zc.e.toFixed(0)} 公里、路堤 ${zc.k.toFixed(0)} 公里、地下 ${zc.u.toFixed(0)} 公里`);
-if (fin.dispatch) { const D = fin.dispatch; console.log(`派車：${D.steps} 個行駛段，保留 ${D.kept} 條股道路徑；${D.conflicts} 段無法避開別的列車、${D.jumps} 處前後股道接不上、待避 ${D.holds} 次（共 ${D.holdMin} 分，最長 ${D.maxHold} 分），${D.sec.toFixed(1)} 秒`); }
+if (fin.dispatch) { const D = fin.dispatch; console.log(`派車：${D.steps} 個行駛段，保留 ${D.kept} 條股道路徑；${D.conflicts} 段無法避開別的列車（${Object.entries(D.diag?.conflictBySys || {}).map(([k, v]) => k + ' ' + v).join('、') || '無'}）、${D.jumps} 處前後股道接不上、待避 ${D.holds} 次（共 ${D.holdMin} 分，最長 ${D.maxHold} 分），${D.sec.toFixed(1)} 秒`); }
 console.log(`完成：${net.stations.length} 站、${net.segs.length} 路段、${paths.length} 條路徑；班次 台鐵 ${counts.tra}、高鐵 ${counts.thsr}、捷運 ${counts.mrt}` +
   (noPath ? `；${noPath} 段找不到路網路徑，以直線代替` : ''));
