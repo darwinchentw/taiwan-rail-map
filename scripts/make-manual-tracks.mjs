@@ -3,6 +3,7 @@
 //
 // 1. 台中捷運 北屯總站～舊社：實際是雙線，OSM 只畫了一條，另一條（OSM 第 2 股）在舊社前約 440 公尺斷頭。
 //    從斷頭處沿著既有那一股、平行偏移到北屯總站，另加終點站前的剪式渡線（雙向各一條），列車可以在終點換月台折返
+// 3. 高雄捷運橘線 大寮：兩股在進站前 420 公尺併成一股，補上第二股月台股道
 // 2. 淡海輕軌 濱海沙崙：綠山線往淡海新市鎮的外側股道，只靠一段 36 公尺、轉角 50 幾度的連接線接到主線，
 //    道岔轉角超過上限、路徑接不過去。補一條從主線（OSM 第 4680 段）平順分岔到該股道的轉轍線
 //
@@ -80,6 +81,18 @@ const out = [];
   out.push(way('m', 'g', co, nodes));
   const turn = Math.acos(Math.max(-1, Math.min(1, ta[0] * da * tb[0] * db + ta[1] * da * tb[1] * db))) * 180 / Math.PI;
   console.log(`淡海輕軌濱海沙崙轉轍線：${co.length} 點，長 ${Math.round(km(pa.p, pb.p) * 1000)} 公尺，兩端方向差 ${turn.toFixed(0)} 度（曲線分 12 段，每段轉角很小）`);
+}
+
+// ---------- 3. 高雄捷運橘線 大寮：OSM 兩股在大寮前 420 公尺併成一股進站，實際大寮站是兩股月台
+//    從併股的節點分岔出第二股，前 60 公尺漸漸偏開到 4 公尺，之後平行到股道端
+{
+  const P = [120.38845, 22.62445], end = [120.39100, 22.62144];
+  const L = linkNear([120.3897, 22.6230], 'm'), l = T.links[L];
+  const n0 = km(T.pos.get(l.n0), P) < km(T.pos.get(l.n1), P) ? l.n0 : l.n1, s0 = n0 === l.n0 ? 0 : l.len, s1 = l.len - s0, dir = s1 > s0 ? 1 : -1;
+  const side = 1, OFF = 0.004, co = [T.pos.get(n0)], nodes = [n0];
+  for (let k = 1, d = 0.02; d <= l.len + 1e-6; k++, d += 0.02) { const s = s0 + dir * Math.min(d, l.len), p = T.pointOn(L, s), t = T.tanAt(L, s), o = OFF * Math.min(1, d / 0.06) * side; co.push([p[0] + -t[1] * o / KX, p[1] + t[0] * o / KY]); nodes.push('manual:dl:' + k); if (d >= l.len) break; }
+  out.push(way('m', 'g', co, nodes));
+  console.log(`高雄捷運大寮第二股：${co.length} 點，長 ${Math.round(l.len * 1000)} 公尺（L${L}）`);
 }
 
 fs.writeFileSync(path.join(ROOT, 'data', 'manual-tracks.json'), JSON.stringify({ note: '手動補的股道（OSM 缺的實際軌道），由 scripts/make-manual-tracks.mjs 產生；高程取自旁邊的軌島股道', ways: out }));
