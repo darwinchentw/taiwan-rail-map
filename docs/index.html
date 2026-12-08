@@ -982,7 +982,7 @@ function nodeTangents(){const at=new Map();
 let LASTPOS=[],DRAWN=[];
 // 點選 3D 列車：把畫面上每一列車的車廂三角形用 3D 圖層同一個矩陣投影到螢幕，點在哪個車廂裡（或 10 像素內）就是哪一列；
 // 車身很長、在高架上的車也點得到（原本只比對車頭的平面位置）
-function pick3D(pt){const m=R3.lastM;if(!m||!DRAWN.length)return null;const cv=map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight;let best=null,bd=10*10;
+function pick3D(pt){const m=R3.lastM;if(!m||!DRAWN.length)return null;const cv=map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight;let best=null,bd=16*16;
  const P=(a,i)=>{const x=a[i],y=a[i+1],z=a[i+2],w=m[3]*x+m[7]*y+m[11]*z+m[15];if(w<=0)return null;
   return[((m[0]*x+m[4]*y+m[8]*z+m[12])/w+1)/2*W,(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)/2*H]};
  for(const [id,M] of DRAWN)for(const a of[M.a,M.u])for(let i=0;i+17<a.length;i+=18){const A=P(a,i),B=P(a,i+6),C=P(a,i+12);if(!A||!B||!C)continue;
@@ -990,7 +990,12 @@ function pick3D(pt){const m=R3.lastM;if(!m||!DRAWN.length)return null;const cv=m
   if((s1>=0&&s2>=0&&s3>=0)||(s1<=0&&s2<=0&&s3<=0))return id;
   for(const q of[A,B,C]){const e=(q[0]-pt.x)**2+(q[1]-pt.y)**2;if(e<bd){bd=e;best=id}}}
  return best}
-function pickTrain(pt){const p3=pick3D(pt);if(p3!=null)return p3;let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
+// 備援：車廂頂點換回經緯度，用地圖自己的 project() 投影（不看高度），25 像素內最近的那一列
+function pickFlat(pt){let best=null,bd=25*25;
+ for(const [id,M] of DRAWN)for(const a of[M.a,M.u])for(let i=0;i<a.length;i+=6*12){const X=a[i]+ORG[0],Y=a[i+1]+ORG[1],lng=X*360-180,lat=360/Math.PI*Math.atan(Math.exp((180-Y*360)*Math.PI/180))-90;
+  const q=map.project([lng,lat]),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}
+ return best}
+function pickTrain(pt){let p3=null;try{p3=pick3D(pt)}catch(e){}if(p3!=null)return p3;try{p3=pickFlat(pt)}catch(e){}if(p3!=null)return p3;let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
 // 靜態結構一次建畫面周圍約 2.6 倍的範圍；地圖移動時只要畫面還在已建好的範圍內、縮放差不多，就不重建
 let staticT,BUILT=null;
 function rebuildStatic(delay=0,fresh=true){clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
