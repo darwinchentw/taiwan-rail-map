@@ -112,7 +112,6 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button>
  <button id="d3" aria-pressed="false" aria-label="切換 3D 視角">3D</button>
  <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下列車透視">透</button>
- <button id="tn" aria-pressed="false" aria-label="地形起伏" title="地形起伏（3D 模式）">山</button>
  <button id="lt" aria-pressed="false" aria-label="依時刻的日照：建築、高架、列車的明暗跟著時間變化" title="日照（依時刻）">光</button>
  <button id="north" aria-label="轉回正北"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#e3002c"/><path d="M12 22l-5-10h10z" fill="currentColor" opacity=".45"/></svg></button></div>
 <div id="toast" class="pnl" hidden></div>
@@ -389,7 +388,7 @@ const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
 const title=T=>T.sys==='mrt'?(/線$/.test(T.kind||'')?lineName(T).replace(/\s.*$/,'')+' '+T.kind:lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+(T.kind&&T.kind!=='捷運'?' '+T.kind:' 列車')):(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
-const state={fm:'position',light:false,terrain:false,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
+const state={fm:'position',light:false,terrain:true,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
 const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
@@ -463,11 +462,7 @@ function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))con
   if(on){if(!XRSAVE.has(id+'|'+k))XRSAVE.set(id+'|'+k,map.getPaintProperty(id,k)??1);map.setPaintProperty(id,k,.3)}else if(XRSAVE.has(id+'|'+k)){map.setPaintProperty(id,k,XRSAVE.get(id+'|'+k));XRSAVE.delete(id+'|'+k)}}}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
  if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}map.triggerRepaint()}
-// 地形：獨立開關，預設關閉。開啟時地圖會依每個立體物件中心的地面高度把它墊高，山區的橋梁、車廂可能出現落差
-$('#tn').onclick=()=>{state.terrain=!state.terrain;store.set('railtn',state.terrain?'1':'0');$('#tn').setAttribute('aria-pressed',state.terrain);
- if(!online){toast('目前無法載入地形資料');return}
- if(state.terrain&&!state.is3d)set3d(true);else if(ready)apply3d(state.is3d);
- if(state.terrain)toast('地形已開啟：山區的高架橋與列車可能出現些微高低落差')};
+// 地形：固定開啟（3D 模式時山坡、橋墩、隧道口都照實際地形）
 $('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下模式：地面變淡，地下的軌道與列車改為實色':'回到地面模式')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
 
@@ -817,20 +812,30 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
   for(const [a,b] of runs(g,i=>g.hv[i]>.25&&!isVia(i)))
    sweep(mb,g,samples(g,a,b,hz),{o0:()=>-1.8,o1:()=>1.8,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),0,BANK]],top:false});
   // 隧道口：地下軌道的端點接到地面或高架軌道的地方；並排的幾條軌道（14 公尺內）合成一個洞口
-  if(W.st==='u')for(const e of[0,1]){const p=e?g.co[g.co.length-1]:g.co[0],nb=TRK.ends.get(endKey(p))||[];
-   if(nb.some(([V])=>V.st!=='u'))PORT.push({W,g,e,p,sb:e?g.len:0,hv})}
+  // 洞口放在軌道真正鑽進地下的位置（軌面降到地面以下 2 公尺、和地下段半透明的分界同一點），不是 OSM 隧道標記的起點：
+  // 1. 同一條軌道中間由地面轉地下：內插出軌面剛好 -2 公尺的位置；地下段或地面段太短（50 公尺以下）的不算
+  // 2. 軌道端點是地下、接在這一點的其他軌道是地面：洞口在端點
+  {const n=g.hv.length,ug=g.ug;
+   for(let i=1;i<n;i++){if(ug[i]===ug[i-1])continue;const into=ug[i]?1:-1,a=g.hv[i-1],b=g.hv[i],t=Math.abs(a-b)>1e-6?Math.max(0,Math.min(1,(a+2)/(a-b))):.5,sb=g.cum[i-1]+(g.cum[i]-g.cum[i-1])*t;
+    const runLen=(k,dir)=>{let j=k;while(j+dir>=0&&j+dir<n&&ug[j+dir]===ug[k])j+=dir;return Math.abs(g.cum[j]-g.cum[k])};
+    const inLen=into>0?runLen(i,1):runLen(i-1,-1),outLen=into>0?runLen(i-1,-1):runLen(i,1);
+    const atEndIn=into>0?runLen(i,1)+g.cum[i]>=g.len-1e-6:g.cum[i-1]-runLen(i-1,-1)<=1e-6,atEndOut=into>0?g.cum[i-1]-runLen(i-1,-1)<=1e-6:runLen(i,1)+g.cum[i]>=g.len-1e-6;
+    if((inLen<.05&&!atEndIn)||(outLen<.05&&!atEndOut))continue;
+    PORT.push({W,g,inw:into,p:pointAt(g,sb),sb,hv})}
+   for(const e of[0,1]){const k=e?n-1:0;if(!ug[k])continue;const p=e?g.co[n-1]:g.co[0],nb=(TRK.ends.get(endKey(p))||[]).filter(([V])=>V!==W);
+    if(nb.length&&nb.every(([V,ve])=>!V.g.ug[ve?V.g.hv.length-1:0]))PORT.push({W,g,inw:e?-1:1,p,sb:e?g.len:0,hv})}}
   // 地面與高架的軌道畫成實體；地下的軌道畫在實際深度，半透明（打開「透」變實色）
   for(const under of[false,true])for(const [a,b] of runs(g,i=>g.ug[i]===under)){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
  // 隧道口：同一個洞口的幾條軌道（端點相距 14 公尺內、方向相同）合在一起畫
  const used=new Set();
- for(let i=0;i<PORT.length;i++){if(used.has(i))continue;const A=PORT[i],g=A.g,sb=A.sb,inw=A.e?-1:1,d=dirAt(g,Math.min(Math.max(sb,.001),g.len-.001)),nx=-d[1],ny=d[0];
+ for(let i=0;i<PORT.length;i++){if(used.has(i))continue;const A=PORT[i],g=A.g,sb=A.sb,inw=A.inw,d=dirAt(g,Math.min(Math.max(sb,.001),g.len-.001)),nx=-d[1],ny=d[0];
   let lo=0,hi=0;
   for(let j=i+1;j<PORT.length;j++){if(used.has(j))continue;const B=PORT[j],dB=dirAt(B.g,Math.min(Math.max(B.sb,.001),B.g.len-.001));
    if(Math.abs(d[0]*dB[0]+d[1]*dB[1])<.95)continue;const dx=(B.p[0]-A.p[0])*KX*1000,dy=(B.p[1]-A.p[1])*KY*1000,o=dx*nx+dy*ny,al=dx*d[0]+dy*d[1];
    if(Math.abs(o)>14||Math.abs(al)>25)continue;used.add(j);lo=Math.min(lo,o);hi=Math.max(hi,o)}
-  const hh=A.hv(sb),h=hh<-3?-3:hh,hw=2.7,q0=lo-hw,q1=hi+hw;
+  const hh=A.hv(sb),h=Math.max(-3,Math.min(0,hh)),hw=2.7,q0=lo-hw,q1=hi+hw;
   const box=(d0,d1,a0,a1,z0,z1,c)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
    sweep(mb,g,[x0,x1],{o0:()=>a0,o1:()=>a1,base:()=>h,levels:[[z0,z1,c]]})};
   // 洞口正面（門框＋上方帽石）、兩側翼牆、黑色洞內、照明燈

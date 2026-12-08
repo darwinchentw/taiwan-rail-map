@@ -598,6 +598,7 @@ class Net {
           let best = null;
           for (const g of goals) { const [gL, gd] = g.seq[g.seq.length - 1]; const r = this.tnet.route1({ L: e.L, dir: e.dir, s: e.s }, { L: gL, dir: gd, s: g.gs }, g.len * 1.3 + 0.3); if (r && lengthOf(r.co) <= g.len * 1.15 + 0.1 && (!best || lengthOf(r.co) < lengthOf(best.co))) { r.sk = key; r.gk = g.gk; r.ss = e.s; r.gs = g.gs; r.pref = g.pref + 1; best = r; } }
           if (best) { os.push(mkOpt(best, ty)); starts.add(key); extra++; added++; }
+          else if (this.lines[s.l].sys === 'mrt' && (this.contDiag ||= []).length < 300) this.contDiag.push({ st: this.stations[st].name, seg: this.stations[s.a].name + '-' + this.stations[s.b].name, d, key, L: e.L, dir: e.dir, s: +e.s.toFixed(4), goals: goals.map(g => g.gk + '@L' + g.seq[g.seq.length - 1][0]), starts: [...starts] });
         }
       });
       this.contAdded = added;
@@ -1228,7 +1229,7 @@ function dispatch(net, trips, paths) {
   for (const r of REC) {
     if (!r) continue; const T = trips[r.ti]; nSteps += r.steps.length;
     r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (!o) return; o.used = (o.used || 0) + 1; const nm = T.y + ' ' + stepName(st);
-      if (r.bad[j] > 0) { conflicts++; tally(diag.conflict, nm); } if (r.jmp.includes(j)) { jumps++; tally(diag.jump, nm); } });
+      if (r.bad[j] > 0) { conflicts++; tally(diag.conflict, nm); } if (r.jmp.includes(j)) { jumps++; tally(diag.jump, nm); const P = r.opts[j - 1]?.[r.pick[j - 1]]; if ((diag.jumpEx ||= []).length < 40 && !diag.jumpEx.some(x => x.nm === nm && x.prev === P?.gk)) diag.jumpEx.push({ nm, prev: P?.gk, prevSeg: stepName(r.steps[j - 1]), sk: o.sk, avail: [...new Set((r.opts[j] || []).map(x => x.sk))] }); } });
     for (const [k, h] of r.hl) { holds++; holdMin += h; maxHold = Math.max(maxHold, h); tally(diag.hold, T.y + ' ' + (net.stations[T.s[k][0]]?.name || '?')); }
   }
   for (const s of net.segs) for (const os of s.to || []) for (const o of os || []) { delete o._cells; delete o.sp; }
@@ -1334,7 +1335,7 @@ if (osm) {
 if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來，補了 ${net.contAdded || 0} 條讓前後段同股直通的路徑）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
-  await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
+  await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag, continuity: net.contDiag || [] });
   // 除錯：新加的捷運系統原始資料長什麼樣子（各取前幾筆）
   { const smp = {}; const cut = v => Array.isArray(v) ? v.slice(0, 3).map(cut) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x)])) : v;
     for (const op of METRO) if (!['TRTC', 'KRTC'].includes(op)) for (const k of ['s2s', 'frequency', 'stationtimetable', 'stationofline']) { const v = raw[`metro-${op}-${k}`]; if (v) smp[`${op}-${k}`] = { n: Array.isArray(v) ? v.length : null, sample: cut(v) }; }
