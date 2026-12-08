@@ -581,7 +581,16 @@ class Net {
     }
     // 3b. 前後接得上：列車從上一段進站停在哪一股，下一段就要有一條從同一股出發的路徑（直接穿過車站不換股），
     //     否則派車時只能在站內斜切到別的股道，看起來就是車子跑一跑跨到旁邊的軌道
-    if (this.tnet) {
+    // 3b'. 下一站沒有任何已知停車點接得到時（例如淡海輕軌紅樹林只有一股有 OSM 停車點，另一股的車開過去就得斜切）：
+    //      沿著自己這一股開到下一站，在下一站附近 150 公尺內同類型的股道上找一點當新的停車點
+    const nearOnTrack = (p, ty) => { const T = this.tnet, KX_ = 111.32 * Math.cos(23.7 * Math.PI / 180), KY_ = 110.57, x = p[0] * KX_, y = p[1] * KY_, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), per = new Map();
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [L, , a, b, s0] of T.grid.get((cx + i) + ',' + (cy + j)) || []) {
+        const lk = T.links[L]; if (lk.ty !== ty || lk.yard || lk.cross) continue;
+        const ax = a[0] * KX_, ay = a[1] * KY_, dx = b[0] * KX_ - ax, dy = b[1] * KY_ - ay, L2 = dx * dx + dy * dy || 1e-12;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > 0.15) continue;
+        const sv = Math.min(lk.len, s0 + Math.sqrt(L2) * u), old = per.get(L); if (!old || d < old.d) per.set(L, { L, s: sv, d }); }
+      return [...per.values()]; };
+    if (this.tnet) for (let pass = 0; pass < 2; pass++) {
       const endsAt = new Map(); // 車站 → 進站路徑的終點股道 [L, dir, s]
       for (const s of this.segs) if (s.to) s.to.forEach((os, d) => { const st = d === 0 ? s.b : s.a; for (const o of os || []) { const [L, dir] = o.seq[o.seq.length - 1]; if (!endsAt.has(st)) endsAt.set(st, new Map()); endsAt.get(st).set(o.gk, { L, dir, s: o.gs, key: o.gk }); } });
       let added = 0;
@@ -597,11 +606,19 @@ class Net {
           // 終點股道沿行進方向延伸出去，才算「同一股繼續走」
           let best = null;
           for (const g of goals) { const [gL, gd] = g.seq[g.seq.length - 1]; const r = this.tnet.route1({ L: e.L, dir: e.dir, s: e.s }, { L: gL, dir: gd, s: g.gs }, g.len * 1.3 + 0.3); if (r && lengthOf(r.co) <= g.len * 1.15 + 0.1 && (!best || lengthOf(r.co) < lengthOf(best.co))) { r.sk = key; r.gk = g.gk; r.ss = e.s; r.gs = g.gs; r.pref = g.pref + 1; best = r; } }
+          if (!best && goals.length && this.lines[s.l].sys === 'mrt') {
+            const stB = d === 0 ? s.b : s.a, ref = goals[0], lim = ref.len * 1.15 + 0.1;
+            for (const c of nearOnTrack([this.stations[stB].lng, this.stations[stB].lat], ty)) for (const dir of [1, -1]) {
+              const r = this.tnet.route1({ L: e.L, dir: e.dir, s: e.s }, { L: c.L, dir, s: c.s }, ref.len * 1.3 + 0.3);
+              if (r && lengthOf(r.co) <= lim && (!best || lengthOf(r.co) < lengthOf(best.co))) { r.sk = key; r.gk = 'S' + c.L + ':' + c.s.toFixed(4) + ':' + dir; r.ss = e.s; r.gs = c.s; r.pref = ref.pref + 50; best = r; }
+            }
+            if (best) this.newStops = (this.newStops || 0) + 1;
+          }
           if (best) { os.push(mkOpt(best, ty)); starts.add(key); extra++; added++; }
           else if (/淡海/.test(this.lines[s.l].name) && (this.contDiag ||= []).length < 300) this.contDiag.push({ st: this.stations[st].name, seg: this.stations[s.a].name + '-' + this.stations[s.b].name, d, key, L: e.L, dir: e.dir, s: +e.s.toFixed(4), goals: goals.map(g => g.gk + '@L' + g.seq[g.seq.length - 1][0]), starts: [...starts] });
         }
       });
-      this.contAdded = added;
+      this.contAdded = (this.contAdded || 0) + added;
     }
     // 3c. 結構、高度、壓縮
     for (const s of this.segs) {
@@ -1332,7 +1349,7 @@ if (osm) {
   }
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
-if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來，補了 ${net.contAdded || 0} 條讓前後段同股直通的路徑）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
+if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來，補了 ${net.contAdded || 0} 條讓前後段同股直通的路徑，其中 ${net.newStops || 0} 條停在原本沒有停車點的股道）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
   await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag, continuity: net.contDiag || [] });
