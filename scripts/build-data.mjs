@@ -497,7 +497,7 @@ class Net {
     const edges = [];
     // 已知相鄰關係（TDX 站間行駛時間）：其中一站有已知的鄰站、這一對卻不在裡面，就不直接相連（例如淡海輕軌站序 崁頂 後面接 台北海洋大學，實際是從濱海沙崙分岔）
     const deg = new Map(); if (known) for (const k of known) for (const x of k.split('-')) deg.set(+x, (deg.get(+x) || 0) + 1);
-    const allowed = (a, b) => !known || !known.size || known.has(Math.min(a, b) + '-' + Math.max(a, b)) || (!deg.get(a) && !deg.get(b));
+    const allowed = (a, b) => { const k = Math.min(a, b) + '-' + Math.max(a, b); if (known?.cut?.has(k)) return false; if (known?.partial) return true; return !known || !known.size || known.has(k) || (!deg.get(a) && !deg.get(b)); };
     gaps.forEach((g, j) => { if (g <= lim && allowed(ids[j], ids[j + 1])) { edges.push([ids[j], ids[j + 1]]); par.set(find(ids[j]), find(ids[j + 1])); } });
     for (;;) {
       const groups = new Map();
@@ -815,8 +815,10 @@ function normalize(raw, dem, grades) {
       return metroLn.get(k);
     };
     // TDX 站間行駛時間裡相鄰的兩站（起訖矩陣的系統不算）；淡海輕軌沒有站間資料：藍海線在濱海沙崙（V09）分岔到台北海洋大學（V26）
-    const known = new Set(), EXTRA_ADJ = { NTDLRT: [['V09', 'V26']] };
-    for (const [x, y] of EXTRA_ADJ[op] || []) { const a = net.idx.get(pre + x), b = net.idx.get(pre + y); if (a != null && b != null) known.add(Math.min(a, b) + '-' + Math.max(a, b)); } for (const r of arr(raw[`metro-${op}-s2s`], 'S2STravelTimes')) { const all = r.TravelTimes || [];
+    // known：TDX 站間資料裡完整的相鄰關係；淡海輕軌沒有站間資料，只手動修一處：站序裡 崁頂（V11）後面接 台北海洋大學（V26）不相連，V26 從濱海沙崙（V09）分岔
+    const known = new Set(), pk = (x, y) => { const a = net.idx.get(pre + x), b = net.idx.get(pre + y); return a != null && b != null ? Math.min(a, b) + '-' + Math.max(a, b) : null; };
+    const FIX = { NTDLRT: { cut: [['V11', 'V26']], add: [['V09', 'V26']] } }[op];
+    if (FIX) { known.partial = true; known.cut = new Set(FIX.cut.map(x => pk(...x))); for (const x of FIX.add) known.add(pk(...x)); } for (const r of arr(raw[`metro-${op}-s2s`], 'S2STravelTimes')) { const all = r.TravelTimes || [];
       if (all.filter((x, i) => i && x.FromStationID === all[i - 1].FromStationID).length > all.length / 3) continue;
       for (const x of all) { const a = net.idx.get(pre + x.FromStationID), b = net.idx.get(pre + x.ToStationID); if (a != null && b != null && a !== b) known.add(Math.min(a, b) + '-' + Math.max(a, b)); } }
     for (const sol of arr(raw[`metro-${op}-stationofline`], 'StationOfLines'))
