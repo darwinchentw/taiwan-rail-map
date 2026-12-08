@@ -10,6 +10,7 @@
 目標：違反數 × 10^7 ＋ 換股道 2000 ＋ 待避秒數 × 100 ＋ 路徑偏好。
 """
 import json
+import os
 import sys
 
 from ortools.sat.python import cp_model
@@ -81,7 +82,10 @@ def main():
     m.minimize(cp_model.LinearExpr.sum(obj))
     s = cp_model.CpSolver()
     s.parameters.max_time_in_seconds = d.get('seconds', 60)
-    s.parameters.num_workers = 8
+    # GitHub 的 runner 只有 4 核心、16 GB，而且 Node 那邊還佔著好幾 GB：
+    # 執行緒數跟著核心數走，記憶體設上限（CP-SAT 預設可用到 10 GB，加上 Node 會把 runner 拖垮、失去連線）
+    s.parameters.num_workers = max(1, min(8, os.cpu_count() or 4))
+    s.parameters.max_memory_in_mb = int(d.get('memoryMB', 4000))
     s.parameters.repair_hint = True
     st = s.solve(m)
     name = s.status_name(st)

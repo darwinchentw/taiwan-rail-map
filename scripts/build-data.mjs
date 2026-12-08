@@ -1041,18 +1041,26 @@ function dispatch(net, trips, paths) {
     console.log(`  CP-SAT 派車：起始 ${cur.n} 組重疊`);
     let best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
     const tmp = path.join(RAW, 'cpsat-input.json'), LIM = +(process.env.CPSAT_MINUTES || 20) * 60e3;
+    // 防爆：約束越加越多、重疊卻沒變少時，模型會一路變大，最後把 runner 的記憶體吃光（Actions 顯示失去連線）
+    const MAXCONS = +(process.env.CPSAT_MAX_CONS || 20000), MAXSTALE = +(process.env.CPSAT_MAX_STALE || 2);
+    let stale = 0;
     for (let round = 0; round < 40 && cur.n > 0 && Date.now() - t0c < LIM; round++) {
       for (const c of cur.pairs) { const k = [c.a.r.ti, c.a.j, c.a.p, c.a.ss, c.a.es, c.b.r.ti, c.b.j, c.b.p, c.b.ss, c.b.es].join(','); const q = cons.get(k);
         if (q) { q.a.sb = Math.min(q.a.sb, c.a.sb); q.a.eb = Math.max(q.a.eb, c.a.eb); q.b.sb = Math.min(q.b.sb, c.b.sb); q.b.eb = Math.max(q.b.eb, c.b.eb); } else cons.set(k, c); }
+      if (cons.size > MAXCONS) { console.warn(`  CP-SAT 約束已有 ${cons.size} 組（上限 ${MAXCONS}），模型太大，停在目前最好的安排`); break; }
+      const left = (LIM - (Date.now() - t0c)) / 1e3; if (left < 45) break; // 剩下的時間不夠解一輪
+      const sec = Math.max(30, Math.floor(Math.min(Math.min(240, 60 + round * 20) * (tries + 1), left - 15)));
       const focus = new Set(); for (const c of cons.values()) { focus.add(c.a.r); focus.add(c.b.r); }
-      const input = { maxHold: 600, seconds: Math.min(240, 60 + round * 20) * (tries + 1),
+      const input = { maxHold: 600, seconds: sec, memoryMB: +(process.env.CPSAT_MEMORY_MB || 4000),
         trains: R.map(r => !focus.has(r) ? { fixed: true, n: r.opts.map(() => 1), hint: r.pick.map(() => 0), hold: r.h, slack: r.h.map(() => 0) } : ({ n: r.opts.map(o => o?.length || 1),
           allow: allowOf(r),
           pref: r.opts.map(O => O?.length ? O.map(o => Math.max(0, Math.round(o.pref || 0))) : [0]),
           fixed: !focus.has(r), hint: r.pick.map(p => p < 0 ? 0 : p), hold: r.h, slack: S0[r.ti].map(x => Math.max(0, Math.round((x[2] - x[1]) * 60) - 30)) })),
         cons: [...cons.values()].map(c => ({ a: { t: idx.get(c.a.r), j: c.a.j, p: c.a.p, sb: c.a.sb, eb: c.a.eb, ss: c.a.ss, es: c.a.es }, b: { t: idx.get(c.b.r), j: c.b.j, p: c.b.p, sb: c.b.sb, eb: c.b.eb, ss: c.b.ss, es: c.b.es } })) };
       fsSync.writeFileSync(tmp, JSON.stringify(input));
-      const out = spawnSync(process.env.PYTHON || 'python3', [path.join(ROOT, 'scripts', 'dispatch_cpsat.py'), tmp], { encoding: 'utf8', maxBuffer: 1 << 30 });
+      // 建模加求解超過時限太多就直接砍掉，整個步驟不會卡住
+      const out = spawnSync(process.env.PYTHON || 'python3', [path.join(ROOT, 'scripts', 'dispatch_cpsat.py'), tmp], { encoding: 'utf8', maxBuffer: 1 << 30, timeout: (sec + 180) * 1e3, killSignal: 'SIGKILL' });
+      if (out.error?.code === 'ETIMEDOUT' || out.signal) { console.warn(`  CP-SAT 第 ${round + 1} 輪被中止（${out.signal || '逾時'}，約束 ${cons.size} 組），停在目前最好的安排`); break; }
       if (out.error || out.status !== 0) { console.warn('  CP-SAT 無法執行（沒有安裝 ortools？），沿用逐班排的結果：' + (out.error?.message || (out.stderr || '').trim().split('\n').pop())); break; }
       let res; try { res = JSON.parse(out.stdout.trim().split('\n').pop()); } catch (e) { console.warn('  CP-SAT 輸出無法解析'); break; }
       if (!res.p) { if (res.status === 'UNKNOWN' && tries < 2) { tries++; round--; console.warn('  CP-SAT 時間內沒找到解，延長時間重試'); continue; } console.warn('  CP-SAT 沒有找到解：' + res.status); break; }
@@ -1060,8 +1068,9 @@ function dispatch(net, trips, paths) {
       ran = true;
       R.forEach((r, i) => { if (!focus.has(r)) return; applySol(r, res.p[i].map((p, j) => r.opts[j]?.length ? p : -1), res.h[i]); }); // 固定的班次照舊
       cur = scan();
-      console.log(`  CP-SAT 第 ${round + 1} 輪（${res.status}）：約束 ${cons.size} 組，剩 ${cur.n} 組重疊，待避共 ${Math.round(R.reduce((t, r) => t + r.h.reduce((u, v, k) => u + Math.max(0, v - (k ? r.h[k - 1] : 0)), 0), 0) / 60)} 分`);
-      if (cur.n < best.n) best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) };
+      console.log(`  CP-SAT 第 ${round + 1} 輪（${res.status}，${sec} 秒）：約束 ${cons.size} 組，剩 ${cur.n} 組重疊，待避共 ${Math.round(R.reduce((t, r) => t + r.h.reduce((u, v, k) => u + Math.max(0, v - (k ? r.h[k - 1] : 0)), 0), 0) / 60)} 分，記憶體 ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB`);
+      if (cur.n < best.n) { best = { n: cur.n, sol: R.map(r => [r.pick.slice(), r.h.slice()]) }; stale = 0; }
+      else if (++stale >= MAXSTALE) { console.warn(`  CP-SAT 連續 ${stale} 輪沒有比最好的 ${best.n} 組少，停止`); R.forEach((r, i) => applySol(r, best.sol[i][0], best.sol[i][1])); break; }
       else { // 變差了：新掃到的重疊照樣加成約束，但下一輪從目前最好的安排出發
         const learned = cur.pairs; R.forEach((r, i) => applySol(r, best.sol[i][0], best.sol[i][1])); cur = { n: best.n, pairs: learned }; }
     }
