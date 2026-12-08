@@ -883,7 +883,7 @@ function normalize(raw, dem, grades) {
       if (!groups.has(k)) groups.set(k, { r, dest, st: new Map() });
       const ts = (r.Timetables || []).map(x => hm(x.DepartureTime ?? x.ArrivalTime)).filter(t => t != null).map(t => t < 180 ? t + 1440 : t).sort((a, b) => a - b);
       const G = groups.get(k).st; G.set(r.StationID, (G.get(r.StationID) || []).concat(ts).sort((a, b) => a - b)); }
-    let made = 0, short = 0; const lines = new Set();
+    let made = 0, short = 0; const lines = new Set(); lines.served = new Set();
     const sol = new Map(arr(raw[`metro-${op}-stationofline`], 'StationOfLines').map(l => [l.LineID, [...(l.Stations || [])].sort(bySeq).map(x => x.StationID)]));
     // 沿路網從 a 到 b 經過的車站（net 的站號）與每段長度（公里）
     const along = (a, b) => { const ia = net.idx.get(pre + a), ib = net.idx.get(pre + b); if (ia == null || ib == null || ia === ib) return null;
@@ -935,7 +935,7 @@ function normalize(raw, dem, grades) {
         // 淡海輕軌：經過台北海洋大學、沙崙、淡水漁人碼頭的是藍海線，其餘是綠山線
         const kind = op === 'NTDLRT' ? (stops.some(x => /台北海洋大學|沙崙$|漁人碼頭/.test(net.stations[net.idx.get(x.key)]?.name || '') && !/濱海沙崙/.test(net.stations[net.idx.get(x.key)]?.name || '')) ? '藍海線' : '綠山線') : '捷運';
         mkTrip('mrt', kind, null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
-        made++; lines.add(r.LineID);
+        made++; lines.add(r.LineID); for (const x of stops) lines.served.add(x.key);
       }
     }
     console.log(`  ${op} 依各站時刻表重建 ${made} 班（路線 ${[...lines].join('、')}，${groups.size} 組路線方向${short ? `，${short} 段零碎時刻略過` : ''}）`);
@@ -1005,7 +1005,7 @@ function normalize(raw, dem, grades) {
     const shuttleEnd = new Set(['小碧潭']), nameOf = k => net.stations[net.idx.get(k)]?.name;
     const isShuttle = x => x.stops.length === 2 && (shuttleEnd.has(nameOf(x.stops[1].key)) || shuttleEnd.has(nameOf(x.stops[0].key)));
     for (const x of routes) {
-      if (ttLines.has(x.r.LineID)) continue;
+      if (ttLines.has(x.r.LineID) && x.stops.every(s => ttLines.served.has(s.key))) continue; // 時刻表已經涵蓋這條路線的每一站（小碧潭支線時刻表沒有，照班距推算成穿梭車）
       if (isShuttle(x) && shuttleEnd.has(nameOf(x.stops[0].key))) continue; // 回程跟著去程一起排
       const cand = freq.filter(f => f.RouteID === x.r.RouteID); const fs = cand.length ? cand : freq.filter(f => f.LineID === x.r.LineID);
       const f = fs.find(f => f.ServiceDay && +f.ServiceDay[dow] === 1) || fs[0];
