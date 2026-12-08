@@ -469,8 +469,15 @@ class Net {
   constructor(osm, corr, tnet, dem, grades) { this.osm = osm; this.corr = corr; this.tnet = tnet; this.dem = dem; this.grades = grades; this.stations = []; this.idx = new Map(); this.segs = []; this.segIdx = new Map(); this.adj = new Map(); this.lines = []; this.rc = new Map(); }
   addLine(name, sys, c, cd) { this.lines.push({ name, sys, c, cd: cd || lighten(c) }); return this.lines.length - 1; }
   addStation(key, name, pos, sys, tier) {
-    const lng = +pos?.PositionLon, lat = +pos?.PositionLat;
+    let lng = +pos?.PositionLon, lat = +pos?.PositionLat;
     if (this.idx.has(key) || !isFinite(lng) || !isFinite(lat) || !lng) return;
+    // TDX 捷運車站座標偶爾放錯站（安坑輕軌台北小城的座標其實在耕莘安康院區）：OSM 同名停車點聚在一起（400 公尺內）、
+    // 而且離 TDX 座標 300 公尺以上（3 公里內）時，改用停車點的中心
+    if (sys === 'mrt' && this.tnet?.stops) {
+      const nm = this.tnet.norm(name), S = this.tnet.stops.filter(x => x.ty === 'm' && x.name === nm);
+      if (S.length) { const c = [S.reduce((t, x) => t + x.p[0], 0) / S.length, S.reduce((t, x) => t + x.p[1], 0) / S.length], spread = Math.max(...S.map(x => km(x.p, c))), d = km([lng, lat], c);
+        if (spread < 0.4 && d > 0.3 && d < 3) { (this.posFixed ||= []).push(`${name} ${Math.round(d * 1000)} 公尺`); lng = c[0]; lat = c[1]; } }
+    }
     // 「臺北-環島」這類票務用站名和本站是同一個車站：併成同一站，免得列車在兩個站名之間亂切股道、跟停在本站的車重疊
     const m = /^(.+)-環島$/.exec(name), base = m && this.stations.findIndex(x => x.sys === sys && x.name === m[1]);
     if (base != null && base >= 0) { this.idx.set(key, base); return; }
@@ -1372,6 +1379,7 @@ if (osm) {
   }
   await writeJSON(path.join(TDIR, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort() });
 }
+if (net.posFixed?.length) console.log(`捷運車站座標改用 OSM 停車點：${net.posFixed.join('、')}`);
 if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上，${fin.covered}／${net.segs.length} 個路段有對應的 OSM 軌道，${fin.routed}／${fin.tried} 個行車方向在實際軌道網上找到路徑（其中 ${net.relaxed || 0} 個放寬條件才找到，${net.shortFixed || 0} 個極短路段直接連接，${net.sameTrack || 0} 個路段兩方向共用同一條軌道（單線或找不到另一條），${net.tnet?.bridged || 0} 處斷開的軌道端點接起來，補了 ${net.contAdded || 0} 條讓前後段同股直通的路徑，其中 ${net.newStops || 0} 條停在原本沒有停車點的股道）；軌道檔 ${nTiles} 塊（${nTrk} 段軌道）`);
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
