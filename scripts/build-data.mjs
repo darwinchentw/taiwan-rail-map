@@ -1258,7 +1258,7 @@ function dispatch(net, trips, paths) {
     if (!r) continue; const T = trips[r.ti]; nSteps += r.steps.length;
     r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (!o) return; o.used = (o.used || 0) + 1; const nm = T.y + ' ' + stepName(st);
       if (r.bad[j] > 0) { conflicts++; tally(diag.conflict, nm);
-        if ((diag.conflictEx ||= []).filter(x => x.nm === nm).length < 2 && diag.conflictEx.length < 80) { const ln = t => net.lines[trips[t].ln]?.name + ' ' + (trips[t].k || '') + ' 往' + net.stations[trips[t].s[trips[t].s.length - 1][0]]?.name + ' ' + fmtT(trips[t].s[0][2]);
+        if ((diag.conflictEx ||= []).filter(x => x.nm === nm).length < 2 && diag.conflictEx.filter(x => x.nm.slice(0, 3) === nm.slice(0, 3)).length < 60) { const ln = t => net.lines[trips[t].ln]?.name + ' ' + (trips[t].k || '') + ' 往' + net.stations[trips[t].s[trips[t].s.length - 1][0]]?.name + ' ' + fmtT(trips[t].s[0][2]);
           const ov = []; for (const [key, a, b, kind] of r.occ(st, o)) for (const e of overlapList(key, a, b, r.ti, kind)) if (ov.length < 3) ov.push({ other: ln(e.ti), cell: key, me: [fmtT(a), fmtT(b), kind], it: [fmtT(e.a), fmtT(e.b), e.kind] });
           diag.conflictEx.push({ nm, me: ln(r.ti), ov }); } } if (r.jmp.includes(j)) { jumps++; tally(diag.jump, nm); const P = r.opts[j - 1]?.[r.pick[j - 1]]; if ((diag.jumpEx ||= []).length < 40 && !diag.jumpEx.some(x => x.nm === nm && x.prev === P?.gk)) diag.jumpEx.push({ nm, prev: P?.gk, prevSeg: stepName(r.steps[j - 1]), sk: o.sk, avail: [...new Set((r.opts[j] || []).map(x => x.sk))] }); } });
     for (const [k, h] of r.hl) { holds++; holdMin += h; maxHold = Math.max(maxHold, h); tally(diag.hold, T.y + ' ' + (net.stations[T.s[k][0]]?.name || '?')); }
