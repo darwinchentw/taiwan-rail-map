@@ -1,9 +1,10 @@
 # 台灣列車動態地圖 · Taiwan Train Map
 
-點選語言展開使用說明。Click a language to open the user guide.
+🌐 **語言 Language：** [繁體中文](#繁體中文) | [English](#english)
 
-<details open>
-<summary><b>繁體中文</b></summary>
+# 繁體中文
+
+**繁體中文** | [English](#english)
 
 台灣列車動態地圖把全台每一班列車依時刻表放在地圖上，逐分鐘移動。涵蓋台鐵、高鐵，以及台北、新北、桃園機場、台中、高雄的捷運與輕軌。你可以即時觀看列車行駛、回放一天中任何時刻、點選列車查看去向，或在 3D 畫面中跟著列車走。
 
@@ -166,10 +167,11 @@
 
 **維護者：**若要抓取資料並在自己的電腦上執行地圖，請參閱 [SETUP.md](SETUP.md)。
 
-</details>
+---
 
-<details>
-<summary><b>English</b></summary>
+# English
+
+[繁體中文](#繁體中文) | **English**
 
 Taiwan Train Map shows every scheduled train in Taiwan moving across a map, minute by minute. It covers Taiwan Railway (台鐵), High Speed Rail (高鐵) and the metro and light-rail systems: Taipei, New Taipei, Taoyuan Airport, Taichung and Kaohsiung. You can watch the trains in real time, replay any time of day, click a train to see where it's going, or ride along with it in 3D.
 
@@ -333,5 +335,3 @@ The 3D, 透 and 光 settings are remembered in your browser for next time.
 ---
 
 **For maintainers:** to fetch the data and run the map on your own computer, see [SETUP.md](SETUP.md).
-
-</details>
