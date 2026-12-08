@@ -598,7 +598,7 @@ class Net {
           let best = null;
           for (const g of goals) { const [gL, gd] = g.seq[g.seq.length - 1]; const r = this.tnet.route1({ L: e.L, dir: e.dir, s: e.s }, { L: gL, dir: gd, s: g.gs }, g.len * 1.3 + 0.3); if (r && lengthOf(r.co) <= g.len * 1.15 + 0.1 && (!best || lengthOf(r.co) < lengthOf(best.co))) { r.sk = key; r.gk = g.gk; r.ss = e.s; r.gs = g.gs; r.pref = g.pref + 1; best = r; } }
           if (best) { os.push(mkOpt(best, ty)); starts.add(key); extra++; added++; }
-          else if (this.lines[s.l].sys === 'mrt' && (this.contDiag ||= []).length < 300) this.contDiag.push({ st: this.stations[st].name, seg: this.stations[s.a].name + '-' + this.stations[s.b].name, d, key, L: e.L, dir: e.dir, s: +e.s.toFixed(4), goals: goals.map(g => g.gk + '@L' + g.seq[g.seq.length - 1][0]), starts: [...starts] });
+          else if (/淡海/.test(this.lines[s.l].name) && (this.contDiag ||= []).length < 300) this.contDiag.push({ st: this.stations[st].name, seg: this.stations[s.a].name + '-' + this.stations[s.b].name, d, key, L: e.L, dir: e.dir, s: +e.s.toFixed(4), goals: goals.map(g => g.gk + '@L' + g.seq[g.seq.length - 1][0]), starts: [...starts] });
         }
       });
       this.contAdded = added;
@@ -1255,7 +1255,7 @@ function dispatch(net, trips, paths) {
     console.log(`  派車快照：沿用上次安排 ${cacheHit.size} 班，存下 ${Object.keys(out).length} 班`); }
   const top = m => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 80);
   const bySys = m => Object.entries(m).reduce((o, [k, v]) => (o[k.split(' ')[0]] = (o[k.split(' ')[0]] || 0) + v, o), {});
-  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000, diag: { conflictBySys: bySys(diag.conflict), jumpBySys: bySys(diag.jump), holdBySys: bySys(diag.hold), conflict: top(diag.conflict), jump: top(diag.jump), hold: top(diag.hold) } };
+  return { steps: nSteps, conflicts, jumps, kept, holds, holdMin, maxHold, sec: (Date.now() - t0) / 1000, diag: { conflictBySys: bySys(diag.conflict), jumpBySys: bySys(diag.jump), holdBySys: bySys(diag.hold), conflict: top(diag.conflict), jump: top(diag.jump), hold: top(diag.hold), jumpEx: diag.jumpEx || [] } };
 }
 
 // ---------------------------------------------------------------- 主程式
