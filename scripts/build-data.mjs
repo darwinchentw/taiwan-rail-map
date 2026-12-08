@@ -126,7 +126,8 @@ const EP = [
     [`metro-${op}-frequency`, `/v2/Rail/Metro/Frequency/${op}`, 'static'],
   ]),
   // 淡海輕軌、安坑輕軌、高雄輕軌沒有班距（前兩個連站間行駛時間都沒有）：改抓各站時刻表
-  ...METRO.filter(op => ['NTDLRT', 'NTALRT', 'KLRT'].includes(op)).map(op => [`metro-${op}-stationtimetable`, `/v2/Rail/Metro/StationTimeTable/${op}`, 'static']),
+  // 台北捷運、高雄捷運也抓：用實際發車時刻取代班距推算，同一條線不同停站模式的間隔和實際一樣（每週一次）
+  ...METRO.filter(op => ['NTDLRT', 'NTALRT', 'KLRT', 'TRTC', 'KRTC'].includes(op)).map(op => [`metro-${op}-stationtimetable`, `/v2/Rail/Metro/StationTimeTable/${op}`, 'static']),
 ];
 
 // ---------------------------------------------------------------- 抓資料
@@ -882,7 +883,7 @@ function normalize(raw, dem, grades) {
       if (!groups.has(k)) groups.set(k, { r, dest, st: new Map() });
       const ts = (r.Timetables || []).map(x => hm(x.DepartureTime ?? x.ArrivalTime)).filter(t => t != null).map(t => t < 180 ? t + 1440 : t).sort((a, b) => a - b);
       const G = groups.get(k).st; G.set(r.StationID, (G.get(r.StationID) || []).concat(ts).sort((a, b) => a - b)); }
-    let made = 0, short = 0;
+    let made = 0, short = 0; const lines = new Set();
     const sol = new Map(arr(raw[`metro-${op}-stationofline`], 'StationOfLines').map(l => [l.LineID, [...(l.Stations || [])].sort(bySeq).map(x => x.StationID)]));
     // 沿路網從 a 到 b 經過的車站（net 的站號）與每段長度（公里）
     const along = (a, b) => { const ia = net.idx.get(pre + a), ib = net.idx.get(pre + b); if (ia == null || ib == null || ia === ib) return null;
@@ -931,16 +932,16 @@ function normalize(raw, dem, grades) {
         // 淡海輕軌：經過台北海洋大學、沙崙、淡水漁人碼頭的是藍海線，其餘是綠山線
         const kind = op === 'NTDLRT' ? (stops.some(x => /台北海洋大學|沙崙$|漁人碼頭/.test(net.stations[net.idx.get(x.key)]?.name || '') && !/濱海沙崙/.test(net.stations[net.idx.get(x.key)]?.name || '')) ? '藍海線' : '綠山線') : '捷運';
         mkTrip('mrt', kind, null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
-        made++;
+        made++; lines.add(r.LineID);
       }
     }
-    console.log(`  ${op} 依各站時刻表重建 ${made} 班（${groups.size} 組路線方向${short ? `，${short} 段零碎時刻略過` : ''}）`);
-    return made;
+    console.log(`  ${op} 依各站時刻表重建 ${made} 班（路線 ${[...lines].join('、')}，${groups.size} 組路線方向${short ? `，${short} 段零碎時刻略過` : ''}）`);
+    return lines;
   };
   for (const op of METRO) {
     const pre = `mrt:${op}:`, lineIdx = raw[`_lineIdx_${op}`];
     const stt = arr(raw[`metro-${op}-stationtimetable`], 'StationTimeTables');
-    if (stt.length && ttTrips(op, pre, lineIdx, stt) > 0) continue;
+    const ttLines = stt.length ? ttTrips(op, pre, lineIdx, stt) : new Set(); // 有各站時刻表的路線，不再用班距推算
     const freq = arr(raw[`metro-${op}-frequency`], 'Frequencies');
     const routes = [];
     const lineOrder = new Map(arr(raw[`metro-${op}-stationofline`], 'StationOfLines').map(l => [l.LineID, [...(l.Stations || [])].sort(bySeq).map(x => x.StationID)]));
@@ -996,7 +997,13 @@ function normalize(raw, dem, grades) {
     const grp = new Map(); for (const x of routes) { const k = x.r.LineID + '|' + x.dir; if (!grp.has(k)) grp.set(k, []); grp.get(k).push(x); }
     for (const G of grp.values()) { G.sort((a, b) => b.stops.length - a.stops.length); const ref = G[0], m = G.length;
       G.forEach((x, k) => { x.phase = k / m; x.lag = 0; if (!k) return; const sh = x.stops.find(s => ref.stops.some(t => t.key === s.key)); if (sh) x.lag = sh.a - ref.stops.find(t => t.key === sh.key).a; }); }
+    // 單線區間的穿梭支線（台北捷運小碧潭支線，七張～小碧潭只有一股）：同一列車來回跑，
+    // 往小碧潭到站後折返 1.5 分鐘開回七張，下一班要等它回來才能發車（班距至少一個來回）
+    const shuttleEnd = new Set(['小碧潭']), nameOf = k => net.stations[net.idx.get(k)]?.name;
+    const isShuttle = x => x.stops.length === 2 && (shuttleEnd.has(nameOf(x.stops[1].key)) || shuttleEnd.has(nameOf(x.stops[0].key)));
     for (const x of routes) {
+      if (ttLines.has(x.r.LineID)) continue;
+      if (isShuttle(x) && shuttleEnd.has(nameOf(x.stops[0].key))) continue; // 回程跟著去程一起排
       const cand = freq.filter(f => f.RouteID === x.r.RouteID); const fs = cand.length ? cand : freq.filter(f => f.LineID === x.r.LineID);
       const f = fs.find(f => f.ServiceDay && +f.ServiceDay[dow] === 1) || fs[0];
       const hw = (f?.Headways || []).map(h => ({ s: hm(h.StartTime), e: hm(h.EndTime), step: Math.max(2, ((+h.MinHeadwayMins || 0) + (+h.MaxHeadwayMins || +h.MinHeadwayMins || 6)) / 2) })).filter(h => h.s != null && h.e != null);
@@ -1008,7 +1015,9 @@ function normalize(raw, dem, grades) {
       const offOf = step => (((x.phase || 0) * step - (x.lag || 0)) % step + step) % step;
       let t0 = W.length ? W[0].s + offOf(W[0].step) : Infinity; const END = Math.max(...W.map(w => w.e));
       for (let guard = 0; t0 < END && guard < 2000; guard++) {
-        const st = stepAt(t0);
+        let st = stepAt(t0);
+        if (isFinite(st) && isShuttle(x)) { const T1 = x.stops[1].a, turn = 1.5; st = Math.max(st, 2 * T1 + 2 * turn);
+          mkTrip('mrt', kindOf(x), null, 1 - x.dir, '', lineIdx(x.r.LineID), 0, [{ key: x.stops[1].key, arr: t0 + T1 + turn, dep: t0 + T1 + turn }, { key: x.stops[0].key, arr: t0 + 2 * T1 + turn, dep: t0 + 2 * T1 + turn }]); }
         if (!isFinite(st)) { const nx = W.find(w => w.s > t0); if (!nx) break; t0 = nx.s + offOf(nx.step); continue; } // 兩個時段中間沒有班距資料：跳到下一個時段
         mkTrip('mrt', kindOf(x), null, x.dir, '', lineIdx(x.r.LineID), 0, x.stops.map(s => ({ key: s.key, arr: t0 + s.a, dep: t0 + s.d })));
         t0 += st;
@@ -1288,7 +1297,7 @@ function dispatch(net, trips, paths) {
     if (!r) continue; const T = trips[r.ti]; nSteps += r.steps.length;
     r.steps.forEach((st, j) => { const o = r.opts[j]?.[r.pick[j]]; if (!o) return; o.used = (o.used || 0) + 1; const nm = T.y + ' ' + stepName(st);
       if (r.bad[j] > 0) { conflicts++; tally(diag.conflict, nm);
-        if (/輕軌|台中/.test(net.lines[T.ln]?.name || '') && (diag.conflictEx ||= []).filter(x => x.nm === nm).length < 3 && diag.conflictEx.length < 90) { const ln = t => net.lines[trips[t].ln]?.name + ' ' + (trips[t].k || '') + ' 往' + net.stations[trips[t].s[trips[t].s.length - 1][0]]?.name + ' ' + fmtT(trips[t].s[0][2]);
+        if ((diag.conflictEx ||= []).filter(x => x.nm === nm).length < 2 && diag.conflictEx.filter(x => x.nm.slice(0, 3) === nm.slice(0, 3)).length < 70) { const ln = t => net.lines[trips[t].ln]?.name + ' ' + (trips[t].k || '') + ' 往' + net.stations[trips[t].s[trips[t].s.length - 1][0]]?.name + ' ' + fmtT(trips[t].s[0][2]);
           const ov = []; for (const [key, a, b, kind] of r.occ(st, o)) for (const e of overlapList(key, a, b, r.ti, kind)) if (ov.length < 3) ov.push({ other: ln(e.ti), cell: key, me: [fmtT(a), fmtT(b), kind], it: [fmtT(e.a), fmtT(e.b), e.kind] });
           diag.conflictEx.push({ nm, me: ln(r.ti), ov }); } } if (r.jmp.includes(j)) { jumps++; tally(diag.jump, nm); const P = r.opts[j - 1]?.[r.pick[j - 1]]; if ((diag.jumpEx ||= []).length < 40 && !diag.jumpEx.some(x => x.nm === nm && x.prev === P?.gk)) diag.jumpEx.push({ nm, prev: P?.gk, prevSeg: stepName(r.steps[j - 1]), sk: o.sk, avail: [...new Set((r.opts[j] || []).map(x => x.sk))] }); } });
     for (const [k, h] of r.hl) { holds++; holdMin += h; maxHold = Math.max(maxHold, h); tally(diag.hold, T.y + ' ' + (net.stations[T.s[k][0]]?.name || '?')); }
