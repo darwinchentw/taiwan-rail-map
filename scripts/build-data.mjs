@@ -572,7 +572,8 @@ class Net {
           // 先用停車點到停車點（參考軌島）；車站找不到停車點或走不通時，退回原本「車站附近的平行股道」做法
           const alt = ty === 'h' ? 'r' : ty === 'm' ? 'r' : null, sa = dir ? s.b : s.a, sb = dir ? s.a : s.b;
           const cand = (i, p) => { const l = this.tnet.stopCandidates(this.stations[i].name, p, ty, alt); return l.some(c => !c.alt) ? l.filter(c => !c.alt) : l; };
-          let rs = this.tnet.stops?.length ? this.tnet.stationOptions(cand(sa, A), ha, cand(sb, B), hb, ty, side(s.l), maxKm, avoid) : null;
+          const term = i => this.segs.filter(x => x.l === s.l && (x.a === i || x.b === i)).length <= 1; // 路線端點（終點站）
+          let rs = this.tnet.stops?.length ? this.tnet.stationOptions(cand(sa, A), ha, cand(sb, B), hb, ty, side(s.l), maxKm, avoid, [term(sa), term(sb)]) : null;
           if (Array.isArray(rs)) this.byStops = (this.byStops || 0) + 1;
           else rs = this.tnet.routeOptions(A, ha, B, hb, ty, side(s.l), maxKm, 3, avoid);
           if (Array.isArray(rs)) avoid = new Set(rs[0].links);

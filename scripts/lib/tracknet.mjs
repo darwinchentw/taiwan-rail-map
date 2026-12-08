@@ -136,13 +136,13 @@ export class TrackNet {
     let list = [...per.entries()].map(([L, l]) => { const s = l.reduce((t, x) => t + x.st.s, 0) / l.length, k = l.slice().sort((a, b) => a.d - b.d)[0];
       return { L, s, p: this.pointOn(L, s), key: l.length > 1 ? 'M' + L + ':' + s.toFixed(4) : k.st.key, d: k.d, alt: this.links[L].ty !== ty }; });
     // 捷運、輕軌：OSM 常只在一股標停車點（台中捷運北屯總站、舊社），另一股就永遠不會被選到，兩個方向擠在同一股對撞。
-    // 有停車點時，車站 60 公尺內其他沒有停車點的同類型股道也各取最近一點當候選
+    // 有停車點時，車站 25 公尺內其他沒有停車點的同類型股道也各取最近一點當候選
     if (list.length && ty === 'm') {
       const have = new Set(list.map(c => c.L)), x = p[0] * KX, y = p[1] * KY, cx = Math.floor(x / 0.1), cy = Math.floor(y / 0.1), add = new Map();
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [L, , a, b, s0] of this.grid.get((cx + i) + ',' + (cy + j)) || []) {
         if (have.has(L) || this.links[L].ty !== ty || this.links[L].yard || this.links[L].cross) continue;
         const ax = a[0] * KX, ay = a[1] * KY, dx = b[0] * KX - ax, dy = b[1] * KY - ay, L2 = dx * dx + dy * dy || 1e-12;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > 0.06) continue;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + dx * u - x, ay + dy * u - y); if (d > 0.025) continue;
         const s = s0 + Math.sqrt(L2) * u, old = add.get(L);
         if (!old || d < old.d) add.set(L, { L, s, p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], key: 'S' + L + ':' + s.toFixed(4), d, alt: false });
       }
@@ -164,7 +164,7 @@ export class TrackNet {
   // 兩站之間所有候選路徑：A 站每個停車點 → B 站每個停車點的最短路徑，再封掉中段算一條替代路徑（不超過最短的 115%）
   // 偏好分數（越小越好，參考軌島）：起訖停車點在行車側的反側時，偏離量（公尺）×10；經過渡線每段 +2
   // 每條路徑記 sk、gk＝起訖停車點＋方向：上一段的 gk 等於下一段的 sk，才算同一個停車點、不倒車地接續
-  stationOptions(CA, hA, CB, hB, ty, side, maxKm, avoid = null) {
+  stationOptions(CA, hA, CB, hB, ty, side, maxKm, avoid = null, term = [false, false]) {
     if (!CA.length || !CB.length) return { fail: !CA.length ? 'no-start' : 'no-goal', nA: CA.length, nB: CB.length };
     this.rty = ty; this.avoid = null; this.turn = TURN; this.block = null; // avoid 只用來排序（加在 route1 成本上會讓繞到對向正線的路徑超過距離上限而被丟掉）
     const dirAt = (c, h) => { const t = this.tanAt(c.L, c.s); return t[0] * h[0] + t[1] * h[1] >= 0 ? 1 : -1; };
@@ -189,7 +189,11 @@ export class TrackNet {
         const key = r.seq.map(x => x.join(':')).join(',') + '|' + a.key + '|' + b.key; if (seen.has(key)) continue; seen.add(key);
         const as = sideOf(a, mA, hA) * side, bs = sideOf(b, mB, hB) * side;
         r.sk = a.key + ':' + r.sa.dir; r.gk = b.key + ':' + r.gb.dir; r.ss = r.sa.s; r.gs = r.gb.s; r._len = lenOf(r); r.gside = bs; r.sside = as;
-        r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
+        // 終點站例外：列車在終點折返，可以換到另一股月台（term：起、訖站是不是路線端點）
+        // 捷運、輕軌雙線：起訖任一端停在逆向那一股（偏到行車側反側 1.5 公尺以上）重罰，比撞一格還貴：
+        // 寧可在前一站待避，也不要整趟逆向開、把對向列車堵住（單線只有一個候選，偏移是 0，不受影響）
+        const WRONG = ty === 'm' ? 30000 : 0;
+        r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + (as < -1.5 && !term[0] ? WRONG : 0) + (bs < -1.5 && !term[1] ? WRONG : 0) + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
         delete r.sa; delete r.gb; out.push(r);
       }
     };
