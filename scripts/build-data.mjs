@@ -840,22 +840,33 @@ function normalize(raw, dem, grades) {
       if (!groups.has(k)) groups.set(k, { r, dest, st: new Map() });
       const ts = (r.Timetables || []).map(x => hm(x.DepartureTime ?? x.ArrivalTime)).filter(t => t != null).map(t => t < 180 ? t + 1440 : t).sort((a, b) => a - b);
       const G = groups.get(k).st; G.set(r.StationID, (G.get(r.StationID) || []).concat(ts).sort((a, b) => a - b)); }
-    let made = 0, dropSt = 0, bad = 0;
+    let made = 0, short = 0;
     for (const { r, dest, st } of groups.values()) {
-      const n = Math.max(...[...st.values()].map(v => v.length)); const use = [...st].filter(([, v]) => v.length === n); dropSt += st.size - use.length;
-      if (use.length < 2 || !n) continue;
-      const base = [...Array(n)].map((_, k) => Math.min(...use.map(([, v]) => v[k])));
-      const order = use.map(([id, v]) => [id, v, v.reduce((t, x, k) => t + x - base[k], 0) / n]).sort((a, b) => a[2] - b[2]);
-      const hops = order.slice(1).map((o, j) => o[2] - order[j][2]).sort((a, b) => a - b), hop = Math.max(1.5, hops[hops.length >> 1] || 2);
-      for (let k = 0; k < n; k++) {
-        const stops = order.map(([id, v]) => ({ key: pre + id, t: v[k] }));
-        if (stops.some((x, j) => j && x.t < stops[j - 1].t)) { bad++; continue; } // 這一班時刻前後顛倒（各站班數對不起來），略過
-        if (dest && !order.some(([id]) => id === dest) && net.idx.has(pre + dest)) stops.push({ key: pre + dest, t: stops[stops.length - 1].t + hop });
+      if (st.size < 2) continue;
+      // 起點：全天最早發車的那一站；其他站依「起點每班發車後，這一站下一個發車時刻晚多久」的中位數排順序
+      const ids = [...st.keys()], first = id => st.get(id)[0] ?? Infinity, o = ids.reduce((a, b) => first(b) < first(a) ? b : a);
+      const lagOf = id => { if (id === o) return 0; const L = []; for (const t of st.get(o)) { const n = st.get(id).find(x => x >= t); if (n != null && n - t < 150) L.push(n - t); } L.sort((a, b) => a - b); return L.length ? L[L.length >> 1] : Infinity; };
+      const order = ids.map(id => [id, lagOf(id)]).filter(x => isFinite(x[1])).sort((a, b) => a[1] - b[1]);
+      const gaps = order.slice(1).map((x, j) => x[1] - order[j][1]).sort((a, b) => a - b), hop = Math.max(1.5, gaps[gaps.length >> 1] || 2);
+      // 逐班往下接：每一站取上一站之後、合理時間內最早還沒用過的發車時刻；連續兩站接不到就結束這一班
+      // 中途才出發的車（例如從機廠出來）：每一站剩下沒用到的時刻，再從那一站開始往下接
+      const used = new Map(order.map(([id]) => [id, new Set()]));
+      const walk = (j0, t0) => {
+        const stops = [{ key: pre + order[j0][0], t: t0 }]; used.get(order[j0][0]).add(t0); let t = t0, miss = 0, exp = 0;
+        for (let j = j0 + 1; j < order.length && miss < 2; j++) {
+          exp += Math.max(0.5, order[j][1] - order[j - 1][1]);
+          const [id] = order[j], U = used.get(id), n = st.get(id).find(x => x >= t && !U.has(x) && x - t <= exp * 2 + 4);
+          if (n == null) { miss++; continue; }
+          U.add(n); stops.push({ key: pre + id, t: n }); t = n; miss = 0; exp = 0;
+        }
+        if (dest && !order.some(([id]) => id === dest) && net.idx.has(pre + dest) && stops.length === order.length - j0) stops.push({ key: pre + dest, t: t + hop });
+        if (stops.length < 2) { short++; return; }
         mkTrip('mrt', '捷運', null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
         made++;
-      }
+      };
+      order.forEach(([id], j) => { if (j < order.length - 1) for (const t of st.get(id)) if (!used.get(id).has(t)) walk(j, t); });
     }
-    console.log(`  ${op} 依各站時刻表重建 ${made} 班（${groups.size} 組路線方向${dropSt ? `，${dropSt} 個車站班數對不上沒用到` : ''}${bad ? `，${bad} 班時刻顛倒略過` : ''}）`);
+    console.log(`  ${op} 依各站時刻表重建 ${made} 班（${groups.size} 組路線方向${short ? `，${short} 個發車時刻接不到下一站` : ''}）`);
     return made;
   };
   for (const op of METRO) {
