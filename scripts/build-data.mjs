@@ -1055,7 +1055,10 @@ function dispatch(net, trips, paths) {
   // 終點到站（end）和起點發車（start）在同一格重疊不算撞：多半是同一列車折返接下一班
   // 佔用索引：格子＋每 30 分鐘一桶，只比對時間相近的佔用
   const turn = () => false; // 終點折返也算佔用（參考軌島：只有林鐵排定的折返交接例外，台鐵高鐵捷運要分開停）
-  const overlapList = (key, a, b, ti, kind) => { const out = [], seen = new Set(); for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) for (const e of res.get(key * 1e3 + k) || []) { if (seen.has(e) || e.dead) continue; seen.add(e); if (e.ti !== ti && e.a < b && e.b > a && !turn(kind, e.kind)) out.push(e); } return out; };
+  // 捷運終點折返：到站的車（end）和之後從同一股發車的車（start）其實是同一列車，不算撞（台鐵、高鐵照舊要分開停）
+  const mrtTurn = (ti, kind, a, ej) => trips[ti].y === 'mrt' && trips[ej.ti].y === 'mrt' && ((kind === 'start' && ej.kind === 'end' && ej.a <= b0(a)) || (kind === 'end' && ej.kind === 'start' && a <= ej.b));
+  const b0 = x => x + 1; // 發車時段 [發車前 1 分, 發車]：到站時刻不晚於發車就是折返
+  const overlapList = (key, a, b, ti, kind) => { const out = [], seen = new Set(); for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) for (const e of res.get(key * 1e3 + k) || []) { if (seen.has(e) || e.dead) continue; seen.add(e); if (e.ti !== ti && e.a < b && e.b > a && !turn(kind, e.kind) && !mrtTurn(ti, kind, a, e)) out.push(e); } return out; };
   const overlaps = (key, a, b, ti, kind) => overlapList(key, a, b, ti, kind).length;
   const bookIt = (key, a, b, ti, kind) => { const e = { a, b, ti, kind, keys: [] }; for (let k = Math.floor(a / TB); k <= Math.floor(b / TB); k++) { const kk = key * 1e3 + k; if (!res.has(kk)) res.set(kk, []); res.get(kk).push(e); e.keys.push(kk); } return e; };
   const unbook = e => { for (const kk of e.keys) { const l = res.get(kk); if (!l) continue; const i = l.indexOf(e); if (i >= 0) { l[i] = l[l.length - 1]; l.pop(); } if (!l.length) res.delete(kk); } };

@@ -194,8 +194,8 @@ export class TrackNet {
         // 終點站例外：列車在終點折返，可以換到另一股月台（term：起、訖站是不是路線端點）
         // 捷運、輕軌雙線：起訖任一端停在逆向那一股（偏到行車側反側 1.5 公尺以上）重罰，比撞一格還貴：
         // 寧可在前一站待避，也不要整趟逆向開、把對向列車堵住（單線只有一個候選，偏移是 0，不受影響）
-        // 台鐵也一樣（靠左行駛），但罰得輕一點：單線區間的車站，交會時對向列車本來就要進另一股
-        const WRONG = ty === 'm' ? 30000 : ty === 'r' ? 15000 : 0;
+        // 台鐵不加：試過之後重疊反而變多（台鐵大站常有兩個方向共用的月台股道、單線區間交會也要進另一股）
+        const WRONG = ty === 'm' ? 30000 : 0;
         r.pref = (Math.max(0, -as) + Math.max(0, -bs)) * 10 + (as < -1.5 && !term[0] ? WRONG : 0) + (bs < -1.5 && !term[1] ? WRONG : 0) + r.seq.filter(([L]) => this.links[L].cross).length * 2 + (a.alt || b.alt ? 300 : 0) + r.seq.filter(([L]) => this.links[L].yard).length * 50;
         delete r.sa; delete r.gb; out.push(r);
       }
