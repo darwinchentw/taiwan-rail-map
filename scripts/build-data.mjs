@@ -830,15 +830,62 @@ function normalize(raw, dem, grades) {
 
   // 捷運：用站間行駛時間＋班距推算班次
   const dow = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(Date.now() + 8 * 3600e3).getUTCDay()];
+  const onToday = sd => sd && (sd[dow] === true || +sd[dow] === 1);
+  // 有各站時刻表的系統（淡海輕軌、安坑輕軌、高雄輕軌）：直接用實際時刻重建每一班車
+  // 同一條路線、同一方向、同一終點的各站時刻表，第 k 班就是每一站的第 k 個發車時刻；車站順序依各站平均比起點晚多久排
+  const ttTrips = (op, pre, lineIdx, recs) => {
+    let today = recs.filter(r => onToday(r.ServiceDay)); if (!today.length) today = recs.filter(r => onToday({ ...r.ServiceDay, [dow]: r.ServiceDay?.Monday }));
+    const groups = new Map();
+    for (const r of today) { const dest = r.DestinationStaionID ?? r.DestinationStationID, k = [r.RouteID, r.LineID, r.Direction, dest].join('|');
+      if (!groups.has(k)) groups.set(k, { r, dest, st: new Map() });
+      const ts = (r.Timetables || []).map(x => hm(x.DepartureTime ?? x.ArrivalTime)).filter(t => t != null).map(t => t < 180 ? t + 1440 : t).sort((a, b) => a - b);
+      const G = groups.get(k).st; G.set(r.StationID, (G.get(r.StationID) || []).concat(ts).sort((a, b) => a - b)); }
+    let made = 0, dropSt = 0, bad = 0;
+    for (const { r, dest, st } of groups.values()) {
+      const n = Math.max(...[...st.values()].map(v => v.length)); const use = [...st].filter(([, v]) => v.length === n); dropSt += st.size - use.length;
+      if (use.length < 2 || !n) continue;
+      const base = [...Array(n)].map((_, k) => Math.min(...use.map(([, v]) => v[k])));
+      const order = use.map(([id, v]) => [id, v, v.reduce((t, x, k) => t + x - base[k], 0) / n]).sort((a, b) => a[2] - b[2]);
+      const hops = order.slice(1).map((o, j) => o[2] - order[j][2]).sort((a, b) => a - b), hop = Math.max(1.5, hops[hops.length >> 1] || 2);
+      for (let k = 0; k < n; k++) {
+        const stops = order.map(([id, v]) => ({ key: pre + id, t: v[k] }));
+        if (stops.some((x, j) => j && x.t < stops[j - 1].t)) { bad++; continue; } // 這一班時刻前後顛倒（各站班數對不起來），略過
+        if (dest && !order.some(([id]) => id === dest) && net.idx.has(pre + dest)) stops.push({ key: pre + dest, t: stops[stops.length - 1].t + hop });
+        mkTrip('mrt', '捷運', null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
+        made++;
+      }
+    }
+    console.log(`  ${op} 依各站時刻表重建 ${made} 班（${groups.size} 組路線方向${dropSt ? `，${dropSt} 個車站班數對不上沒用到` : ''}${bad ? `，${bad} 班時刻顛倒略過` : ''}）`);
+    return made;
+  };
   for (const op of METRO) {
     const pre = `mrt:${op}:`, lineIdx = raw[`_lineIdx_${op}`];
+    const stt = arr(raw[`metro-${op}-stationtimetable`], 'StationTimeTables');
+    if (stt.length && ttTrips(op, pre, lineIdx, stt) > 0) continue;
     const freq = arr(raw[`metro-${op}-frequency`], 'Frequencies');
     const routes = [];
+    const lineOrder = new Map(arr(raw[`metro-${op}-stationofline`], 'StationOfLines').map(l => [l.LineID, [...(l.Stations || [])].sort(bySeq).map(x => x.StationID)]));
     // 一筆 S2S 的 TravelTimes 可能把好幾條路線（普通車、直達車、兩個方向）接在一起（桃園機捷、高雄輕軌）：
     // 照原本順序走，上一段的終點不是下一段的起點、或車站重複出現，就切成另一條路線；完全一樣的路線只留一條
     const rkeys = new Set();
     for (const r of arr(raw[`metro-${op}-s2s`], 'S2STravelTimes')) {
       const all = r.TravelTimes || []; if (!all.length) continue;
+      // 起訖矩陣（桃園機捷、高雄輕軌）：每一筆是「從某站到某站」的累計行駛時間，不是相鄰兩站
+      // 每個方向挑往那個方向資料最多的車站當起點，照路線順序排出這個車種停靠的車站
+      if (all.filter((x, i) => i && x.FromStationID === all[i - 1].FromStationID).length > all.length / 3) {
+        const order = lineOrder.get(r.LineID) || [], pos = id => order.indexOf(id), froms = [...new Set(all.map(x => x.FromStationID))].filter(id => pos(id) >= 0);
+        for (const sg of [1, -1]) {
+          const toward = f => all.filter(x => x.FromStationID === f && pos(x.ToStationID) >= 0 && Math.sign(pos(x.ToStationID) - pos(f)) === sg);
+          let o = null, oc = 0; for (const f of froms) { const c = toward(f).length; if (c > oc || (c && c === oc && (pos(f) - pos(o)) * sg < 0)) { o = f; oc = c; } }
+          if (!o) continue;
+          const stops = [{ key: pre + o, a: 0, d: 0 }];
+          for (const x of toward(o).sort((a, b) => (pos(a.ToStationID) - pos(b.ToStationID)) * sg)) { const a = (+x.RunTime || 0) / 60; if (a < stops[stops.length - 1].d) continue; stops.push({ key: pre + x.ToStationID, a, d: a + Math.min(1, (+x.StopTime || 0) / 60) }); }
+          stops[stops.length - 1].d = stops[stops.length - 1].a;
+          const rk = stops.map(s => s.key).join('>'); if (stops.length < 2 || rkeys.has(rk)) continue; rkeys.add(rk);
+          routes.push({ r, stops, dir: sg > 0 ? 0 : 1, tt: r.TrainType });
+        }
+        continue;
+      }
       const chains = []; let cur = null;
       for (const x of all) {
         if (!cur || x.FromStationID !== cur[cur.length - 1].ToStationID || cur.some(y => y.FromStationID === x.ToStationID)) chains.push(cur = []);
@@ -863,7 +910,7 @@ function normalize(raw, dem, grades) {
     // 機場捷運：中間有跳過車站的是直達車，其餘是普通車（只開一段的區間車也算普通車）
     const full = new Map(); for (const x of routes) if (!full.has(x.r.LineID) || x.stops.length > full.get(x.r.LineID).length) full.set(x.r.LineID, x.stops.map(s => s.key));
     const skips = x => { const F = full.get(x.r.LineID), I = x.stops.map(s => F.indexOf(s.key)); return I.some((v, j) => j && v >= 0 && I[j - 1] >= 0 && Math.abs(v - I[j - 1]) > 1); };
-    const kindOf = x => op === 'TYMC' ? (skips(x) ? '直達車' : '普通車') : '捷運';
+    const kindOf = x => op === 'TYMC' ? (x.tt === 2 || (x.tt == null && skips(x)) ? '直達車' : '普通車') : '捷運';
     for (const x of routes) {
       const cand = freq.filter(f => f.RouteID === x.r.RouteID); const fs = cand.length ? cand : freq.filter(f => f.LineID === x.r.LineID);
       const f = fs.find(f => f.ServiceDay && +f.ServiceDay[dow] === 1) || fs[0];
