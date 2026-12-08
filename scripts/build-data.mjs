@@ -859,7 +859,7 @@ function normalize(raw, dem, grades) {
         const L = (sol.get(r.LineID) || []).filter(id => net.idx.has(pre + id)), o = dest && st.has(dest) ? dest : L[0], k = L.indexOf(o);
         if (k >= 0) for (const seq of [[...L.slice(k), ...L.slice(0, k)], [o, ...L.slice(0, k).reverse(), ...L.slice(k + 1).reverse()]]) {
           const out = [[net.idx.get(pre + seq[0]), 0]]; for (let j = 1; j < seq.length; j++) { const p = along(seq[j - 1], seq[j]); out.push([net.idx.get(pre + seq[j]), p ? p.reduce((t, x) => t + x[1], 0) : 1]); }
-          cands.push(out); }
+          out.loop = true; cands.push(out); }
       }
       let pick = null;
       for (const path of cands) {
@@ -878,13 +878,15 @@ function normalize(raw, dem, grades) {
           if (stops.length >= 2) { ok += stops.length; res.push(stops); }
         };
         order.forEach(([id], j) => { if (j < order.length - 1) for (const t of st.get(id)) if (!used.get(id).has(t)) walk(j, t); });
-        if (!pick || ok > pick.ok) pick = { ok, res, order };
+        if (!pick || ok > pick.ok) pick = { ok, res, order, loop: !!path.loop };
       }
       if (!pick) continue;
       const lastId = pick.order[pick.order.length - 1][0];
       for (const stops of pick.res) {
         if (stops.length < 3 && stops[0].key !== pre + pick.order[0][0]) { short++; continue; } // 中途冒出來只跑一站的零碎時刻：多半是對不上的資料，不畫
         if (dest && !st.has(dest) && stops[stops.length - 1].key === pre + lastId && net.idx.has(pre + dest)) stops.push({ key: pre + dest, t: stops[stops.length - 1].t + 2 });
+        if (pick.loop && stops.length > 2 && stops[stops.length - 1].key === pre + lastId && stops[0].key !== pre + pick.order[0][0]) {} // 中途出發的車不繞回起點
+        else if (pick.loop && stops.length > 2 && stops[stops.length - 1].key === pre + lastId) stops.push({ key: pre + pick.order[0][0], t: stops[stops.length - 1].t + 2 }); // 環狀線：最後一站開回起點
         // 淡海輕軌：經過台北海洋大學、沙崙、淡水漁人碼頭的是藍海線，其餘是綠山線
         const kind = op === 'NTDLRT' ? (stops.some(x => /台北海洋大學|沙崙$|漁人碼頭/.test(net.stations[net.idx.get(x.key)]?.name || '') && !/濱海沙崙/.test(net.stations[net.idx.get(x.key)]?.name || '')) ? '藍海線' : '綠山線') : '捷運';
         mkTrip('mrt', kind, null, +r.Direction || 0, '', lineIdx(r.LineID), 0, stops.map((x, j) => ({ key: x.key, arr: j ? x.t - 0.3 : x.t, dep: x.t })));
