@@ -1,7 +1,5 @@
 # 台灣列車動態地圖 · Taiwan Train Map
 
-🌐 **語言 Language：** [繁體中文](#繁體中文) | [English](#english)
-
 # 繁體中文
 
 **繁體中文** | [English](#english)
@@ -138,21 +136,6 @@
 - **車站內的股道與月台使用是計算出來的**，由地圖自己的調度模型排定。結果接近實際情況，但不是鐵路單位的實際安排。
 - **列車塗裝顏色僅供示意**，不是官方塗裝。
 - 如果底部顯示「示範資料」，表示無法載入真實時刻表，地圖正以近似時間顯示示範列車。請重新整理頁面或稍後再試。
-
----
-
-## 遇到問題時
-
-| 看到的情況 | 處理方式 |
-|---|---|
-| 一直停在「正在載入地圖…」 | 檢查網路連線後重新整理頁面。 |
-| 「地圖函式庫載入失敗」 | 地圖程式無法下載。檢查網路後重新整理。 |
-| 底部顯示「示範資料」 | 時刻表沒有載入。請重新整理；若持續發生，請通知網站維護者。 |
-| 底部顯示「不是今天的時刻表」 | 今天的更新還沒完成，目前顯示的是底部所列日期的時刻表。 |
-| 3D 模式看不到建築 | 再放大一些。如果還是沒有，可能是你的網路封鎖了地圖圖磚服務。 |
-| 地下列車看不清楚 | 開啟 **透**。 |
-| 鏡頭一直在動 | 拖曳地圖，或在資訊卡上選「不跟車」。 |
-| 在較舊的手機上很卡 | 關閉 **3D** 和 **光**，或用分頁只顯示一個系統。 |
 
 ---
 
@@ -307,21 +290,6 @@ The 3D, 透 and 光 settings are remembered in your browser for next time.
 - **Platform and track use inside stations is calculated** by the map's own scheduling model. It's a realistic estimate, not the railway's actual assignment.
 - **Train colours are illustrative**, not official liveries.
 - If the footer says 示範資料 (demo data), the real timetable couldn't be loaded and the map is showing sample trains with approximate times. Refresh the page or try again later.
-
----
-
-## If something looks wrong
-
-| What you see | What to do |
-|---|---|
-| The map stays on 正在載入地圖… (loading) | Check your internet connection and refresh the page. |
-| 地圖函式庫載入失敗 (map library failed to load) | The map software couldn't be downloaded. Check your connection, then refresh. |
-| The footer says 示範資料 (demo data) | The timetable didn't load. Refresh. If it persists, tell the site's maintainer. |
-| The footer says 不是今天的時刻表 | Today's update hasn't arrived yet. The times shown are from the date in the footer. |
-| No buildings appear in 3D | Zoom in further. If they still don't appear, your network may be blocking the map tile service. |
-| Underground trains are hard to see | Turn on **透**. |
-| The camera won't stop moving | Drag the map, or choose 不跟車 on the train card. |
-| The map is slow on an older phone | Turn off **3D** and **光**, or choose one system with the tabs. |
 
 ---
 
