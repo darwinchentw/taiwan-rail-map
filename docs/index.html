@@ -1002,8 +1002,9 @@ const aptPal=()=>{const d=dark(),h=v=>hex(v);return d?
  {roof:h('#3c4a51'),wall:h('#36444b'),trim:h('#2c383e'),glass:h('#2d5874'),glass2:h('#264b63'),band:h('#2f6a94'),white:h('#4a585f')}:
  {roof:h('#f6f0e9'),wall:h('#eeeae5'),trim:h('#d8d1c8'),glass:h('#93bfdc'),glass2:h('#7aa9cc'),band:h('#7fb2d9'),white:h('#f5f4f1')}};
 function aptBuild(){
- const k=EV+'|'+terrainOn()+'|'+dark();if(k===APT.key&&APT.buf)return;APT.key=k;
- let G0=0;if(terrainOn()){try{const v=map.queryTerrainElevation(APT.C);if(v!=null&&isFinite(v))G0=v+camElev()}catch(e){}}
+ // Ground height under the airport: with terrain on, wait until the terrain answers (models built at 0 m would sit 25 m underground), and rebuild when it changes
+ let G0=0;if(terrainOn()){let v=null;try{v=map.queryTerrainElevation(APT.C)}catch(e){}if(v==null||!isFinite(v)){APT.n=0;APT.key='';return}G0=v+camElev()}
+ const k=Math.round(G0*2)+'|'+terrainOn()+'|'+dark();if(k===APT.key&&APT.buf)return;APT.key=k;
  const P=aptPal(),mb=new MB(1<<17),LL=(x,y)=>[APT.C[0]+x/APT.KX,APT.C[1]+y/APT.KY];
  const V=(p,z)=>{const g=LL(p[0],p[1]);return mb.v(g[0],g[1],G0+z)};
  const quad=(a,b,c,d,col)=>mb.quad(a,b,c,d,col);
@@ -1046,8 +1047,8 @@ function aptBuild(){
   shell(b.c,t,b.Lu,b.Lv,(u,v)=>21+11*Math.pow(2*v/b.Lv,2)+2.5*(1-Math.pow(2*u/b.Lu,2)),{nu:10,nv:26,inset:7,plinth:5,col:(i,j)=>j%2?P.roof:P.trim})}
  // Terminal 2: four-storey hall, upper glass leaning outward, flat roof with a large sloped glass skylight
  {const R=aptRing(9847872);walls(R,[[0,5,P.wall],[5,22,P.glass,4],]);const T=aptOff(R,4);walls(T,[[22,25,P.white]]);cap(T,25,P.roof);
-  const t=131*deg,b=obb(R,t),F=frame(b.c,t),S=[F(-b.Lu*.36,-b.Lv*.26),F(b.Lu*.36,-b.Lv*.26),F(b.Lu*.36,b.Lv*.26),F(-b.Lu*.36,b.Lv*.26)];
-  walls(S,[[25,26,P.white],[26,32,P.glass,-4]]);cap(aptOff(S,-4),32,P.glass2)}
+  const t=131*deg,b=obb(R,t),F=frame(b.c,t),S=[F(-b.Lu*.3,-b.Lv*.2),F(b.Lu*.3,-b.Lv*.2),F(b.Lu*.3,b.Lv*.2),F(-b.Lu*.3,b.Lv*.2)];
+  walls(S,[[25,26,P.white],[26,31,P.glass,-3]]);cap(aptOff(S,-3),31,P.glass)}
  [618029527,256728260].forEach(id=>{const R=aptRing(id);walls(R,[[0,4,P.wall],[4,18,P.glass],[18,20,P.white]]);cap(R,20,P.roof)});
  // Terminal 3: wave roof about 414 × 242 m (crests running across the hall), arched slightly higher in the middle
  {const t=40*deg,b=obb(aptRing(1307659387),t),Lu=Math.min(414,b.Lu),Lv=Math.min(242,b.Lv),k=14;
