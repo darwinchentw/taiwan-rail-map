@@ -122,6 +122,8 @@ const EP = [
     [`metro-${op}-s2s`, `/v2/Rail/Metro/S2STravelTime/${op}`, 'static'],
     [`metro-${op}-frequency`, `/v2/Rail/Metro/Frequency/${op}`, 'static'],
   ]),
+  // 淡海輕軌、安坑輕軌、高雄輕軌沒有班距（前兩個連站間行駛時間都沒有）：改抓各站時刻表
+  ...METRO.filter(op => ['NTDLRT', 'NTALRT', 'KLRT'].includes(op)).map(op => [`metro-${op}-stationtimetable`, `/v2/Rail/Metro/StationTimeTable/${op}`, 'static']),
 ];
 
 // ---------------------------------------------------------------- 抓資料
@@ -771,8 +773,8 @@ function normalize(raw, dem, grades) {
   const metroLn = new Map();
   for (const op of METRO) {
     const pre = `mrt:${op}:`;
-    // 高雄輕軌的站名在 TDX 裡多了「站」字（例如「籬仔內站」），去掉；「車站」結尾的保留
-    const stName = s => { const n = zh(s.StationName).trim(); return op === 'KLRT' && /[^車]站$/.test(n) ? n.slice(0, -1) : n; };
+    // 桃園機捷（和高雄輕軌）的站名在 TDX 裡多了「站」字（例如「三重站」），去掉；「台北車站」「高鐵桃園站」這種本來就有站字的保留
+    const stName = s => { const n = zh(s.StationName).trim(); return ['TYMC', 'KLRT'].includes(op) && /站$/.test(n) && !/車站$|^高鐵.+站$/.test(n) ? n.slice(0, -1) : n; };
     for (const s of arr(raw[`metro-${op}-station`], 'Stations')) net.addStation(pre + s.StationID, stName(s), s.StationPosition, 'mrt', 3);
     const lineInfo = new Map(arr(raw[`metro-${op}-line`], 'Lines').map(l => [l.LineID, l]));
     const shapes = groupShapes(arr(raw[`metro-${op}-shape`], 'Shapes'));
@@ -832,14 +834,26 @@ function normalize(raw, dem, grades) {
     const pre = `mrt:${op}:`, lineIdx = raw[`_lineIdx_${op}`];
     const freq = arr(raw[`metro-${op}-frequency`], 'Frequencies');
     const routes = [];
+    // 一筆 S2S 的 TravelTimes 可能把好幾條路線（普通車、直達車、兩個方向）接在一起（桃園機捷、高雄輕軌）：
+    // 照原本順序走，上一段的終點不是下一段的起點、或車站重複出現，就切成另一條路線；完全一樣的路線只留一條
+    const rkeys = new Set();
     for (const r of arr(raw[`metro-${op}-s2s`], 'S2STravelTimes')) {
-      const tts = [...(r.TravelTimes || [])].sort(bySeq); if (!tts.length) continue;
-      let t = 0; const stops = [{ key: pre + tts[0].FromStationID, a: 0, d: 0 }];
-      for (const x of tts) { t += (+x.RunTime || 0) / 60; const a = t; t += (+x.StopTime || 0) / 60; stops.push({ key: pre + x.ToStationID, a, d: t }); }
-      stops[stops.length - 1].d = stops[stops.length - 1].a;
-      routes.push({ r, stops, dir: 0 });
+      const all = r.TravelTimes || []; if (!all.length) continue;
+      const chains = []; let cur = null;
+      for (const x of all) {
+        if (!cur || x.FromStationID !== cur[cur.length - 1].ToStationID || cur.some(y => y.FromStationID === x.ToStationID)) chains.push(cur = []);
+        cur.push(x);
+      }
+      for (const tts of chains) {
+        let t = 0; const stops = [{ key: pre + tts[0].FromStationID, a: 0, d: 0 }];
+        for (const x of tts) { t += (+x.RunTime || 0) / 60; const a = t; t += (+x.StopTime || 0) / 60; stops.push({ key: pre + x.ToStationID, a, d: t }); }
+        stops[stops.length - 1].d = stops[stops.length - 1].a;
+        const rk = stops.map(s => s.key).join('>'); if (rkeys.has(rk)) continue; rkeys.add(rk);
+        routes.push({ r, stops, dir: 0, tt: r.TrainType });
+      }
     }
-    const keyOf = st => st[0].key + '>' + st[st.length - 1].key, seen = new Set(routes.map(x => keyOf(x.stops)));
+    if (routes.length) console.log(`  ${op} 路線：${routes.map(x => `${net.stations[net.idx.get(x.stops[0].key)]?.name}→${net.stations[net.idx.get(x.stops[x.stops.length - 1].key)]?.name} ${x.stops.length} 站 ${Math.round(x.stops[x.stops.length - 1].a)} 分${x.tt != null ? '（車種 ' + x.tt + '）' : ''}`).join('、')}`);
+    const keyOf = st => st.map(s => s.key).join('>'), seen = new Set(routes.map(x => keyOf(x.stops)));
     for (const x of [...routes]) {
       const T = x.stops[x.stops.length - 1].d;
       const rev = x.stops.slice().reverse().map(s => ({ key: s.key, a: T - s.d, d: T - s.a }));
@@ -1236,6 +1250,10 @@ if (fin) console.log(`貼合實際軌道：${fin.moved} 個車站移到軌道上
 // 找不到實際軌道路徑的區間，寫成診斷檔，方便除錯
 if (net.diag) {
   await writeJSON(path.join(OUT, 'debug', 'routing.json'), { generated: new Date().toISOString(), failures: net.diag });
+  // 除錯：新加的捷運系統原始資料長什麼樣子（各取前幾筆）
+  { const smp = {}; const cut = v => Array.isArray(v) ? v.slice(0, 3).map(cut) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x)])) : v;
+    for (const op of METRO) if (!['TRTC', 'KRTC'].includes(op)) for (const k of ['s2s', 'frequency', 'stationtimetable', 'stationofline']) { const v = raw[`metro-${op}-${k}`]; if (v) smp[`${op}-${k}`] = { n: Array.isArray(v) ? v.length : null, sample: cut(v) }; }
+    await writeJSON(path.join(OUT, 'debug', 'metro-raw-sample.json'), smp); }
   if (fin.dispatch?.diag) await writeJSON(path.join(OUT, 'debug', 'dispatch.json'), { generated: new Date().toISOString(), ...fin.dispatch.diag });
   const by = {}; for (const d of net.diag) { const k = d.sys + ' ' + d.fail; by[k] = (by[k] || 0) + 1; }
   if (net.diag.length) console.log('找不到路徑的原因：' + Object.entries(by).map(([k, v]) => `${k} ${v}`).join('、') + '（詳細列表在 docs/data/debug/routing.json）');
