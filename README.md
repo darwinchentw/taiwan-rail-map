@@ -15,9 +15,9 @@
 | 位置 | 內容 |
 |---|---|
 | **左上角** | 標題、系統分頁（全部／台鐵／高鐵／捷運）、時鐘，以及目前各系統運行中的列車數（運行中 N 列） |
-| **右側邊緣** | 地圖按鈕：放大 **+**、縮小 **−**、**3D**、**透**（地下透視）、**光**（日照），以及指北針 |
+| **右側邊緣** | 地圖按鈕（由上到下）：放大（＋）、縮小（－）、3D（立方體）、地下透視（隧道）、日照（太陽），以及指北針。滑鼠停在按鈕上會顯示名稱。 |
 | **右側**（手機上為底部抽屜） | 點選列車或車站後出現的資訊卡 |
-| **底部** | 時間控制列：播放／暫停、24 小時時間軸、速度按鈕和 **現在**。下方顯示資料來源與時刻表日期。 |
+| **底部** | 時間控制列：播放／暫停、24 小時時間軸、速度按鈕和「回到現在」（時鐘圖示）。下方顯示資料來源與時刻表日期。 |
 
 ### 地圖上的圖示
 
@@ -61,7 +61,7 @@
 | ▶／⏸（播放／暫停） | 讓時間開始或停止。也可以按**空白鍵**。 |
 | 時間軸（0–24） | 拖曳到一天中的任何時刻，例如看早上 8 點的尖峰，或午夜後的末班車。 |
 | **1× 10× 30× 60×** | 播放速度。60× 時，每秒經過一分鐘的列車時間。選擇速度也會同時開始播放。 |
-| **現在** | 回到目前時間。 |
+| **時鐘圖示** | 回到目前時間。 |
 
 ---
 
@@ -111,19 +111,19 @@
 
 ## 3D 與顯示選項
 
-### 3D（3D 視角）
+### 3D 視角（立方體圖示）
 
 將地圖傾斜，並加上地形、3D 建築、高架橋與橋樑，以及精細的列車模型。建築在放大到街道層級時才會出現。這個功能需要能連上地圖圖磚服務的網路；連不上時會出現提示，說明看不到 3D 建築。
 
-### 透（地下透視）
+### 地下透視（隧道圖示）
 
-地下列車預設為半透明。開啟「透」後，地面、建築與地面上的路線會變淡，地下的軌道與列車改為實色，方便追蹤在市區地底下行駛的捷運。再按一次即回到地面模式。
+地下列車預設為半透明。開啟地下透視後，地面、建築與地面上的路線會變淡，地下的軌道與列車改為實色，方便追蹤在市區地底下行駛的捷運。再按一次即回到地面模式。
 
-### 光（日照）
+### 日照（太陽圖示）
 
 依時鐘上的時刻，為建築、高架和列車打光：中午明亮、傍晚是低角度的暖光、夜晚則變暗。搭配較快的播放速度，可以看完一整天的光影變化。
 
-3D、透、光三個設定都會記在你的瀏覽器裡，下次開啟時沿用。
+3D、地下透視、日照三個設定都會記在你的瀏覽器裡，下次開啟時沿用。
 
 ---
 
@@ -169,9 +169,9 @@ The map runs in a web browser, so there's nothing to install. It works on comput
 | Where | What's there |
 |---|---|
 | **Top left** | The title, the system tabs (全部 / 台鐵 / 高鐵 / 捷運), the clock, and a count of trains running right now (運行中 N 列) for each system |
-| **Right edge** | Map buttons: zoom in **+**, zoom out **−**, **3D**, **透** (underground view), **光** (sunlight), and the compass |
+| **Right edge** | Map buttons, top to bottom: zoom in (plus), zoom out (minus), 3D view (cube), underground view (tunnel), sunlight (sun), and the compass. Hover over a button to see its name. |
 | **Right side** (a drawer at the bottom on phones) | The info card for the train or station you click |
-| **Bottom** | The time controls: play/pause, the 24-hour timeline, the speed buttons and **現在** (Now). The data source and timetable date are shown below them. |
+| **Bottom** | The time controls: play/pause, the 24-hour timeline, the speed buttons and Now (clock icon). The data source and timetable date are shown below them. |
 
 ### What the map shows
 
@@ -215,7 +215,7 @@ When the map opens, it starts at the **current time in Taiwan** and runs in real
 | ▶ / ⏸ (play/pause) | Starts or stops the clock. You can also press the **Space bar**. |
 | Timeline (0–24) | Drag it to jump to any time of day, for example to see the morning rush hour at 08:00 or the last trains after midnight. |
 | **1× 10× 30× 60×** | Playback speed. At 60×, one minute of train time passes every second. Choosing a speed also starts playback. |
-| **現在** (Now) | Returns to the current time. |
+| **Clock icon** (Now) | Returns to the current time. |
 
 ---
 
@@ -265,19 +265,19 @@ If nothing leaves in that window, the card says 接下來 90 分鐘沒有班次 
 
 ## 3D and display options
 
-### 3D (3D view)
+### 3D view (cube icon)
 
 Tilts the map and adds terrain, 3D buildings, viaducts and bridges, and detailed train models. Buildings appear when you're zoomed in to street level. This needs an internet connection that can reach the map tile service. If it can't, a message says 3D buildings aren't available.
 
-### 透 (Underground view)
+### Underground view (tunnel icon)
 
-Underground trains are semi-transparent by default. Turn on 透 to fade the ground, buildings and above-ground lines, and show underground tracks and trains in solid colour. This makes it easy to follow the metro under the city. Turn it off to return to the ground view.
+Underground trains are semi-transparent by default. Turn on the underground view to fade the ground, buildings and above-ground lines, and show underground tracks and trains in solid colour. This makes it easy to follow the metro under the city. Turn it off to return to the ground view.
 
-### 光 (Sunlight)
+### Sunlight (sun icon)
 
 Lights buildings, viaducts and trains according to the time on the clock: bright at noon, low warm light in the evening, dark at night. Try it together with a fast playback speed to watch a full day pass.
 
-The 3D, 透 and 光 settings are remembered in your browser for next time.
+The 3D, underground view and sunlight settings are remembered in your browser for next time.
 
 ---
 
