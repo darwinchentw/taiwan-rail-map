@@ -121,7 +121,7 @@
 
 ### 日照（太陽圖示）
 
-依時鐘上的時刻，為建築、高架和列車打光：中午明亮、傍晚是低角度的暖光、夜晚則變暗。搭配較快的播放速度，可以看完一整天的光影變化。
+依時鐘上的時刻，為地圖和建築打光：中午明亮、傍晚是低角度的暖光、夜晚則變暗。鐵道（路線、車站、高架和列車）一律維持日間顏色，夜裡也容易看清楚。搭配較快的播放速度，可以看完一整天的光影變化。
 
 3D、地下透視、日照三個設定都會記在你的瀏覽器裡，下次開啟時沿用。
 
@@ -275,7 +275,7 @@ Underground trains are semi-transparent by default. Turn on the underground view
 
 ### Sunlight (sun icon)
 
-Lights buildings, viaducts and trains according to the time on the clock: bright at noon, low warm light in the evening, dark at night. Try it together with a fast playback speed to watch a full day pass.
+Lights the map and buildings according to the time on the clock: bright at noon, low warm light in the evening, dark at night. The railways (lines, stations, viaducts and trains) always keep their daytime colours, so they stay easy to see at night. Try it together with a fast playback speed to watch a full day pass.
 
 The 3D, underground view and sunlight settings are remembered in your browser for next time.
 
