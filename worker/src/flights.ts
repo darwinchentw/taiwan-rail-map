@@ -147,22 +147,6 @@ interface NameTables {
   cities: Record<string, { zh: string | null; en: string | null }>;
 }
 
-async function loadNames(env: TdxEnv, ctx: ExecutionContext | null): Promise<NameTables> {
-  return cached(env, ctx, 'tdx:names:v1', 24 * 3600, async () => {
-    const [airlines, airports] = await Promise.all([
-      tdxGet<TdxAirline[]>(env, ctx, '/v2/Air/Airline?$format=JSON').catch(() => [] as TdxAirline[]),
-      tdxGet<TdxAirport[]>(env, ctx, '/v2/Air/Airport?$format=JSON').catch(() => [] as TdxAirport[]),
-    ]);
-    const t: NameTables = { airlines: {}, cities: {} };
-    for (const a of airlines) t.airlines[a.AirlineID] = { zh: a.AirlineName?.Zh_tw ?? null, en: a.AirlineName?.En ?? null };
-    for (const a of airports) {
-      const n = a.AirportCityName ?? a.AirportName;
-      t.cities[a.AirportID] = { zh: n?.Zh_tw ?? null, en: n?.En ?? null };
-    }
-    return t;
-  });
-}
-
 function cityOf(iata: string, names: NameTables): { zh: string | null; en: string | null } {
   return CITY_BY_IATA[iata] ?? names.cities[iata] ?? { zh: null, en: null };
 }
@@ -233,22 +217,133 @@ export function normalizeFids(deps: TdxFidsDeparture[], arrs: TdxFidsArrival[], 
   return out;
 }
 
-export async function loadFids(env: TdxEnv, ctx: ExecutionContext | null): Promise<{ source: DataSource; entries: FidsEntry[] }> {
-  if (!hasTdx(env)) return { source: 'mock', entries: mockFidsAll(Date.now()) };
-  try {
-    const entries = await cached(env, ctx, 'tdx:fids:bulk', 90, async () => {
-      // Two bulk calls cover all 17 Taiwan civil airports.
-      const [deps, arrs, names] = await Promise.all([
-        tdxGet<TdxFidsDeparture[]>(env, ctx, '/v2/Air/FIDS/Airport/Departure?$format=JSON'),
-        tdxGet<TdxFidsArrival[]>(env, ctx, '/v2/Air/FIDS/Airport/Arrival?$format=JSON'),
-        loadNames(env, ctx),
-      ]);
-      return normalizeFids(deps, arrs, names);
-    });
-    return { source: 'tdx', entries };
-  } catch {
-    return { source: 'mock', entries: mockFidsAll(Date.now()) };
+// ---------------------------------------------------------------- TDX budget
+//
+// The free TDX plan allows only ~50 API calls a day, so visitors' requests never call TDX.
+// A Cron Trigger (see wrangler.toml) fetches both bulk boards on a fixed timetable and stores
+// one snapshot in KV; every request reads that snapshot. A per-day counter in KV refuses any
+// call that would pass TDX_DAILY_LIMIT, so traffic and retries can't exceed the quota.
+
+const SNAPSHOT_KEY = 'tdx:fids:snapshot';
+const NAMES_KEY = 'tdx:names:v2';
+const SNAPSHOT_MAX_AGE_MS = 6 * 3600_000; // older boards are worse than none
+const SNAPSHOT_RELOAD_MS = 60_000; // KV reads per isolate: at most one a minute
+const DEFAULT_DAILY_LIMIT = 50;
+const NAMES_TTL_S = 7 * 24 * 3600;
+
+interface FidsSnapshot {
+  at: number;
+  entries: FidsEntry[];
+}
+
+export interface BudgetEnv extends TdxEnv {
+  TDX_DAILY_LIMIT?: string;
+}
+
+/** Taipei calendar day (UTC+8, no DST), e.g. 2026-12-09: the quota resets at Taipei midnight. */
+export function taipeiDay(now: number): string {
+  return new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+}
+
+function dailyLimit(env: BudgetEnv): number {
+  const n = Number(env.TDX_DAILY_LIMIT);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_DAILY_LIMIT;
+}
+
+/** Reserve `n` calls for today; false (and nothing reserved) if that would pass the limit. */
+async function reserveCalls(env: BudgetEnv, n: number, now: number): Promise<boolean> {
+  const kv = env.EDGE_KV;
+  if (!kv) return false;
+  const key = `tdx:calls:${taipeiDay(now)}`;
+  const used = Number((await kv.get(key)) ?? 0) || 0;
+  if (used + n > dailyLimit(env)) return false;
+  // Counted before calling: a failed call still used quota on TDX's side.
+  await kv.put(key, String(used + n), { expirationTtl: 3 * 24 * 3600 });
+  return true;
+}
+
+export async function tdxCallsToday(env: BudgetEnv, now = Date.now()): Promise<number | null> {
+  if (!env.EDGE_KV) return null;
+  return Number((await env.EDGE_KV.get(`tdx:calls:${taipeiDay(now)}`)) ?? 0) || 0;
+}
+
+async function namesForRefresh(env: BudgetEnv, now: number): Promise<NameTables> {
+  const kv = env.EDGE_KV!;
+  const stored = await kv.get<NameTables>(NAMES_KEY, 'json').catch(() => null);
+  if (stored) return stored;
+  const empty: NameTables = { airlines: {}, cities: {} };
+  if (!(await reserveCalls(env, 2, now))) return empty; // reference tables still cover the common names
+  const [airlines, airports] = await Promise.all([
+    tdxGet<TdxAirline[]>(env, null, '/v2/Air/Airline?$format=JSON').catch(() => [] as TdxAirline[]),
+    tdxGet<TdxAirport[]>(env, null, '/v2/Air/Airport?$format=JSON').catch(() => [] as TdxAirport[]),
+  ]);
+  const t: NameTables = { airlines: {}, cities: {} };
+  for (const a of Array.isArray(airlines) ? airlines : []) {
+    if (typeof a.AirlineID === 'string') t.airlines[a.AirlineID] = { zh: clip(a.AirlineName?.Zh_tw, 40), en: clip(a.AirlineName?.En, 60) };
   }
+  for (const a of Array.isArray(airports) ? airports : []) {
+    if (typeof a.AirportID !== 'string') continue;
+    const n = a.AirportCityName ?? a.AirportName;
+    t.cities[a.AirportID] = { zh: clip(n?.Zh_tw, 40), en: clip(n?.En, 60) };
+  }
+  // Stored even when empty (a failed lookup), so it isn't retried every run; empty retries after a day.
+  const found = Object.keys(t.airlines).length + Object.keys(t.cities).length > 0;
+  await kv.put(NAMES_KEY, JSON.stringify(t), { expirationTtl: found ? NAMES_TTL_S : 24 * 3600 });
+  return t;
+}
+
+/**
+ * Cron job: fetch both bulk FIDS boards (2 TDX calls) and store the snapshot.
+ * Returns what happened, for logs and tests.
+ */
+export async function refreshFidsSnapshot(env: BudgetEnv, now = Date.now()): Promise<'ok' | 'no-tdx' | 'no-kv' | 'over-budget' | 'failed'> {
+  if (!hasTdx(env)) return 'no-tdx';
+  if (!env.EDGE_KV) return 'no-kv';
+  const names = await namesForRefresh(env, now);
+  if (!(await reserveCalls(env, 2, now))) return 'over-budget';
+  try {
+    const [deps, arrs] = await Promise.all([
+      tdxGet<TdxFidsDeparture[]>(env, null, '/v2/Air/FIDS/Airport/Departure?$format=JSON'),
+      tdxGet<TdxFidsArrival[]>(env, null, '/v2/Air/FIDS/Airport/Arrival?$format=JSON'),
+    ]);
+    const snap: FidsSnapshot = { at: now, entries: normalizeFids(deps, arrs, names) };
+    await env.EDGE_KV.put(SNAPSHOT_KEY, JSON.stringify(snap), { expirationTtl: 24 * 3600 });
+    memSnap = { snap, loadedAt: Date.now() };
+    return 'ok';
+  } catch (err) {
+    console.error('[cron] TDX refresh failed:', err instanceof Error ? err.message : err);
+    return 'failed';
+  }
+}
+
+let memSnap: { snap: FidsSnapshot | null; loadedAt: number } | null = null;
+
+async function readSnapshot(env: BudgetEnv): Promise<FidsSnapshot | null> {
+  if (!env.EDGE_KV) return null;
+  if (memSnap && Date.now() - memSnap.loadedAt < SNAPSHOT_RELOAD_MS) return memSnap.snap;
+  let snap: FidsSnapshot | null = null;
+  try {
+    const v = await env.EDGE_KV.get<FidsSnapshot>(SNAPSHOT_KEY, 'json');
+    if (v && typeof v.at === 'number' && Array.isArray(v.entries)) snap = v;
+  } catch {
+    snap = memSnap?.snap ?? null; // keep the last good one if KV hiccups
+  }
+  memSnap = { snap, loadedAt: Date.now() };
+  return snap;
+}
+
+/** For tests: forget the in-memory snapshot. */
+export function _resetSnapshotMemo(): void {
+  memSnap = null;
+}
+
+/** Request path: reads the cron snapshot only. Never calls TDX. */
+export async function loadFids(env: BudgetEnv, _ctx: ExecutionContext | null): Promise<{ source: DataSource; entries: FidsEntry[]; updatedAt: number | null }> {
+  if (hasTdx(env)) {
+    const snap = await readSnapshot(env);
+    if (snap && Date.now() - snap.at < SNAPSHOT_MAX_AGE_MS) return { source: 'tdx', entries: snap.entries, updatedAt: snap.at };
+  }
+  return { source: 'mock', entries: mockFidsAll(Date.now()), updatedAt: null };
 }
 
 // ---------------------------------------------------------------- fusion

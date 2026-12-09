@@ -135,26 +135,46 @@ Things to know:
 
 ## Live flights (optional): deploy the airspace Worker
 
-Without this step the map shows **demo flights**. For live aircraft and flight information, deploy the small Cloudflare Worker in `worker/`. It fetches ADS-B positions and TDX flight data and keeps the TDX keys secret. You can use the same TDX keys as for the train data, or create a separate key (TDX allows up to 3).
+Without this step the map shows **demo flights**. The Worker in `worker/` fetches live aircraft positions from adsb.lol (no key needed). TDX keys are optional: they add departure/arrival boards and each aircraft's route.
 
 1. Create a free Cloudflare account at https://dash.cloudflare.com/sign-up.
-2. In a terminal, open the `worker` folder and install its tools:
+2. In a terminal, open the `worker` folder and install its tools (wrangler needs Node 22.12 or newer):
    ```
    cd worker
-   npm install
+   npm ci
    npx wrangler login
    ```
-3. Store the TDX keys as Worker secrets (paste each value when asked):
+3. Deploy:
+   ```
+   npm run deploy
+   ```
+   It prints the Worker's address, for example `https://taiwan-rail-map-airspace.<your-name>.workers.dev`. Open `<address>/api/health` to check it answers.
+4. Open `docs/index.html`, find `const AIRSPACE_API='';` and put that address between the quotes. Commit and push.
+
+Live aircraft now work. The boards stay demo data until you add TDX keys.
+
+### Adding TDX flight boards (optional)
+
+The free TDX plan allows about **50 API calls a day per key**. The Worker is built for that:
+
+- Visitors never cause TDX calls. A scheduled job (Cron Trigger) fetches all 17 airports' boards in 2 calls, every hour from 06:05 to 23:05 Taipei time: 36 calls a day, plus 2 calls once a week for airline and airport names.
+- A daily counter refuses any call past `TDX_DAILY_LIMIT` (50, in `wrangler.toml`), so the quota is never exceeded.
+- Boards can therefore be up to an hour old. Live aircraft positions are not affected (adsb.lol, every 8 seconds).
+
+Use a **separate TDX key** for the Worker (TDX allows up to 3 per account), so it doesn't share the daily quota with the train-data update.
+
+1. Create the KV store that holds the boards and the counter:
+   ```
+   npx wrangler kv namespace create EDGE_KV
+   ```
+   It prints an `id`. In `worker/wrangler.toml`, uncomment the `[[env.production.kv_namespaces]]` block and paste that id. The id is not a secret.
+2. Store the keys as Worker secrets (paste each value when asked; nothing is shown as you paste):
    ```
    npx wrangler secret put TDX_CLIENT_ID --env production
    npx wrangler secret put TDX_CLIENT_SECRET --env production
    ```
-4. Deploy:
-   ```
-   npm run deploy
-   ```
-   It prints the Worker's address, for example `https://taiwan-rail-map-airspace.<your-name>.workers.dev`.
-5. Open `docs/index.html`, find `const AIRSPACE_API='';` and put that address between the quotes. Commit and push.
+3. Deploy again: `npm run deploy`.
+4. The first boards appear after the next run at :05 past the hour (06:05–23:05 Taipei time). `<address>/api/health` shows `"fids":"tdx"`, when the boards were updated, and how many TDX calls were used today.
 
 The Worker only answers the GitHub Pages site (`https://darwinchentw.github.io`) and limits each visitor to 60 requests a minute. To preview with live flights on your own computer, run `npx wrangler dev` in `worker/` (with the keys in `worker/.dev.vars`), set `AIRSPACE_API` to `http://127.0.0.1:8787`, and open the map with `npm run serve`.
 

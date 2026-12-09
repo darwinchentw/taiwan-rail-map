@@ -104,7 +104,7 @@
 
 ## 航班
 
-地圖上的 3D 飛機是**即時**航班：位置來自 ADS-B 接收網（adsb.lol），每 8 秒更新一次，畫面上以每秒 60 次的速度平滑推算。航班資訊（航空公司、起訖機場、登機門、表定與預計時間、狀態）來自交通部 TDX 的航班動態資料，涵蓋台灣全部 17 座民用機場。
+地圖上的 3D 飛機是**即時**航班：位置來自 ADS-B 接收網（adsb.lol），每 8 秒更新一次，畫面上以每秒 60 次的速度平滑推算。航班資訊（航空公司、起訖機場、登機門、表定與預計時間、狀態）來自交通部 TDX 的航班動態資料，涵蓋台灣全部 17 座民用機場。因 TDX 免費方案每天約 50 次呼叫，機場看板每小時更新一次（06:05–23:05），訪客的請求不會呼叫 TDX。
 
 - 飛機依機型分為廣體、窄體、螺旋槳、小型通勤機、直升機等不同模型，尾翼顏色是航空公司的代表色。
 - 飛機後方的線條是最近 2 分鐘的軌跡，顏色代表高度（資訊卡下方有色階說明）。
@@ -280,7 +280,7 @@ Every option except the free view switches the map to 3D. Drag the map at any ti
 
 ## Flights
 
-The 3D aircraft are **live**. Positions come from the adsb.lol ADS-B network every 8 seconds and are smoothed on screen at 60 frames per second. Flight details (airline, route, gate, scheduled and estimated times, status) come from the MOTC TDX flight information feed, which covers all 17 civil airports in Taiwan.
+The 3D aircraft are **live**. Positions come from the adsb.lol ADS-B network every 8 seconds and are smoothed on screen at 60 frames per second. Flight details (airline, route, gate, scheduled and estimated times, status) come from the MOTC TDX flight information feed, which covers all 17 civil airports in Taiwan. Because the free TDX plan allows about 50 calls a day, the boards refresh hourly (06:05–23:05 Taipei time) and visitors' requests never call TDX.
 
 - Aircraft are drawn as widebody, narrowbody, turboprop, commuter, helicopter and other models, with tails in the airline's colour.
 - The line behind each aircraft is its last 2 minutes of track, coloured by altitude (the key is at the bottom of the aircraft card).

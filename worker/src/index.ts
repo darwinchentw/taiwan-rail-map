@@ -1,8 +1,9 @@
 // Cloudflare Worker entry: unified, edge-cached JSON API for the Taiwan airspace map.
 //
 //   GET /api/flights            live ADS-B + TDX FIDS enrichment            (8 s)
-//   GET /api/fids?airport=TPE   per-airport departures / arrivals board     (90 s)
-//   GET /api/health             liveness check
+//   GET /api/fids?airport=TPE   per-airport departures / arrivals board     (30 s)
+//   GET /api/health             liveness check + where the boards come from
+//   Cron                        refreshes the TDX boards snapshot (TDX free plan: ~50 calls/day)
 //
 // Hardening:
 //   - CORS allow-list (ALLOWED_ORIGINS); browser requests from other origins get 403
@@ -11,15 +12,15 @@
 //   - only GET / OPTIONS, fixed routes, airport parameter validated against the 17 codes
 
 import { TW_AIRPORT_BY_IATA } from '../../airspace/shared/reference';
-import { handleFids, handleFlights } from './flights';
-import type { TdxEnv } from './tdx';
+import { handleFids, handleFlights, loadFids, refreshFidsSnapshot, tdxCallsToday, type BudgetEnv } from './flights';
+import { hasTdx } from './tdx';
 
 /** Cloudflare Workers Rate Limiting binding (configured in wrangler.toml). */
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-export interface Env extends TdxEnv {
+export interface Env extends BudgetEnv {
   /** Comma-separated list of allowed browser origins. "*" allows any (not recommended in production). */
   ALLOWED_ORIGINS?: string;
   API_LIMITER?: RateLimiter;
@@ -89,8 +90,21 @@ export default {
           if (!TW_AIRPORT_BY_IATA[airport]) return json({ error: 'unknown airport' }, cors, 0, 400);
           return json(await handleFids(env, ctx, airport), cors, 30);
         }
-        case '/api/health':
-          return json({ ok: true }, cors, 0);
+        case '/api/health': {
+          const f = await loadFids(env, ctx);
+          return json(
+            {
+              ok: true,
+              tdxConfigured: hasTdx(env),
+              kvConfigured: !!env.EDGE_KV,
+              fids: f.source,
+              fidsUpdatedAt: f.updatedAt ? new Date(f.updatedAt).toISOString() : null,
+              tdxCallsToday: await tdxCallsToday(env),
+            },
+            cors,
+            0,
+          );
+        }
         default:
           return json({ error: 'not found' }, cors, 0, 404);
       }
@@ -99,5 +113,13 @@ export default {
       console.error('[api]', url.pathname, err instanceof Error ? err.message : err);
       return json({ error: 'upstream unavailable' }, cors, 0, 502);
     }
+  },
+
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      refreshFidsSnapshot(env).then((r) => {
+        console.log('[cron] TDX boards:', r);
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;

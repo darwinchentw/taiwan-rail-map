@@ -20,16 +20,17 @@ namespace_id = "1001"
 [observability]
 enabled = true
 
-# Optional: global KV tier for long-lived cache entries (TDX token, airline/airport name tables).
+# KV is needed only for the TDX boards (it holds the snapshot and the daily call counter).
+# Without TDX keys, leave it out: live aircraft work without it.
 #   npx wrangler kv namespace create EDGE_KV
-# then uncomment and paste the id:
+# then uncomment and paste the id (here for local dev, and again under [env.production]):
 # [[kv_namespaces]]
 # binding = "EDGE_KV"
 # id = "<your-namespace-id>"
 
 # Secrets (never commit these, never put them in [vars]):
-#   npx wrangler secret put TDX_CLIENT_ID
-#   npx wrangler secret put TDX_CLIENT_SECRET
+#   npx wrangler secret put TDX_CLIENT_ID --env production
+#   npx wrangler secret put TDX_CLIENT_SECRET --env production
 # For local dev, put them in worker/.dev.vars (git-ignored).
 
 # ---------------------------------------------------------------- production
@@ -41,6 +42,18 @@ name = "taiwan-rail-map-airspace"
 
 [env.production.vars]
 ALLOWED_ORIGINS = "https://darwinchentw.github.io"
+# Hard cap on TDX API calls per Taipei day (free plan: 50). The Worker refuses calls past it.
+TDX_DAILY_LIMIT = "50"
+
+# TDX boards refresh: hourly at :05 from 06:05 to 23:05 Taipei time (UTC 22–15) = 18 runs × 2 calls
+# = 36 calls/day, + 2 calls once a week for airline/airport names. Visitors never trigger TDX calls.
+[env.production.triggers]
+crons = ["5 22,23,0-15 * * *"]
+
+# Uncomment with the same id as above once you use TDX keys:
+# [[env.production.kv_namespaces]]
+# binding = "EDGE_KV"
+# id = "<your-namespace-id>"
 
 [[env.production.ratelimits]]
 name = "API_LIMITER"
