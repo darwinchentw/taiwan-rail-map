@@ -47,8 +47,9 @@
 - **台鐵**（深藍色列車正面）：只顯示台灣鐵路
 - **捷運**（藍色捷運車頭，雙片擋風玻璃）：只顯示捷運與輕軌
 - **高鐵**（橘色子彈列車側面）：只顯示台灣高鐵
+- **航空**（紫色飛機圖示）：只顯示航班與機場
 
-時鐘旁的列車數一律顯示三個系統各自的總數。
+時鐘旁的列車數一律顯示三個系統各自的總數；在「全部」分頁還會加上空中的航班數。
 
 ---
 
@@ -101,6 +102,26 @@
 
 ---
 
+## 航班
+
+地圖上的 3D 飛機是**即時**航班：位置來自 ADS-B 接收網（adsb.lol），每 8 秒更新一次，畫面上以每秒 60 次的速度平滑推算。航班資訊（航空公司、起訖機場、登機門、表定與預計時間、狀態）來自交通部 TDX 的航班動態資料，涵蓋台灣全部 17 座民用機場。
+
+- 飛機依機型分為廣體、窄體、螺旋槳、小型通勤機、直升機等不同模型，尾翼顏色是航空公司的代表色。
+- 飛機後方的線條是最近 2 分鐘的軌跡，顏色代表高度（資訊卡下方有色階說明）。
+- 航班是即時資料，不會跟著時間軸回放；拖曳時間軸時，飛機仍顯示目前的位置。
+- 往蘭嶼、綠島、七美、望安等離島的小飛機，常在低空進場時失去 ADS-B 訊號。這時地圖會依航向推算它飛向跑道的路徑（最多 3 分鐘），資訊卡會註明「推算進場」。
+
+| 想要… | 做法 |
+|---|---|
+| 看一架飛機的資訊 | 點選飛機 |
+| 看機場的出發／抵達看板 | 點選紫色的機場圖示；點看板上的航班即可跳到那架飛機 |
+| 找航班或機場 | 按右側的放大鏡，輸入航班號、呼號、機型或機場代碼（例如 CI101、D228、KYD） |
+| 跟著飛機飛 | 在飛機資訊卡選擇跟機鏡頭：跟機（自由視角）、機尾追蹤、正上方俯視、環繞。追蹤時可用滾輪調整距離 |
+
+如果頁面底部顯示「航班：示範資料」，表示航班 API 尚未設定或暫時連不上，地圖正以示範航班運作。
+
+---
+
 ## 查詢車站
 
 點選車站，會顯示「即將發車」：往後 90 分鐘內的接下來 14 班列車，包含車名、目的地與發車時間。點其中一班即可開啟該列車的資訊卡。
@@ -142,6 +163,7 @@
 ## 資料來源
 
 - 運輸資料：交通部 TDX（政府資料開放授權條款）
+- 航班位置：adsb.lol（ODbL）
 - 底圖、實際軌道、隧道／橋樑：OpenFreeMap、OpenStreetMap © OpenStreetMap contributors（ODbL）
 - 橋樑與隧道結構：內政部國土測繪中心（政府資料開放授權條款－第 1 版）
 - 地形：Mapterhorn
@@ -201,8 +223,9 @@ Use the tabs at the top left:
 - **台鐵** (TRA, navy train front view): Taiwan Railway only
 - **捷運** (Metro, blue metro front with a split windscreen): metro and light rail only
 - **高鐵** (HSR, orange bullet train side view): High Speed Rail only
+- **航空** (Aviation, purple aeroplane icon): flights and airports only
 
-The train count next to the clock always shows the totals for all three systems.
+The train count next to the clock always shows the totals for all three systems; on the All tab it also shows how many aircraft are in the air.
 
 ---
 
@@ -255,6 +278,26 @@ Every option except the free view switches the map to 3D. Drag the map at any ti
 
 ---
 
+## Flights
+
+The 3D aircraft are **live**. Positions come from the adsb.lol ADS-B network every 8 seconds and are smoothed on screen at 60 frames per second. Flight details (airline, route, gate, scheduled and estimated times, status) come from the MOTC TDX flight information feed, which covers all 17 civil airports in Taiwan.
+
+- Aircraft are drawn as widebody, narrowbody, turboprop, commuter, helicopter and other models, with tails in the airline's colour.
+- The line behind each aircraft is its last 2 minutes of track, coloured by altitude (the key is at the bottom of the aircraft card).
+- Flights are live and are not replayed with the timeline; while you drag the timeline, aircraft stay at their current positions.
+- Small aircraft flying to Lanyu, Green Island, Cimei and Wang-an often lose ADS-B coverage on a low approach. The map then estimates the path to the runway for up to 3 minutes, and the card says so.
+
+| To… | Do this |
+|---|---|
+| See an aircraft's details | Click the aircraft |
+| See an airport's departures and arrivals | Click the purple airport marker; click a flight on the board to jump to that aircraft |
+| Find a flight or airport | Press the magnifier on the right and type a flight number, callsign, aircraft type or airport code (e.g. CI101, D228, KYD) |
+| Follow an aircraft | Pick a camera on the aircraft card: free view, chase, top-down or orbit. Use the mouse wheel to change the distance |
+
+If the footer says "航班：示範資料", the flight API is not set up or not reachable, and the map is showing demo flights.
+
+---
+
 ## Looking up a station
 
 Click a station to see its departure board (即將發車): the next 14 departures in the coming 90 minutes, each with its train name, destination and time. Click a departure to open that train's card.
@@ -296,6 +339,7 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 ## Data sources
 
 - Transport data: Ministry of Transportation and Communications TDX (Open Government Data License)
+- Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn

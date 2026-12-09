@@ -1,0 +1,330 @@
+[
+ {
+  "iata": "TPE",
+  "icao": "RCTP",
+  "nameZh": "臺灣桃園國際機場",
+  "nameEn": "Taiwan Taoyuan International Airport",
+  "cityZh": "台北桃園",
+  "cityEn": "Taipei Taoyuan",
+  "lat": 25.0777,
+  "lon": 121.2328,
+  "elevationM": 33,
+  "tier": "major",
+  "runways": [
+   {
+    "ident": "05L/23R",
+    "headingDeg": 53,
+    "lengthM": 3660
+   },
+   {
+    "ident": "05R/23L",
+    "headingDeg": 53,
+    "lengthM": 3800
+   }
+  ]
+ },
+ {
+  "iata": "KHH",
+  "icao": "RCKH",
+  "nameZh": "高雄國際機場",
+  "nameEn": "Kaohsiung International Airport",
+  "cityZh": "高雄",
+  "cityEn": "Kaohsiung",
+  "lat": 22.5771,
+  "lon": 120.35,
+  "elevationM": 9,
+  "tier": "major",
+  "runways": [
+   {
+    "ident": "09/27",
+    "headingDeg": 91,
+    "lengthM": 3150
+   }
+  ]
+ },
+ {
+  "iata": "TSA",
+  "icao": "RCSS",
+  "nameZh": "臺北松山機場",
+  "nameEn": "Taipei Songshan Airport",
+  "cityZh": "台北松山",
+  "cityEn": "Taipei Songshan",
+  "lat": 25.0694,
+  "lon": 121.5525,
+  "elevationM": 5,
+  "tier": "major",
+  "runways": [
+   {
+    "ident": "10/28",
+    "headingDeg": 96,
+    "lengthM": 2605
+   }
+  ]
+ },
+ {
+  "iata": "RMQ",
+  "icao": "RCMQ",
+  "nameZh": "臺中國際機場",
+  "nameEn": "Taichung International Airport",
+  "cityZh": "台中",
+  "cityEn": "Taichung",
+  "lat": 24.2647,
+  "lon": 120.6207,
+  "elevationM": 203,
+  "tier": "major",
+  "runways": [
+   {
+    "ident": "18/36",
+    "headingDeg": 182,
+    "lengthM": 3000
+   }
+  ]
+ },
+ {
+  "iata": "MZG",
+  "icao": "RCQC",
+  "nameZh": "澎湖機場",
+  "nameEn": "Penghu Airport",
+  "cityZh": "澎湖馬公",
+  "cityEn": "Penghu Magong",
+  "lat": 23.5687,
+  "lon": 119.6283,
+  "elevationM": 31,
+  "tier": "domestic",
+  "runways": [
+   {
+    "ident": "02/20",
+    "headingDeg": 20,
+    "lengthM": 3000
+   }
+  ]
+ },
+ {
+  "iata": "KNH",
+  "icao": "RCBS",
+  "nameZh": "金門機場",
+  "nameEn": "Kinmen Airport",
+  "cityZh": "金門",
+  "cityEn": "Kinmen",
+  "lat": 24.4279,
+  "lon": 118.3592,
+  "elevationM": 28,
+  "tier": "domestic",
+  "runways": [
+   {
+    "ident": "06/24",
+    "headingDeg": 61,
+    "lengthM": 3000
+   }
+  ]
+ },
+ {
+  "iata": "LZN",
+  "icao": "RCFG",
+  "nameZh": "馬祖南竿機場",
+  "nameEn": "Matsu Nangan Airport",
+  "cityZh": "南竿",
+  "cityEn": "Nangan",
+  "lat": 26.1598,
+  "lon": 119.9582,
+  "elevationM": 71,
+  "tier": "domestic",
+  "runways": [
+   {
+    "ident": "03/21",
+    "headingDeg": 33,
+    "lengthM": 1580
+   }
+  ]
+ },
+ {
+  "iata": "TNN",
+  "icao": "RCNN",
+  "nameZh": "臺南機場",
+  "nameEn": "Tainan Airport",
+  "cityZh": "台南",
+  "cityEn": "Tainan",
+  "lat": 22.9504,
+  "lon": 120.2057,
+  "elevationM": 19,
+  "tier": "domestic",
+  "runways": [
+   {
+    "ident": "18/36",
+    "headingDeg": 180,
+    "lengthM": 3048
+   }
+  ]
+ },
+ {
+  "iata": "TTT",
+  "icao": "RCFN",
+  "nameZh": "臺東豐年機場",
+  "nameEn": "Taitung Fengnian Airport",
+  "cityZh": "臺東",
+  "cityEn": "Taitung",
+  "lat": 22.755,
+  "lon": 121.1018,
+  "elevationM": 43,
+  "tier": "domestic",
+  "runways": [
+   {
+    "ident": "04/22",
+    "headingDeg": 40,
+    "lengthM": 2438
+   }
+  ]
+ },
+ {
+  "iata": "HUN",
+  "icao": "RCYU",
+  "nameZh": "花蓮機場",
+  "nameEn": "Hualien Airport",
+  "cityZh": "花蓮",
+  "cityEn": "Hualien",
+  "lat": 24.0231,
+  "lon": 121.6178,
+  "elevationM": 16,
+  "tier": "domestic",
+  "runways": [
+   {
+    "ident": "03/21",
+    "headingDeg": 30,
+    "lengthM": 2750
+   }
+  ]
+ },
+ {
+  "iata": "CYI",
+  "icao": "RCKU",
+  "nameZh": "嘉義機場",
+  "nameEn": "Chiayi Airport",
+  "cityZh": "嘉義",
+  "cityEn": "Chiayi",
+  "lat": 23.4618,
+  "lon": 120.3928,
+  "elevationM": 26,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "18/36",
+    "headingDeg": 180,
+    "lengthM": 3053
+   }
+  ]
+ },
+ {
+  "iata": "MFK",
+  "icao": "RCMT",
+  "nameZh": "馬祖北竿機場",
+  "nameEn": "Matsu Beigan Airport",
+  "cityZh": "北竿",
+  "cityEn": "Beigan",
+  "lat": 26.2241,
+  "lon": 120.0028,
+  "elevationM": 12,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "03/21",
+    "headingDeg": 30,
+    "lengthM": 1150
+   }
+  ]
+ },
+ {
+  "iata": "KYD",
+  "icao": "RCLY",
+  "nameZh": "蘭嶼機場",
+  "nameEn": "Lanyu Airport",
+  "cityZh": "蘭嶼",
+  "cityEn": "Lanyu (Orchid Island)",
+  "lat": 22.027,
+  "lon": 121.535,
+  "elevationM": 13,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "13/31",
+    "headingDeg": 130,
+    "lengthM": 1132
+   }
+  ]
+ },
+ {
+  "iata": "CMJ",
+  "icao": "RCCM",
+  "nameZh": "七美機場",
+  "nameEn": "Cimei Airport",
+  "cityZh": "七美",
+  "cityEn": "Cimei",
+  "lat": 23.2131,
+  "lon": 119.4181,
+  "elevationM": 19,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "03/21",
+    "headingDeg": 30,
+    "lengthM": 600
+   }
+  ]
+ },
+ {
+  "iata": "GNI",
+  "icao": "RCGI",
+  "nameZh": "綠島機場",
+  "nameEn": "Lüdao (Green Island) Airport",
+  "cityZh": "綠島",
+  "cityEn": "Lüdao",
+  "lat": 22.6739,
+  "lon": 121.4664,
+  "elevationM": 9,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "17/35",
+    "headingDeg": 170,
+    "lengthM": 900
+   }
+  ]
+ },
+ {
+  "iata": "WOT",
+  "icao": "RCWA",
+  "nameZh": "望安機場",
+  "nameEn": "Wang-an Airport",
+  "cityZh": "望安",
+  "cityEn": "Wang-an",
+  "lat": 23.3674,
+  "lon": 119.5029,
+  "elevationM": 13,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "02/20",
+    "headingDeg": 20,
+    "lengthM": 1300
+   }
+  ]
+ },
+ {
+  "iata": "HCN",
+  "icao": "RCKW",
+  "nameZh": "恆春機場",
+  "nameEn": "Hengchun Airport",
+  "cityZh": "恆春",
+  "cityEn": "Hengchun",
+  "lat": 22.0411,
+  "lon": 120.73,
+  "elevationM": 14,
+  "tier": "regional",
+  "runways": [
+   {
+    "ident": "09/27",
+    "headingDeg": 90,
+    "lengthM": 1500
+   }
+  ]
+ }
+]

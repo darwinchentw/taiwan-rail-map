@@ -1,0 +1,3 @@
+# Copy to worker/.dev.vars for `wrangler dev`. Get credentials at https://tdx.transportdata.tw
+TDX_CLIENT_ID=your-client-id
+TDX_CLIENT_SECRET=your-client-secret

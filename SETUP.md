@@ -133,9 +133,48 @@ Things to know:
 
 ---
 
+## Live flights (optional): deploy the airspace Worker
+
+Without this step the map shows **demo flights**. For live aircraft and flight information, deploy the small Cloudflare Worker in `worker/`. It fetches ADS-B positions and TDX flight data and keeps the TDX keys secret. You can use the same TDX keys as for the train data, or create a separate key (TDX allows up to 3).
+
+1. Create a free Cloudflare account at https://dash.cloudflare.com/sign-up.
+2. In a terminal, open the `worker` folder and install its tools:
+   ```
+   cd worker
+   npm install
+   npx wrangler login
+   ```
+3. Store the TDX keys as Worker secrets (paste each value when asked):
+   ```
+   npx wrangler secret put TDX_CLIENT_ID --env production
+   npx wrangler secret put TDX_CLIENT_SECRET --env production
+   ```
+4. Deploy:
+   ```
+   npm run deploy
+   ```
+   It prints the Worker's address, for example `https://taiwan-rail-map-airspace.<your-name>.workers.dev`.
+5. Open `docs/index.html`, find `const AIRSPACE_API='';` and put that address between the quotes. Commit and push.
+
+The Worker only answers the GitHub Pages site (`https://darwinchentw.github.io`) and limits each visitor to 60 requests a minute. To preview with live flights on your own computer, run `npx wrangler dev` in `worker/` (with the keys in `worker/.dev.vars`), set `AIRSPACE_API` to `http://127.0.0.1:8787`, and open the map with `npm run serve`.
+
+### Rebuilding the aircraft layer
+
+The aircraft code lives in `airspace/` (TypeScript) and is built into `docs/airspace/airspace.js`, which the page loads. After changing anything in `airspace/`:
+```
+cd airspace
+npm install
+npm test
+npm run build
+```
+Then commit `docs/airspace/airspace.js` together with your changes. CI checks that the committed file is up to date.
+
+---
+
 ## Data sources
 
 - Transport data: Ministry of Transportation and Communications TDX (Open Government Data License)
+- Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn

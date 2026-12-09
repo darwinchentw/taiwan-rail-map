@@ -3,3 +3,8 @@ data/raw/
 node_modules/
 .DS_Store
 __pycache__/
+test-results/
+playwright-report/
+worker/dist/
+.wrangler/
+.dev.vars

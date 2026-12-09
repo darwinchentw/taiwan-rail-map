@@ -1,0 +1,21 @@
+{
+  "name": "taiwan-rail-map-airspace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Live aircraft layer for the Taiwan train map (built into docs/airspace/airspace.js)",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit && node build.mjs --check",
+    "test": "tsx --test test/*.test.ts",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@types/three": "0.171.0",
+    "esbuild": "0.28.2",
+    "three": "0.171.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.3",
+    "@playwright/test": "1.65.2"
+  }
+}

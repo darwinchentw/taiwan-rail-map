@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>台灣列車動態地圖</title>
+<!-- Three.js for the airspace layer (docs/airspace/airspace.js), pinned like the map engine -->
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.171.0/build/three.module.min.js"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <style>
@@ -32,7 +34,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 2px var(--bg)}
 .lbl.t1{font-size:13px;font-weight:700}
 #map[data-z="1"] .lbl.t2,#map[data-z="1"] .lbl.t3,#map[data-z="2"] .lbl.t3{display:none}
-#map.f-tra .lbl:not(.s-tra),#map.f-thsr .lbl:not(.s-thsr),#map.f-mrt .lbl:not(.s-mrt){display:none}
+#map.f-tra .lbl:not(.s-tra),#map.f-thsr .lbl:not(.s-thsr),#map.f-mrt .lbl:not(.s-mrt),#map.f-air .lbl{display:none}
 .pnl{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:14px;
  box-shadow:0 6px 24px rgba(0,0,0,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .top{top:12px;left:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 8px;flex-wrap:wrap;max-width:calc(100% - 24px)}
@@ -112,6 +114,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   <button data-sys="tra" class="s-tra" aria-pressed="false" aria-label="台鐵" title="台鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.44 2.97L4.44 3.88L4.15 4.97L4.15 16.26L4.47 17.32L5.26 18.00L6.09 18.35L6.32 18.65L6.35 18.91L4.97 21.29L4.41 22.00L4.32 22.50L4.44 22.76L4.82 23.00L5.26 22.94L5.85 22.65L6.74 21.88L7.41 21.68L13.79 21.68L16.59 21.76L17.18 22.00L18.35 22.88L18.94 22.91L19.21 22.79L19.47 22.44L19.41 22.00L18.24 20.15L17.71 19.53L17.53 18.97L17.74 18.59L18.68 18.15L19.00 17.85L19.65 16.76L19.85 15.97L19.82 4.97L19.50 3.97L18.32 2.85L16.21 2.29L15.09 1.32L14.38 1.03L9.21 1.09L8.68 1.35L7.76 2.18ZM7.53 19.71L7.85 19.26L8.47 19.06L15.32 19.03L16.06 19.41L16.21 20.00L15.91 20.32L15.26 20.50L8.65 20.50L7.76 20.29L7.53 20.00ZM6.35 14.03L7.06 13.76L7.91 13.91L8.32 14.47L8.15 15.24L7.85 15.53L7.44 15.68L6.71 15.44L6.12 14.68L6.15 14.29ZM16.50 13.71L17.29 13.71L17.82 14.21L17.82 14.88L17.62 15.26L17.24 15.59L16.53 15.59L16.00 15.00L16.00 14.15ZM6.00 6.00L6.35 5.74L7.06 5.62L10.12 5.65L10.97 5.79L11.24 6.12L11.32 6.59L11.29 9.47L11.09 10.29L10.79 10.50L10.26 10.59L7.91 10.62L6.88 10.59L6.12 10.32L5.88 9.91L5.79 8.97L5.79 6.76ZM12.88 5.91L13.32 5.65L16.94 5.62L17.85 5.85L18.18 6.29L18.29 7.00L18.29 9.56L18.15 10.18L17.74 10.50L17.09 10.62L13.56 10.62L13.09 10.47L12.76 10.06L12.68 9.62L12.65 6.88ZM9.91 3.00L10.24 2.62L10.76 2.44L13.18 2.41L13.91 2.65L14.15 2.91L14.18 3.26L14.00 3.53L13.53 3.74L10.74 3.76L10.18 3.59L9.91 3.26Z"/></svg></button>
   <button data-sys="mrt" class="s-mrt" aria-pressed="false" aria-label="捷運" title="捷運"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.41 2.16L4.65 2.89L4.13 3.99L3.88 5.36L3.73 7.53L3.64 16.47L4.19 17.93L5.71 19.46L5.87 19.89L5.71 20.41L4.43 22.15L4.46 22.73L4.80 22.97L5.74 22.79L6.69 21.96L8.19 20.25L8.61 20.01L15.08 19.92L15.97 20.19L17.40 22.15L18.01 22.76L18.59 23.00L19.05 22.94L19.29 22.60L19.26 22.24L18.10 20.47L17.98 19.83L18.13 19.49L19.05 18.82L19.90 17.81L20.27 16.90L20.39 15.68L20.24 5.52L20.06 4.39L19.51 3.17L18.62 2.22L17.40 1.64L16.30 1.34L14.59 1.09L11.33 1.00L7.67 1.27L6.57 1.52ZM6.63 14.73L7.30 14.76L7.82 15.31L7.70 16.04L7.21 16.44L6.54 16.35L6.11 15.80L6.11 15.25ZM17.13 14.55L17.71 14.67L18.13 15.28L17.98 16.07L17.37 16.50L16.61 16.35L16.15 15.71L16.33 15.07ZM5.93 6.40L6.42 5.73L7.36 5.39L15.88 5.42L17.43 5.64L18.07 6.28L18.35 7.32L18.44 8.08L18.35 11.40L17.86 12.02L17.46 12.20L14.78 12.47L9.10 12.44L6.26 11.80L5.78 11.40L5.62 10.83L5.68 8.02ZM9.22 3.38L9.44 3.04L9.96 2.83L13.40 2.77L14.50 2.95L14.93 3.26L14.99 3.50L14.75 3.84L14.01 4.05L9.89 3.99L9.47 3.84Z"/></svg></button>
   <button data-sys="thsr" class="s-thsr" aria-pressed="false" aria-label="高鐵" title="高鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M16.70 10.54L16.79 10.81L17.00 10.96L17.78 11.05L20.12 11.02L21.65 10.75L22.46 10.42L22.88 9.94L23.00 9.67L22.94 8.68L22.58 7.90L22.34 7.69L21.68 7.39L20.48 7.12L18.32 6.97L17.93 7.24L17.15 8.62L16.73 9.94ZM22.64 4.69L22.31 4.48L21.23 4.18L20.39 3.73L18.92 3.46L17.48 2.95L15.86 2.77L13.43 2.83L12.65 2.98L11.71 3.43L10.54 3.67L9.85 4.15L9.04 4.48L7.15 5.83L4.90 7.90L3.34 9.91L2.53 11.14L2.14 11.56L1.75 12.38L1.33 12.98L1.03 14.39L1.00 15.29L1.09 16.04L1.33 16.94L1.81 17.60L2.47 18.14L4.78 18.74L7.90 18.77L8.32 18.86L8.47 19.04L8.11 19.28L7.00 19.43L6.19 19.67L5.47 20.00L3.97 20.27L3.64 20.60L3.70 20.90L3.94 21.14L4.18 21.23L5.20 21.23L6.67 21.05L8.29 20.51L9.55 20.36L10.60 19.85L12.23 19.52L13.31 19.04L15.71 18.23L16.73 17.99L17.54 17.57L18.77 17.33L20.66 16.61L21.86 16.37L22.43 16.07L22.64 15.68L22.64 15.29L22.49 15.02L22.04 14.66L22.01 14.39L22.61 13.79L22.79 13.46L22.85 12.17L22.55 11.80L22.10 11.68L21.44 11.68L14.15 13.13L12.65 13.76L10.15 15.32L8.14 16.13L7.36 16.28L4.75 16.43L3.34 16.16L2.47 15.41L2.32 14.57L2.56 13.76L2.86 13.28L3.07 12.71L3.91 11.56L4.72 10.90L5.68 10.57L9.28 10.51L10.84 10.18L12.29 9.55L13.19 9.01L14.54 7.93L14.96 7.09L14.93 6.73L14.69 6.31L13.73 5.68L11.47 5.11L11.29 4.93L11.50 4.75L13.64 4.06L14.87 3.94L16.73 4.12L17.69 4.39L19.58 4.72L20.66 5.20L21.59 5.35L22.34 5.38L22.58 5.29L22.76 4.99Z"/></svg></button>
+  <button data-sys="air" class="s-air" aria-pressed="false" aria-label="航空" title="航空"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8c.95 0 1.55 1.05 1.55 2.4v5.3l7.65 4.5v2.15l-7.65-2.35v4.7l2.25 1.65v1.75L12 21l-3.75 1.05v-1.75l2.25-1.65v-4.7L2.8 16.3v-2.15l7.65-4.5V4.2c0-1.35.6-2.4 1.55-2.4z"/></svg></button>
  </div>
  <div class="clock"><b id="clk">--:--:--</b><span id="cnt">載入中…</span></div>
 </header>
@@ -406,6 +409,9 @@ let map,ready=false,online=false;
 const MAPBOX_TOKEN='pk.eyJ1IjoiZGFyd2luMTEyMzAyMDE2IiwiYSI6ImNteGVnaDZ1NTAweHkyeHE2dDFmNGM2ZXoifQ.nzlEvpRya7foK4TcGLhDxw';
 const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
 let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
+// Airspace (live aircraft): URL of the airspace Worker in worker/ (see SETUP.md). Empty = built-in demo flights.
+const AIRSPACE_API='';
+let AIR=null;  // set once docs/airspace/airspace.js has loaded
 const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
 let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p);if(isMB()&&state.is3d)applyRoads3d(true)}};  // 3D roads follow the light preset
 // 3D roads in Mapbox mode (Standard config): real-life asphalt, paths shown. 2D keeps Standard's own roads.
@@ -552,9 +558,9 @@ function followCam(now,dt){if(!state.follow||state.sel==null||!ready)return;cons
  else{CAM.bird||={z:{},b:{},p:{}};o={zoom:wander(CAM.bird.z,now,15.5,19,30000,10000),bearing:wander(CAM.bird.b,now,-180,180,40000,10000),pitch:wander(CAM.bird.p,now,45,78,20000,10000)}}
  const z=map.getZoom(),pz=map.getPitch(),k=1-Math.pow(1-.06,dt*60);
  map.jumpTo({center:c,zoom:z+(o.zoom-z)*k,pitch:pz+(o.pitch-pz)*k,bearing:angLerp(map.getBearing(),o.bearing,m==='heli'||m==='drone'||m==='bird'?1:.5)})}
-function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;if(ready)map.setFilter('sel',['==',['get','id'],-1])}
+function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;if(ready)map.setFilter('sel',['==',['get','id'],-1]);AIR&&AIR.deselect()}
 
-function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
+function openTrip(id){AIR&&AIR.deselect();const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(T.c)}"></span>
   <h2>${esc(title(T))}</h2><p>${esc(lineName(T))} · ${esc(dirName(T))}${T.sub?' · '+esc(T.sub):''}</p>
   <button class="x" aria-label="關閉">×</button></div>
@@ -565,7 +571,7 @@ function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=
  const f=$('#fm');f.value=state.follow?state.fm:'off';f.onchange=()=>setFollow(f.value);
  map.setFilter('sel',['==',['get','id'],id]);tickCard()}
 
-function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
+function openStation(si){AIR&&AIR.deselect();const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(S.c)}"></span>
   <h2>${esc(S.name)}${S.sys==='mrt'?'':'站'}</h2><p>${SYSN[S.sys]}</p><button class="x" aria-label="關閉">×</button></div>
   <div class="st"><span>即將發車</span><span style="color:var(--mute);font-size:13px">往後 90 分鐘</span></div><ol class="list" id="brd"></ol>`;
@@ -1281,11 +1287,11 @@ const hasStruct=()=>NET.segs.some(s=>s.z&&/[euk]/.test(s.z));
 
 // ---------- Map ----------
 const sysFilter=()=>state.sys==='all'?['has','sys']:['==',['get','sys'],state.sys];
-function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','f-mrt');if(state.sys!=='all')el.classList.add('f-'+state.sys);
+function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','f-mrt','f-air');AIR&&AIR.refresh();if(state.sys!=='all')el.classList.add('f-'+state.sys);
  if(!ready)return;
  const sf=sysFilter(),zs=(op,v)=>['all',sf,[op,['get','s'],v]];
  map.setFilter('lines-case',sf);map.setFilter('lines-el',['all',sf,['in',['get','s'],['literal',['e','k']]]]);map.setFilter('lines',zs('!=','u'));map.setFilter('lines-ug',zs('==','u'));rebuildStatic();
- for(const [id,tr] of[['lbl1',1],['lbl2',2],['lbl3',3]])if(map.getLayer(id))map.setFilter(id,state.sys==='all'?['==',['get','tier'],tr]:['all',['==',['get','tier'],tr],['get',state.sys]]);
+ for(const [id,tr] of[['lbl1',1],['lbl2',2],['lbl3',3]])if(map.getLayer(id))map.setFilter(id,state.sys==='all'?['==',['get','tier'],tr]:state.sys==='air'?['==',['get','tier'],-1]:['all',['==',['get','tier'],tr],['get',state.sys]]);
  map.setFilter('stations',['all',['!=',['get','sys'],'mrt'],sysFilter()]);
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
@@ -1314,12 +1320,13 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
   if(DRAWN.length!==MBUF.last.length||DRAWN.some((d,i)=>d[1]!==MBUF.last[i])){  // merge and upload only when a drawn train changed
    for(const [,M] of DRAWN){A.add(M.a);U.add(M.u);E.add(M.e)}R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);MBUF.last=DRAWN.map(d=>d[1])}
   had3d=near.length>0}
- $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
+ $('#cnt').textContent=state.sys==='air'?(AIR?`空中 ${AIR.count()} 架`:'載入航班中…'):`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`+(AIR&&state.sys==='all'?` · 航空 ${AIR.count()} 架`:'');
 }
 
 function refresh(){update();tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t)}
 
 function themeMap(){DARKC=null;if(!ready)return;const dk=dark(),k=ck();
+ AIR&&AIR.theme();
  if(map.getLayer('bg')){map.setPaintProperty('bg','background-color',dk?'#0b161b':'#cfe0e4');
   map.setPaintProperty('land','fill-color',dk?'#18242a':'#f6f5f0');map.setPaintProperty('coast','line-color',dk?'#2a3a41':'#b3c7cc')}
  map.setPaintProperty('lines-case','line-color',dk?'#0b161b':'#ffffff');
@@ -1408,14 +1415,24 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(windo
  map.on('idle',()=>{if(terrainOn()&&elevMiss)rebuildStatic(200)});
  map.on('moveend',()=>rebuildStatic(120,false));
  $('#msg').hidden=true;
- map.on('click',e=>{const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
+ map.on('click',e=>{if(AIR&&AIR.click(e.point))return;const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
   const tr=map.queryRenderedFeatures(b,{layers:['trains']});if(tr.length&&map.getZoom()<13.6)return openTrip(tr[0].properties.id);
   if(map.getZoom()>=13.2){const id=pickTrain(e.point);if(id!=null)return openTrip(id)}
   const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
  for(const id of['trains','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
+ loadAirspace();
  refresh()}
+
+// Live aircraft over Taiwan's 17 civil airports (airspace/ → docs/airspace/airspace.js, Three.js via the import map).
+// Loaded after the map so the trains appear first; if it cannot load, the train map works as before.
+function loadAirspace(){
+ import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_API,isMapbox:isMB(),online,dark,
+   visible:()=>state.sys==='all'||state.sys==='air',
+   onOpen:()=>{state.sel=null;state.st=null;state.follow=false;if(ready)map.setFilter('sel',['==',['get','id'],-1])},
+   close:closeCard,toast,is3d:()=>state.is3d});update()})
+  .catch(e=>console.warn('Airspace layer unavailable:',e))}
 
 const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
 const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
@@ -1453,7 +1470,7 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）';
  const narrow=innerWidth<700;
  const opts={container:'map',center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // Defaults: Taipei City, 2D, terrain off
-  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]};
+  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[117.9,20.6],[123.8,26.6]]};
  if(await tryMapbox(opts)){ENGINE='mapbox';GL=window.mapboxgl;online=true;
   $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
   init()}

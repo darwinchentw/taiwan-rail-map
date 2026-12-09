@@ -1,0 +1,343 @@
+// GET /api/flights  — adsb.lol live state vectors fused with TDX bulk FIDS (all 17 airports).
+// GET /api/fids?airport=XXX — per-airport arrival/departure board from the same bulk cache.
+
+import type { Aircraft, DataSource, FidsEntry, FidsResponse, FlightsResponse } from '../../airspace/shared/types';
+import { FT_TO_M, KT_TO_MPS, normalizeTaipeiIso } from '../../airspace/shared/geo';
+import {
+  AIRLINE_BY_IATA,
+  CITY_BY_IATA,
+  TW_AIRPORT_BY_IATA,
+  callsignToFlightNo,
+  categorize,
+  fidsFlightNo,
+  translateStatus,
+} from '../../airspace/shared/reference';
+import { fidsForAirport, mockFidsAll, mockFlights } from '../../airspace/shared/mock';
+import { cached } from './cache';
+import { LIMITS, clip, readJsonCapped } from './limits';
+import { hasTdx, tdxGet, type TdxEnv, type TdxName } from './tdx';
+
+export const ADSB_URL = 'https://api.adsb.lol/v2/point/23.75/120.95/250';
+
+// ---------------------------------------------------------------- ADS-B
+
+interface AdsbAc {
+  hex: string;
+  flight?: string;
+  r?: string;
+  t?: string;
+  category?: string;
+  lat?: number;
+  lon?: number;
+  alt_baro?: number | 'ground';
+  alt_geom?: number;
+  gs?: number;
+  track?: number;
+  true_heading?: number;
+  baro_rate?: number;
+  geom_rate?: number;
+  seen_pos?: number;
+  dbFlags?: number;
+}
+
+export function parseAdsb(list: AdsbAc[]): Aircraft[] {
+  const out: Aircraft[] = [];
+  for (const a of list.slice(0, LIMITS.adsbAircraft)) {
+    if (typeof a.hex !== 'string' || !/^~?[0-9a-fA-F]{6}$/.test(a.hex)) continue;
+    if (typeof a.lat !== 'number' || typeof a.lon !== 'number') continue;
+    if (Math.abs(a.lat) > 90 || Math.abs(a.lon) > 180) continue;
+    if ((a.seen_pos ?? 0) > 60) continue;
+    const onGround = a.alt_baro === 'ground';
+    const altFt = onGround ? 0 : typeof a.alt_geom === 'number' ? a.alt_geom : typeof a.alt_baro === 'number' ? a.alt_baro : 0;
+    const callsign = clip(a.flight, 12) ?? clip(a.r, 12) ?? a.hex.toUpperCase();
+    const fn = callsignToFlightNo(callsign);
+    const airline = fn?.iata ? AIRLINE_BY_IATA[fn.iata] : undefined;
+    out.push({
+      hex: a.hex.toLowerCase(),
+      callsign,
+      flightNo: fn?.flightNo ?? null,
+      registration: clip(a.r, 12),
+      lat: a.lat,
+      lon: a.lon,
+      altMeters: Math.max(0, altFt * FT_TO_M),
+      onGround,
+      speedMps: (a.gs ?? 0) * KT_TO_MPS,
+      trackDeg: a.track ?? a.true_heading ?? 0,
+      verticalRateFpm: a.geom_rate ?? a.baro_rate ?? 0,
+      aircraftType: clip(a.t, 8),
+      category: categorize(a.t, a.category, ((a.dbFlags ?? 0) & 1) === 1),
+      positionAgeSec: a.seen_pos ?? 0,
+      airlineIcao: fn?.icao ?? null,
+      airlineIata: fn?.iata ?? null,
+      airlineZh: airline?.zh ?? null,
+      airlineEn: airline?.en ?? null,
+      airlineColor: airline?.color ?? null,
+      originIata: null,
+      originCityZh: null,
+      originCityEn: null,
+      destIata: null,
+      destCityZh: null,
+      destCityEn: null,
+      terminal: null,
+      gate: null,
+      scheduledTime: null,
+      estimatedTime: null,
+      statusZh: null,
+      statusEn: null,
+      timeKind: null,
+    });
+  }
+  return out;
+}
+
+async function fetchAdsb(): Promise<Aircraft[]> {
+  const res = await fetch(ADSB_URL, {
+    headers: { 'user-agent': 'taiwan-rail-map airspace (Cloudflare Worker)', accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`adsb.lol ${res.status}`);
+  const j = await readJsonCapped<{ ac?: AdsbAc[] }>(res, LIMITS.adsbBytes, 'adsb.lol');
+  return parseAdsb(Array.isArray(j.ac) ? j.ac : []);
+}
+
+// ---------------------------------------------------------------- TDX FIDS
+
+interface TdxFidsDeparture {
+  FlightDate?: string;
+  FlightNumber: string;
+  AirlineID: string;
+  DepartureAirportID: string;
+  ArrivalAirportID: string;
+  ScheduleDepartureTime?: string;
+  ActualDepartureTime?: string;
+  EstimatedDepartureTime?: string;
+  DepartureRemark?: string;
+  Terminal?: string;
+  Gate?: string;
+  IsCargo?: boolean;
+}
+
+interface TdxFidsArrival {
+  FlightDate?: string;
+  FlightNumber: string;
+  AirlineID: string;
+  DepartureAirportID: string;
+  ArrivalAirportID: string;
+  ScheduleArrivalTime?: string;
+  ActualArrivalTime?: string;
+  EstimatedArrivalTime?: string;
+  ArrivalRemark?: string;
+  Terminal?: string;
+  Gate?: string;
+  IsCargo?: boolean;
+}
+
+interface TdxAirline {
+  AirlineID: string;
+  AirlineName?: TdxName;
+}
+
+interface TdxAirport {
+  AirportID: string;
+  AirportName?: TdxName;
+  AirportCityName?: TdxName;
+}
+
+interface NameTables {
+  airlines: Record<string, { zh: string | null; en: string | null }>;
+  cities: Record<string, { zh: string | null; en: string | null }>;
+}
+
+async function loadNames(env: TdxEnv, ctx: ExecutionContext | null): Promise<NameTables> {
+  return cached(env, ctx, 'tdx:names:v1', 24 * 3600, async () => {
+    const [airlines, airports] = await Promise.all([
+      tdxGet<TdxAirline[]>(env, ctx, '/v2/Air/Airline?$format=JSON').catch(() => [] as TdxAirline[]),
+      tdxGet<TdxAirport[]>(env, ctx, '/v2/Air/Airport?$format=JSON').catch(() => [] as TdxAirport[]),
+    ]);
+    const t: NameTables = { airlines: {}, cities: {} };
+    for (const a of airlines) t.airlines[a.AirlineID] = { zh: a.AirlineName?.Zh_tw ?? null, en: a.AirlineName?.En ?? null };
+    for (const a of airports) {
+      const n = a.AirportCityName ?? a.AirportName;
+      t.cities[a.AirportID] = { zh: n?.Zh_tw ?? null, en: n?.En ?? null };
+    }
+    return t;
+  });
+}
+
+function cityOf(iata: string, names: NameTables): { zh: string | null; en: string | null } {
+  return CITY_BY_IATA[iata] ?? names.cities[iata] ?? { zh: null, en: null };
+}
+
+function airlineOf(iata: string, names: NameTables): { zh: string | null; en: string | null } {
+  const ref = AIRLINE_BY_IATA[iata];
+  if (ref) return { zh: ref.zh, en: ref.en };
+  return names.airlines[iata] ?? { zh: null, en: null };
+}
+
+export function normalizeFids(deps: TdxFidsDeparture[], arrs: TdxFidsArrival[], names: NameTables): FidsEntry[] {
+  const out: FidsEntry[] = [];
+  const okRow = (r: { AirlineID?: unknown; FlightNumber?: unknown; DepartureAirportID?: unknown; ArrivalAirportID?: unknown }) =>
+    typeof r.AirlineID === 'string' && /^[A-Z0-9]{2,3}$/.test(r.AirlineID) &&
+    (typeof r.FlightNumber === 'string' || typeof r.FlightNumber === 'number') && String(r.FlightNumber).length <= 8 &&
+    typeof r.DepartureAirportID === 'string' && /^[A-Z]{3}$/.test(r.DepartureAirportID) &&
+    typeof r.ArrivalAirportID === 'string' && /^[A-Z]{3}$/.test(r.ArrivalAirportID);
+  for (const d of (Array.isArray(deps) ? deps : []).slice(0, LIMITS.fidsRows)) {
+    if (!okRow(d) || !TW_AIRPORT_BY_IATA[d.DepartureAirportID]) continue;
+    const st = translateStatus(clip(d.DepartureRemark, 40));
+    const al = airlineOf(d.AirlineID, names);
+    const city = cityOf(d.ArrivalAirportID, names);
+    out.push({
+      flightNo: fidsFlightNo(d.AirlineID, d.FlightNumber),
+      airlineIata: d.AirlineID,
+      airlineZh: al.zh,
+      airlineEn: al.en,
+      direction: 'departure',
+      airport: d.DepartureAirportID,
+      otherIata: d.ArrivalAirportID,
+      otherCityZh: city.zh,
+      otherCityEn: city.en,
+      scheduledTime: normalizeTaipeiIso(d.ScheduleDepartureTime),
+      estimatedTime: normalizeTaipeiIso(d.EstimatedDepartureTime),
+      actualTime: normalizeTaipeiIso(d.ActualDepartureTime),
+      terminal: clip(d.Terminal, 8),
+      gate: clip(d.Gate, 8),
+      statusZh: st.zh,
+      statusEn: st.en,
+      isCargo: !!d.IsCargo,
+    });
+  }
+  for (const a of (Array.isArray(arrs) ? arrs : []).slice(0, LIMITS.fidsRows)) {
+    if (!okRow(a) || !TW_AIRPORT_BY_IATA[a.ArrivalAirportID]) continue;
+    const st = translateStatus(clip(a.ArrivalRemark, 40));
+    const al = airlineOf(a.AirlineID, names);
+    const city = cityOf(a.DepartureAirportID, names);
+    out.push({
+      flightNo: fidsFlightNo(a.AirlineID, a.FlightNumber),
+      airlineIata: a.AirlineID,
+      airlineZh: al.zh,
+      airlineEn: al.en,
+      direction: 'arrival',
+      airport: a.ArrivalAirportID,
+      otherIata: a.DepartureAirportID,
+      otherCityZh: city.zh,
+      otherCityEn: city.en,
+      scheduledTime: normalizeTaipeiIso(a.ScheduleArrivalTime),
+      estimatedTime: normalizeTaipeiIso(a.EstimatedArrivalTime),
+      actualTime: normalizeTaipeiIso(a.ActualArrivalTime),
+      terminal: clip(a.Terminal, 8),
+      gate: clip(a.Gate, 8),
+      statusZh: st.zh,
+      statusEn: st.en,
+      isCargo: !!a.IsCargo,
+    });
+  }
+  return out;
+}
+
+export async function loadFids(env: TdxEnv, ctx: ExecutionContext | null): Promise<{ source: DataSource; entries: FidsEntry[] }> {
+  if (!hasTdx(env)) return { source: 'mock', entries: mockFidsAll(Date.now()) };
+  try {
+    const entries = await cached(env, ctx, 'tdx:fids:bulk', 90, async () => {
+      // Two bulk calls cover all 17 Taiwan civil airports.
+      const [deps, arrs, names] = await Promise.all([
+        tdxGet<TdxFidsDeparture[]>(env, ctx, '/v2/Air/FIDS/Airport/Departure?$format=JSON'),
+        tdxGet<TdxFidsArrival[]>(env, ctx, '/v2/Air/FIDS/Airport/Arrival?$format=JSON'),
+        loadNames(env, ctx),
+      ]);
+      return normalizeFids(deps, arrs, names);
+    });
+    return { source: 'tdx', entries };
+  } catch {
+    return { source: 'mock', entries: mockFidsAll(Date.now()) };
+  }
+}
+
+// ---------------------------------------------------------------- fusion
+
+function timeOf(e: FidsEntry): number {
+  const s = e.estimatedTime ?? e.scheduledTime;
+  return s ? Date.parse(s) : NaN;
+}
+
+/** Pick the FIDS rows that most plausibly describe the leg an airborne aircraft is flying now. */
+export function enrich(aircraft: Aircraft[], fids: FidsEntry[], now: number): Aircraft[] {
+  const byFlight = new Map<string, FidsEntry[]>();
+  for (const e of fids) {
+    const list = byFlight.get(e.flightNo);
+    if (list) list.push(e);
+    else byFlight.set(e.flightNo, [e]);
+  }
+  const closest = (rows: FidsEntry[] | undefined, dir: FidsEntry['direction']) => {
+    let best: FidsEntry | null = null;
+    let bestD = Infinity;
+    for (const r of rows ?? []) {
+      if (r.direction !== dir) continue;
+      const t = timeOf(r);
+      // Departures: prefer recent past; arrivals: prefer near future.
+      const d = Number.isNaN(t) ? 1e12 : dir === 'departure' ? Math.abs(now - t - 30 * 60_000) : Math.abs(t - now - 30 * 60_000);
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return bestD < 14 * 3600_000 ? best : null;
+  };
+
+  return aircraft.map((ac) => {
+    if (!ac.flightNo) return ac;
+    const rows = byFlight.get(ac.flightNo);
+    if (!rows) return ac;
+    const dep = closest(rows, 'departure');
+    const arr = closest(rows, 'arrival');
+    const originIata = dep?.airport ?? arr?.otherIata ?? null;
+    const destIata = arr?.airport ?? dep?.otherIata ?? null;
+    // Airborne & arriving in Taiwan → arrival leg info is the interesting one.
+    const lead = arr && (!dep || !ac.onGround) ? arr : dep;
+    const o = originIata ? CITY_BY_IATA[originIata] : undefined;
+    const d = destIata ? CITY_BY_IATA[destIata] : undefined;
+    return {
+      ...ac,
+      airlineZh: ac.airlineZh ?? lead?.airlineZh ?? null,
+      airlineEn: ac.airlineEn ?? lead?.airlineEn ?? null,
+      originIata,
+      originCityZh: o?.zh ?? (dep ? null : arr?.otherCityZh ?? null),
+      originCityEn: o?.en ?? (dep ? null : arr?.otherCityEn ?? null),
+      destIata,
+      destCityZh: d?.zh ?? (arr ? null : dep?.otherCityZh ?? null),
+      destCityEn: d?.en ?? (arr ? null : dep?.otherCityEn ?? null),
+      terminal: lead?.terminal ?? null,
+      gate: lead?.gate ?? null,
+      scheduledTime: lead?.scheduledTime ?? null,
+      estimatedTime: lead?.estimatedTime ?? lead?.actualTime ?? null,
+      statusZh: lead?.statusZh ?? null,
+      statusEn: lead?.statusEn ?? null,
+      timeKind: lead?.direction ?? null,
+    };
+  });
+}
+
+export async function handleFlights(env: TdxEnv, ctx: ExecutionContext): Promise<FlightsResponse> {
+  return cached(env, ctx, 'api:flights', 8, async () => {
+    const now = Date.now();
+    let aircraft: Aircraft[];
+    let adsbSource: DataSource = 'live';
+    try {
+      aircraft = await cached(env, ctx, 'adsb:point', 8, fetchAdsb);
+    } catch {
+      const m = mockFlights(now);
+      return { ...m, fidsSource: 'mock' as DataSource };
+    }
+    const fids = await loadFids(env, ctx);
+    if (fids.source === 'mock') {
+      // Mock FIDS can't describe real aircraft: return live telemetry un-enriched.
+      return { generatedAt: now, adsbSource, fidsSource: 'unavailable', aircraft };
+    }
+    aircraft = enrich(aircraft, fids.entries, now);
+    adsbSource = 'live';
+    return { generatedAt: now, adsbSource, fidsSource: fids.source, aircraft };
+  });
+}
+
+export async function handleFids(env: TdxEnv, ctx: ExecutionContext, airport: string): Promise<FidsResponse> {
+  const fids = await loadFids(env, ctx);
+  return fidsForAirport(fids.entries, airport, Date.now(), fids.source);
+}

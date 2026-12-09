@@ -1,0 +1,53 @@
+name = "taiwan-rail-map-airspace"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Default (local dev: `npx wrangler dev` in worker/) — the local preview (`npm run serve`, port 8000) may call it.
+[vars]
+ALLOWED_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
+
+# Per-IP rate limit (Workers Rate Limiting API). The app polls ~8 req/min per open tab.
+# namespace_id is any integer unique within your account.
+[[ratelimits]]
+name = "API_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+# Logs & metrics in the Cloudflare dashboard (Workers → Observability).
+[observability]
+enabled = true
+
+# Optional: global KV tier for long-lived cache entries (TDX token, airline/airport name tables).
+#   npx wrangler kv namespace create EDGE_KV
+# then uncomment and paste the id:
+# [[kv_namespaces]]
+# binding = "EDGE_KV"
+# id = "<your-namespace-id>"
+
+# Secrets (never commit these, never put them in [vars]):
+#   npx wrangler secret put TDX_CLIENT_ID
+#   npx wrangler secret put TDX_CLIENT_SECRET
+# For local dev, put them in worker/.dev.vars (git-ignored).
+
+# ---------------------------------------------------------------- production
+# Deploy with:  npx wrangler deploy --env production
+# Only the GitHub Pages site may call the API — no localhost.
+# (Bindings are not inherited by environments, so they are repeated here.)
+[env.production]
+name = "taiwan-rail-map-airspace"
+
+[env.production.vars]
+ALLOWED_ORIGINS = "https://darwinchentw.github.io"
+
+[[env.production.ratelimits]]
+name = "API_LIMITER"
+namespace_id = "1001"
+  [env.production.ratelimits.simple]
+  limit = 60
+  period = 60
+
+[env.production.observability]
+enabled = true
