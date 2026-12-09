@@ -408,17 +408,18 @@ const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
 let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
 const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
 let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p);if(isMB()&&state.is3d)applyRoads3d(true)}};  // 3D roads follow the light preset
-// 3D roads in Mapbox mode (Standard config): real-life asphalt, detailed lanes where Mapbox has them, paths shown. 2D keeps Standard's own roads.
+// 3D roads in Mapbox mode (Standard config): real-life asphalt, paths shown. 2D keeps Standard's own roads.
+// Mapbox's own detailed lane roads (showHdRoads) are always off: lane lines and road markings are our own, drawn to Taiwan's regulation (RD3).
 // colorHdRoads also recolours ordinary roads from z15 up (Mapbox behaviour), so it is an asphalt tone too. roadsBrightness is only used if this Standard version has it.
 const RD_MB={
  day:  {colorMotorways:'#5b6168',colorTrunks:'#6a7077',colorRoads:'#80868c',colorHdRoads:'#71777d'},
  dawn: {colorMotorways:'#5f5c62',colorTrunks:'#6d696f',colorRoads:'#827d82',colorHdRoads:'#757075'},
  dusk: {colorMotorways:'#4f4a52',colorTrunks:'#5c5660',colorRoads:'#706a72',colorHdRoads:'#655f67'},
  night:{colorMotorways:'#3a4047',colorTrunks:'#454b52',colorRoads:'#555b62',colorHdRoads:'#4b5157',roadsBrightness:.6}};
-const RD_MB_SHOW={showHdRoads:true,showPedestrianRoads:true};  // same in every preset
-const RD_MB_KEYS=['showHdRoads','colorHdRoads','colorMotorways','colorTrunks','colorRoads','roadsBrightness','showPedestrianRoads'];
+const RD_MB_SHOW={showPedestrianRoads:true};  // same in every preset
+const RD_MB_KEYS=['colorHdRoads','colorMotorways','colorTrunks','colorRoads','roadsBrightness','showPedestrianRoads'];
 let RD_MB_2D=null,RD_MB_ON='';  // 2D values read right after load; preset whose 3D palette is applied ('' = 2D look)
-function rdMbRead(){RD_MB_2D={};for(const k of RD_MB_KEYS){let v;try{v=map.getConfigProperty('basemap',k)}catch(e){}if(v!=null)RD_MB_2D[k]=v}}  // keys this Standard version lacks are left out and never set
+function rdMbRead(){mbCfg('showHdRoads',false);RD_MB_2D={};for(const k of RD_MB_KEYS){let v;try{v=map.getConfigProperty('basemap',k)}catch(e){}if(v!=null)RD_MB_2D[k]=v}}  // keys this Standard version lacks are left out and never set
 // 3D look while in 3D (not in underground mode, which keeps Standard's faded theme); otherwise the recorded 2D values come back
 function applyRoads3d(on){if(!isMB()||!RD_MB_2D)return;const use=on&&!state.xr,key=use?(RD_MB[MBP]?MBP:'day'):'';
  if(key===RD_MB_ON)return;RD_MB_ON=key;const P=use?{...RD_MB_SHOW,...RD_MB[key]}:{};
@@ -836,10 +837,23 @@ function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.le
 // Interval subtraction: remove the intervals in C from R (an array of [start, end])
 const cutRanges=(R,C)=>{if(!C||!C.length)return R;let out=R;for(const [c0,c1] of C){const nx=[];for(const [a,b] of out){if(c1<=a||c0>=b){nx.push([a,b]);continue}if(c0>a)nx.push([a,c0]);if(c1<b)nx.push([c1,b])}out=nx}return out.filter(([a,b])=>b-a>1e-4)};
 // Static structures: build only the viaducts (deck + box girder + piers), tracks and tunnel portals near the view; rebuilt after the map moves
-// ---------- Lane lines in 3D (OpenStreetMap, Greater Taipei; data from scripts/build-roads.mjs) ----------
-// Dashed white lines between lanes and a double yellow centre line on two-way roads, painted on the ground from z15.5 (roads with an OSM lane count only).
-// 3D mode only, in both engines. Sizes in metres; colours [light, dark].
-const RD3={lane:3.3,lineW:.15,dash:[.004,.006],laneZoom:15.5,white:['#f4f4f0','#c9d0d2'],yellow:['#e8b923','#b99a2c']};
+// ---------- Road markings in 3D (道路交通標誌標線號誌設置規則; OpenStreetMap, Greater Taipei; data from scripts/build-roads.mjs) ----------
+// Every size and pattern here is the regulation's (article numbers in brackets). OSM only says where: lane counts, turn:lanes, signals, stop signs, crossings.
+// So a marking is only placed as well as OSM maps the road (about 1–3 m), but its shape and size are right. Roads without an OSM lane count get none.
+// Painted flat on the ground, 3D mode only, both engines, from z15.5. Lengths and widths in metres; colours [light, dark].
+const RD3={lane:3.3,laneZoom:15.5,
+ dash:[4,6],    // 車道線 [182], 行車分向線 [181]: 4 m lines with 6 m gaps
+ line:.10,      // 10 cm: 車道線 [182], 行車分向線 [181], 分向限制線 [165], 禁止變換車道線 [167]
+ dbl:.10,       // 分向限制線 [165]: 10 cm between the two yellow lines
+ edge:.15,      // 路面邊線 [183]: 15 cm white solid; drawn on expressways and ramps only, as roads with a sidewalk have none
+ stop:.40,      // 停止線 [170]: 30–40 cm white solid across the approach lanes…
+ stopGap:2.5,   // …2–3 m before the crosswalk [170]
+ noChange:30,   // 禁止變換車道線 [167] before the stop line where 指向線 mark the turn lanes [188] (length: this map's choice)
+ bars:{len:4,w:.4,gap:.6},           // 行人穿越道線 枕木紋 [185]: bars 2–8 m long, 40 cm wide, 40–80 cm apart (signal-controlled crossings and intersections)
+ zebra:{len:4,line:.1,w:.4,gap:.4},  // 斑馬紋 [186]: two 10 cm lines 3–8 m apart, 40 cm stripes at 45° with 40 cm gaps (other crossings)
+ arrow:{len:5,w:.2,head:1.2,headW:.75,r:.8,tip:4,again:30},  // 指向線 [188]: the sizes are only in the regulation's drawing, not its text; typical values, adjust here
+ z:{line:.04,cross:.045,sym:.05},    // height above the ground, so overlapping paint does not flicker
+ white:['#f4f4f0','#c9d0d2'],yellow:['#e8b923','#b99a2c']};
 const ROAD={idx:null,tiles:new Map(),loading:new Set(),ways:[]};
 async function loadRoadIndex(){try{const r=await fetch('data/roads/index.json',{cache:'no-cache'});if(r.ok)ROAD.idx=await r.json()}catch(e){}}
 function needRoadTiles(){if(!ROAD.idx||!ready||!state.is3d||map.getZoom()<RD3.laneZoom-.5)return;const B=map.getBounds(),T=ROAD.idx.tile,have=new Set(ROAD.idx.keys);
@@ -847,23 +861,89 @@ function needRoadTiles(){if(!ROAD.idx||!ready||!state.is3d||map.getZoom()<RD3.la
  for(let x=Math.floor((B.getWest()-ex)/T);x<=Math.floor((B.getEast()+ex)/T);x++)for(let y=Math.floor((B.getSouth()-ey)/T);y<=Math.floor((B.getNorth()+ey)/T);y++){
   const k=x+'_'+y;if(!have.has(k)||ROAD.tiles.has(k)||ROAD.loading.has(k))continue;ROAD.loading.add(k);
   fetch('data/roads/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{ROAD.loading.delete(k);ROAD.tiles.set(k,true);if(j)addRoadWays(j.w);rebuildStatic(80,false)}).catch(()=>ROAD.loading.delete(k))}}
-function addRoadWays(list){for(const [c,f,lf,lb,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+// tf/tb/mk are missing in road data built before the markings: lines are then drawn without stops, crossings or arrows
+function addRoadWays(list){for(const [c,f,lf,lb,e,hd,gd,tf,tb,mk] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
   if(co.length<2)continue;const g=prep(co,null),n=co.length;if(gd&&gd.length===n)g.gz=gd;  // ground only: lines lie on the ground
-  const W={c,one:!!(f&1),lf:lf<0?null:lf,lb:lb<0?null:lb,g,bb:[180,90,-180,-90],id:ROAD.ways.length};
+  const W={c,one:!!(f&1),link:!!(f&2),nopass:!!(f&8),lf:lf<0?null:lf,lb:lb<0?null:lb,tf:tf||null,tb:tb||null,mk:mk||null,g,bb:[180,90,-180,-90],id:ROAD.ways.length};
   for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
   ROAD.ways.push(W)}}
 // One flat stripe of paint between two points along the line, from offset o0 to o1 (m), at height z(s) above the ground
 function strip(mb,g,s0,s1,o0,o1,z,col){if(s1-s0<1e-6)return;const P=[s0,s1].map(s=>{const c=pointAt(g,s),[dx,dy]=dirS(g,s),cl=Math.cos(c[1]*Math.PI/180);
   return{L:mb.pj(c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT),R:mb.pj(c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT),Z:eAt(g,s)+z(s)}});
  mb.quad(PZ(P[0].L,P[0].Z),PZ(P[1].L,P[1].Z),PZ(P[1].R,P[1].Z),PZ(P[0].R,P[0].Z),col)}
-// Offsets: left of the direction of travel is positive; Taiwan drives on the right, so forward lanes are on the negative side of a two-way road
-function laneMesh(mb,W,dk){const g=W.g,gr=x=>eAt(g,x),k=dk?1:0,L=RD3.lane,lf=W.lf,lb=W.one?0:(W.lb||0);
- const WH=hex(RD3.white[k]),YE=hex(RD3.yellow[k]),R0=W.one?-lf*L/2:-lf*L,R1=W.one?lf*L/2:lb*L;
- const z=()=>.04,lw=RD3.lineW/2,step=RD3.dash[0]+RD3.dash[1];
- const dashes=off=>{for(let x=0;x<g.len;x+=step)strip(mb,g,x,Math.min(g.len,x+RD3.dash[0]),off-lw,off+lw,z,WH)};
- const solid=off=>{const S=samples(g,0,g.len,gr);for(let i=1;i<S.length;i++)strip(mb,g,S[i-1],S[i],off-lw,off+lw,z,YE)};
- const between=(from,to,n)=>{for(let i=1;i<n;i++)dashes(from+(to-from)*i/n)};
- if(W.one)between(R0,R1,lf);else{between(R0,0,lf);between(0,R1,lb);solid(-.12);solid(.12)}}
+// The road piece's marks in metres along it: intersections [s, how far lines stop short], signals and stop signs [s, 0 both / 1 forward / 2 backward],
+// marked crossings [s, 1 plain / 2 signal-controlled]; then the stop lines worked out from them
+const TURNK={through:'S',left:'L',slight_left:'L',sharp_left:'L',right:'R',slight_right:'R',sharp_right:'R',reverse:'U'};
+function roadMarks(W){if(W.M)return W.M;const g=W.g,len=g.len*1e3,M={len,x:[],sig:[],cw:[],stops:[]},m=W.mk||[];
+ for(let i=0;i+2<m.length;i+=3){const s=g.cum[m[i]]*1e3,c=m[i+1],v=m[i+2];if(c===1)M.x.push([s,v/10]);else if(c===2||c===4)M.sig.push([s,v]);else if(c===3)M.cw.push([s,v])}
+ const CL=RD3.bars.len;
+ // 停止線 [170]: short of the intersection (or at the signal itself when OSM maps it on the approach), and 2–3 m before a crosswalk
+ for(const [s,v] of M.sig){const X=M.x.find(([t])=>Math.abs(t-s)<1),r=X?X[1]:0;
+  for(const d of[1,-1]){if(d===1&&v===2||d===-1&&(v===1||W.one))continue;
+   let at=s-d*(r?r+1:0),to=s;const C=M.cw.find(([t])=>d*(t-s)<=.5&&d*(t-at)>=-15);
+   if(C){at=C[0]-d*(CL/2+RD3.stopGap);to=C[0]+d*CL/2}
+   M.stops.push({at,d,to})}}
+ return W.M=M}
+// Offsets across the road: left of the piece's direction is positive. Taiwan drives on the right, so on a two-way road the forward lanes are on the negative side.
+function markMesh(mb,W,dk){const g=W.g,k=dk?1:0,L=RD3.lane,lf=W.lf,lb=W.one?0:(W.lb||0),A=RD3.arrow,M=roadMarks(W),len=M.len,K=1e-3;
+ const WH=hex(RD3.white[k]),YE=hex(RD3.yellow[k]),lw=RD3.line/2;
+ const lo=W.one?-lf*L/2:-lf*L,hi=W.one?lf*L/2:lb*L;  // the carriageway's two edges
+ // Painting helpers, all in metres: a band along the road (follows curves), and quads in a local frame (u along the direction of travel d, v to its left)
+ const band=(a,b,o0,o1,col,z)=>{a=Math.max(0,a);b=Math.min(len,b);if(b-a<.01)return;const S=samples(g,a*K,b*K);for(let i=1;i<S.length;i++)strip(mb,g,S[i-1],S[i],o0,o1,()=>z,col)};
+ const P=(s,o,z)=>{const sk=Math.max(0,Math.min(g.len,s*K)),c=pointAt(g,sk),[dx,dy]=dirS(g,sk),cl=Math.cos(c[1]*Math.PI/180);return PZ(mb.pj(c[0]-dy*o*M2LAT/cl,c[1]+dx*o*M2LAT),eAt(g,sk)+z)};
+ const frame=(s0,o0,d,z,col)=>{const T=([u,v])=>P(s0+d*u,o0+d*v,z);return(a,b,c,e)=>mb.quad(T(a),T(b),T(c),T(e||c),col)};
+ const clip=(R,a,b)=>R.map(([x,y])=>[Math.max(x,a),Math.min(y,b)]).filter(([x,y])=>y-x>.01);
+ const solid=(R,off,col,w=lw)=>{for(const [a,b] of R)band(a,b,off-w,off+w,col,RD3.z.line)};
+ const dashed=(R,off,col)=>{const [on,off2]=RD3.dash,p=on+off2;for(const [a,b] of R)for(let x=Math.floor(a/p)*p;x<b;x+=p){const s0=Math.max(a,x),s1=Math.min(b,x+on);if(s1-s0>.3)band(s0,s1,off-lw,off+lw,col,RD3.z.line)}};  // phase counted from the piece start
+ // Where lines stop: through intersections and crosswalks; lane lines also between the stop line and the crosswalk or intersection
+ const CL=RD3.bars.len,cuts=[...M.x.map(([s,r])=>[s-r,s+r]),...M.cw.map(([s])=>[s-CL/2-.5,s+CL/2+.5])];
+ const base=cutRanges([[0,len]],cuts);
+ const laneR=d=>cutRanges(base,M.stops.filter(t=>t.d===d).map(t=>d>0?[t.at,Math.max(t.at,t.to)]:[Math.min(t.at,t.to),t.at]));
+ // Approach ends: where turn arrows and the no-lane-change stretch end (the stop line, else short of an intersection at the piece end)
+ const endF=(()=>{const S=M.stops.filter(t=>t.d>0&&t.at>len-80).sort((a,b)=>b.at-a.at)[0];if(S)return S.at;const X=M.x.find(([s])=>s>=len-1);return X?len-X[1]-1:null})();
+ const endB=W.one?null:(()=>{const S=M.stops.filter(t=>t.d<0&&t.at<80).sort((a,b)=>a.at-b.at)[0];if(S)return S.at;const X=M.x.find(([s])=>s<=1);return X?X[1]+1:null})();
+ // 1. Lines between lanes: 車道線 white dashed [182]; solid (禁止變換車道線 [167]) for the last stretch before a stop line with turn arrows
+ const lanes=(n,edge0,step,d,end,turn)=>{if(n<2)return;let R=laneR(d),Z=null;
+  if(turn&&end!=null){Z=d>0?[end-RD3.noChange,end]:[end,end+RD3.noChange];R=cutRanges(R,[Z])}
+  for(let i=1;i<n;i++){const off=edge0+step*i;dashed(R,off,WH);if(Z)solid(clip(laneR(d),Z[0],Z[1]),off,WH)}};
+ if(W.one)lanes(lf,hi,-L,1,endF,W.tf);else{lanes(lf,0,-L,1,endF,W.tf);lanes(lb,0,L,-1,endB,W.tb)}
+ // 2. Centre of a two-way road: 分向限制線 double yellow [165] on roads with two or more lanes each way or overtaking=no, otherwise 行車分向線 yellow dashed [181]
+ if(!W.one){if(lf>=2||lb>=2||W.nopass){const o=RD3.dbl/2+lw;solid(base,-o,YE);solid(base,o,YE)}else dashed(base,0,YE)}
+ // 3. 路面邊線 [183]: expressways (motorway, trunk) and ramps
+ if(W.c<=1||W.link){const R=cutRanges([[0,len]],M.x.map(([s,r])=>[s-r,s+r]));const e=RD3.edge/2;solid(R,lo+e+.05,WH,e);solid(R,hi-e-.05,WH,e)}
+ // 4. 停止線 [170] across the approach lanes
+ for(const t of M.stops){const [a,b]=t.d>0?[t.at-RD3.stop,t.at]:[t.at,t.at+RD3.stop];if(a<0||b>len)continue;
+  const [o0,o1]=W.one?[lo,hi]:t.d>0?[lo,-RD3.dbl/2-RD3.line]:[RD3.dbl/2+RD3.line,hi];band(a,b,o0,o1,WH,RD3.z.sym)}
+ // 5. 行人穿越道線: 枕木紋 [185] at signal-controlled crossings and near intersections, 斑馬紋 [186] elsewhere
+ for(const [s,v] of M.cw){const near=v===2||M.sig.some(([t])=>Math.abs(t-s)<30)||M.x.some(([t])=>Math.abs(t-s)<30);
+  if(s-CL/2<0||s+CL/2>len)continue;
+  if(near){const B=RD3.bars;for(let o=lo+B.gap/2;o+B.w<=hi;o+=B.w+B.gap)band(s-B.len/2,s+B.len/2,o,o+B.w,WH,RD3.z.cross)}
+  else{const Zb=RD3.zebra,u0=s-Zb.len/2,u1=s+Zb.len/2,Q=frame(0,0,1,RD3.z.cross,WH),per=(Zb.w+Zb.gap)*Math.SQRT2,sw=Zb.w*Math.SQRT2,cl=v=>Math.max(lo,Math.min(hi,v));
+   band(u0,u0+Zb.line,lo,hi,WH,RD3.z.cross);band(u1-Zb.line,u1,lo,hi,WH,RD3.z.cross);
+   const a0=u0+Zb.line,a1=u1-Zb.line,n=8;  // stripes at 45°, cut into slices so they can be clipped at the road edges
+   for(let v0=lo-(a1-a0)-sw;v0<hi;v0+=per)for(let j=0;j<n;j++){const ua=a0+(a1-a0)*j/n,ub=a0+(a1-a0)*(j+1)/n,va=v0+ua-a0,vb=v0+ub-a0;
+    if(Math.max(va,vb)>=hi||Math.min(va,vb)+sw<=lo)continue;Q([ua,cl(va)],[ub,cl(vb)],[ub,cl(vb+sw)],[ua,cl(va+sw)])}}}
+ // 6. 指向線 [188] from turn:lanes, in each lane before the stop line (two per lane when there is room)
+ const arrows=(spec,end,d,centre)=>{if(!spec||end==null)return;spec.split('|').forEach((t,j)=>{
+   const K2=new Set(t.split(';').map(x=>TURNK[x]).filter(Boolean));if(!K2.size)return;
+   for(const back of[A.tip,A.tip+A.again]){const tipS=end-d*back,tail=tipS-d*A.len;if(Math.min(tipS,tail)<0||Math.max(tipS,tail)>len)continue;
+    if(cuts.some(([a,b])=>Math.max(a,Math.min(tipS,tail))<Math.min(b,Math.max(tipS,tail))))continue;  // not across a crosswalk or intersection
+    arrowMesh(frame(tail,centre(j),d,RD3.z.sym,WH),K2)}})};
+ if(W.one)arrows(W.tf,endF,1,j=>hi-(j+.5)*L);else{arrows(W.tf,endF,1,j=>-(j+.5)*L);arrows(W.tb,endB,-1,j=>(j+.5)*L)}}
+// One 指向線 arrow in its local frame: tail at u=0, tip at u=len, v to the left. Kinds: S straight, L/R curved turn, U U-turn (to the left; Taiwan drives on the right)
+function arrowMesh(Q,kinds){const A=RD3.arrow,w=A.w,c45=Math.SQRT1_2;
+ const thick=pts=>{for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,nx=-dy/l*w/2,ny=dx/l*w/2,ex=dx/l*.02,ey=dy/l*.02;
+  Q([a[0]-ex+nx,a[1]-ey+ny],[b[0]+ex+nx,b[1]+ey+ny],[b[0]+ex-nx,b[1]+ey-ny],[a[0]-ex-nx,a[1]-ey-ny])}};
+ const head=(B,dx,dy)=>{const h=A.headW/2;Q([B[0]-dy*h,B[1]+dx*h],[B[0]+dx*A.head,B[1]+dy*A.head],[B[0]+dy*h,B[1]-dx*h])};
+ const m=.2,a=A.len-(A.r*c45+(m+A.head)*c45),hasS=kinds.has('S');
+ // shaft from the tail, as far as the straight head or the furthest branch
+ const reach=hasS?A.len-A.head:Math.max(kinds.has('U')?A.len*.55:0,kinds.has('L')||kinds.has('R')?a:0);thick([[0,0],[reach,0]]);
+ if(hasS)head([A.len-A.head,0],1,0);
+ // turn branch: curves off at 45°; on a fork arrow it leaves the shaft lower down, so its head stays clear of the straight head
+ for(const [kd,sg] of[['L',1],['R',-1]])if(kinds.has(kd)){const b0=hasS?a-1.4:a,pts=[[b0,0]];for(let i=1;i<=4;i++){const t=Math.PI/4*i/4;pts.push([b0+A.r*Math.sin(t),sg*(A.r-A.r*Math.cos(t))])}
+  const E=pts[4],B=[E[0]+m*c45,E[1]+sg*m*c45];pts.push(B);thick(pts);head(B,c45,sg*c45)}
+ if(kinds.has('U')){const ru=.5,u=A.len*.55,pts=[];for(let i=0;i<=8;i++){const t=Math.PI*i/8;pts.push([u+ru*Math.sin(t),ru-ru*Math.cos(t)])}
+  const B=[u-.3,2*ru];pts.push(B);thick(pts);head(B,-1,0)}}
 // Static 3D cache: each line segment and each real track keeps its finished mesh, reused while theme, terrain version (EV) and loaded track tiles stay the same,
 // so panning and zooming only build what is new instead of everything in view
 const SC=new Map();let SC_T=0;const SBUF={a:new MB(1<<20),u:new MB(1<<18)};  // reused between builds: no regrowing a 30 MB buffer each time
@@ -949,7 +1029,7 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}})}
  // Lane lines (3D only, from z15.5)
- if(state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>laneMesh(mb,W,dk))}
+ if(state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>markMesh(mb,W,dk))}
  // Tunnel portals: one per group (parallel tracks merged), placed at the tunnel start of the outermost track
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
   // Portal: clear width = 2.1 m beyond the centre lines of the two outermost tracks (4.2 m for single track), only slightly wider than the track, not covering tracks alongside
