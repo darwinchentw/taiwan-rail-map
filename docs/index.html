@@ -42,9 +42,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .tabs button{border:0;background:none;border-radius:8px;min-height:36px;padding:0 12px;display:flex;align-items:center;gap:6px;color:var(--mute);font-weight:500}
 .tabs button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
-.tabs .ic{width:22px;height:22px}.tabs button{min-width:44px;justify-content:center}  /* system tabs are icons; colour = the system's line colour */
-.tabs button.s-tra{color:light-dark(#1c4f9c,#7aa6f0)}.tabs button.s-thsr{color:light-dark(#e2621b,#ff8a4a)}.tabs button.s-mrt{color:light-dark(#e3002c,#ff4d6a)}  /* also when selected */
-.tabs button[aria-pressed=false] .ic{opacity:.75}
+.tabs .ic{width:22px;height:22px}.tabs .icf{width:24px;height:24px;fill:currentColor;stroke:none}.tabs button{min-width:44px;justify-content:center}  /* system tabs are icons; colour = the system's line colour */
+.tabs button.s-tra{color:light-dark(#1e3f8a,#8fb0f2)}.tabs button.s-mrt{color:light-dark(#1a7fd6,#5fb0f2)}.tabs button.s-thsr{color:light-dark(#e8651a,#ff8a4a)}  /* also when selected */
+.tabs button[aria-pressed=false] .ic,.tabs button[aria-pressed=false] .icf{opacity:.75}
 .clock{display:flex;flex-direction:column;line-height:1.1}
 .clock b{font-size:22px;font-weight:700}.clock span{font-size:12px;color:var(--mute)}
 .zoom{right:12px;top:12px;display:flex;flex-direction:column;overflow:hidden}
@@ -67,7 +67,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .spd button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .spd .now{color:var(--acc);font-weight:700}
 .note{grid-column:1/-1;font-size:11px;color:var(--mute);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-#card{right:12px;top:68px;width:340px;max-height:calc(100% - 200px);display:flex;flex-direction:column;overflow:hidden}
+#card{left:12px;top:var(--hdr,80px);width:340px;max-height:calc(100% - var(--hdr,80px) - 132px);  /* left, under the title bar, clear of the map buttons */display:flex;flex-direction:column;overflow:hidden}
 #card[hidden]{display:none}
 .ch{padding:14px 16px 12px;border-bottom:1px solid var(--line);position:relative}
 .ch .band{position:absolute;left:0;top:0;bottom:0;width:5px}
@@ -82,6 +82,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .st select{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 6px;font-size:13px;color:inherit;flex:none}
 
 .list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
+#card>*{flex-shrink:0}#card>.list{flex:1 1 auto;min-height:72px}  /* only the stop list scrolls; the title and details stay in view */
 .list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:5px 16px;align-items:center}
 .list li i{width:10px;height:10px;border-radius:50%;border:2px solid var(--c);background:var(--panel);justify-self:center}
 .list li.past{color:var(--mute)}.list li.past i{background:var(--c)}
@@ -94,8 +95,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 @media(max-width:700px){
  .top{gap:8px;right:12px}.sign small{display:none}.clock b{font-size:18px}
  .tabs button{padding:0 9px}
- .zoom{top:auto;bottom:150px}
- #card{left:12px;right:12px;width:auto;top:auto;bottom:128px;max-height:46vh}
+ .zoom{top:auto;bottom:var(--bar,150px)}
+ #card{left:12px;right:68px;width:auto;top:auto;bottom:var(--bar,128px);max-height:min(46vh,calc(100% - var(--bar,128px) - var(--hdr,80px)))}  /* leaves the map buttons free on the right */
  .bar{grid-template-columns:auto minmax(0,1fr)}.spd{grid-column:1/-1;justify-content:center}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
@@ -108,9 +109,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  <div class="sign"><b>列車地圖</b><small>TAIWAN RAIL · 原型</small></div>
  <div class="tabs" role="group" aria-label="系統">
   <button data-sys="all" aria-pressed="true" aria-label="全部" title="全部"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></button>
-  <button data-sys="tra" class="s-tra" aria-pressed="false" aria-label="台鐵" title="台鐵"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="11" rx="2"/><path d="M2.5 10.5h19M8 5v5.5M13.5 5v5.5"/><circle cx="7" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/></svg></button>
-  <button data-sys="thsr" class="s-thsr" aria-pressed="false" aria-label="高鐵" title="高鐵"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16.5h13.5c3.6 0 6.5-1.9 6.5-4.3S19 7.5 14.5 7.5H2z"/><path d="M2 12h14.5"/><path d="M3 20h18"/></svg></button>
-  <button data-sys="mrt" class="s-mrt" aria-pressed="false" aria-label="捷運" title="捷運"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="2.5" width="13" height="14.5" rx="3.5"/><path d="M5.5 9.5h13"/><circle cx="9" cy="13.2" r=".9"/><circle cx="15" cy="13.2" r=".9"/><path d="M8.5 21.5l1.8-4.5M15.5 21.5l-1.8-4.5"/></svg></button>
+  <button data-sys="tra" class="s-tra" aria-pressed="false" aria-label="台鐵" title="台鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8.5 1.5h7A4.5 4.5 0 0 1 20 6v8.5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a4.5 4.5 0 0 1 4.5-4.5zM9 3.2h6v1.6H9zM6.3 6.8h11.4v4.6H6.3zM6.6 14.2a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0zM14.6 14.2a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z"/><path d="M7.6 18.6h2.3L8.2 22.5H5.9zM14.1 18.6h2.3l1.7 3.9h-2.3z"/></svg></button>
+  <button data-sys="mrt" class="s-mrt" aria-pressed="false" aria-label="捷運" title="捷運"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M7.5 2h9A3.5 3.5 0 0 1 20 5.5v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 15V5.5A3.5 3.5 0 0 1 7.5 2zM6.2 5.2h5.3v5.6H6.2zM12.5 5.2h5.3v5.6h-5.3zM6.8 14a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0zM14.8 14a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0z"/><path d="M8 18.6h2.2l-1.5 3.9H6.5zM13.8 18.6H16l1.5 3.9h-2.2z"/></svg></button>
+  <button data-sys="thsr" class="s-thsr" aria-pressed="false" aria-label="高鐵" title="高鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M2 16.2V10a2.6 2.6 0 0 1 2.6-2.6h8.6c4.6 0 8.8 2.6 8.8 5.6 0 1.8-1.6 3.2-3.8 3.2zM5 9.6h8.4c2 0 3.7.6 4.9 1.6H5z"/><path d="M2 17.8h19.5c-.6 1.3-1.9 2-3.4 2H2z"/></svg></button>
  </div>
  <div class="clock"><b id="clk">--:--:--</b><span id="cnt">載入中…</span></div>
 </header>
@@ -517,6 +518,10 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
  if(e.code==='Space'){e.preventDefault();state.play=!state.play;setPlay()}if(e.key==='Escape')closeCard()});
 
 const card=$('#card');
+// Keep the card just below the title bar, whose height changes when it wraps
+// and, on phones, the card and map buttons just above the time bar (taller there because it wraps)
+{const hdr=$('.top'),bar=$('.bar'),st=document.documentElement.style,setH=()=>{st.setProperty('--hdr',Math.round(hdr.getBoundingClientRect().bottom+10)+'px');st.setProperty('--bar',Math.round(innerHeight-bar.getBoundingClientRect().top+10)+'px')};
+ setH();const ro=new ResizeObserver(setH);ro.observe(hdr);ro.observe(bar);addEventListener('resize',setH)}
 // ── Follow camera (approach based on Mini Tokyo 3D, MIT licence © Akihiko Kusanagi) ──
 const FMODES=[['off','不跟車'],['position','跟車（自由視角）'],['back','車後'],['front','車前'],['topback','車後上方'],['topfront','車前上方'],['heli','直升機環繞'],['drone','空拍機'],['bird','自動運鏡']];
 const CAM={bear:0,bird:null};
@@ -588,7 +593,8 @@ function tickCard(){
   const nx=w?w.next:(t<T.start?0:S.length-1);
   card.querySelectorAll('.list li').forEach(li=>{const k=+li.dataset.k;
    li.classList.toggle('past',S[k].d<t&&k!==nx);li.classList.toggle('cur',!!w&&k===nx)});
-  if(nx!==state.lastNext){state.lastNext=nx;const li=card.querySelector(`.list li[data-k="${nx}"]`);if(li)li.scrollIntoView({block:'nearest'})}
+  if(nx!==state.lastNext){state.lastNext=nx;const li=card.querySelector(`.list li[data-k="${nx}"]`),L=li&&li.parentElement;  // scroll only the stop list, never the card or the page
+   if(L){const a=li.offsetTop-L.offsetTop,b=a+li.offsetHeight;if(a<L.scrollTop)L.scrollTop=a;else if(b>L.scrollTop+L.clientHeight)L.scrollTop=b-L.clientHeight}}
  }else if(state.st){const b=$('#brd');if(!b)return;const {name,sys}=state.st,rows=[];
   for(const T of TRIPS){if(T.sys!==sys)continue;const t=tAdj(T,state.t);if(T.start>t+90||T.end<t)continue;
    T.stops.forEach((s,k)=>{if(k<T.stops.length-1&&s.d>=t&&s.d<=t+90&&NET.stations[s.i].name===name)rows.push({T,d:s.d,m:s.d-t})})}
