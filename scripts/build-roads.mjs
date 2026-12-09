@@ -1,4 +1,5 @@
-// Elevated roads and lane lines for the 3D view, from OpenStreetMap via the Overpass API (Greater Taipei for now)
+// Lane lines for the 3D view, from OpenStreetMap via the Overpass API (Greater Taipei for now)
+// (Deck heights are still worked out and stored, but the page no longer draws raised roads.)
 // Output: docs/data/roads/<tile>.json + index.json, in the same 0.05° tiles as the tracks; the web page loads them in 3D only.
 // Raw Overpass data is kept in data/raw and refetched at most every 7 days (ROADS_FULL=1 forces a refetch).
 //
@@ -103,7 +104,7 @@ async function main() {
   const els = await fetchWays();
   const R = els.map(parse).filter(Boolean);
   heights(R);
-  const keep = R.filter(r => r.H > 0 || (r.lf != null && (r.lf + (r.lb || 0) >= 2 || (r.lf >= 1 && r.lb >= 1))));
+  const keep = R.filter(r => r.lf != null && (r.lf + (r.lb || 0) >= 2 || (r.lf >= 1 && r.lb >= 1)));  // roads with lane lines to draw
   let dem = null;
   if (TerrainDEM.available(TERRAIN)) {
     try { dem = new TerrainDEM(TERRAIN); const pts = []; for (const r of keep) for (const p of r.co) pts.push(p); await dem.fetchAll(dem.keysFor(pts)); }

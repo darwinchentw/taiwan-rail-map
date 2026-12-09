@@ -836,21 +836,19 @@ function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.le
 // Interval subtraction: remove the intervals in C from R (an array of [start, end])
 const cutRanges=(R,C)=>{if(!C||!C.length)return R;let out=R;for(const [c0,c1] of C){const nx=[];for(const [a,b] of out){if(c1<=a||c0>=b){nx.push([a,b]);continue}if(c0>a)nx.push([a,c0]);if(c1<b)nx.push([c1,b])}out=nx}return out.filter(([a,b])=>b-a>1e-4)};
 // Static structures: build only the viaducts (deck + box girder + piers), tracks and tunnel portals near the view; rebuilt after the map moves
-// ---------- Roads in 3D (OpenStreetMap, Greater Taipei; data from scripts/build-roads.mjs) ----------
-// Elevated roads get a deck at the data's height with parapets, a girder and piers (low ramps get retaining walls);
-// lane lines (dashed white between lanes, double yellow centre line on two-way roads) are painted on decks and on the ground from z15.5.
+// ---------- Lane lines in 3D (OpenStreetMap, Greater Taipei; data from scripts/build-roads.mjs) ----------
+// Dashed white lines between lanes and a double yellow centre line on two-way roads, painted on the ground from z15.5 (roads with an OSM lane count only).
 // 3D mode only, in both engines. Sizes in metres; colours [light, dark].
-const RD3={lane:3.3,shoulder:.6,parapet:.35,lineW:.15,dash:[.004,.006],laneZoom:15.5,pierStep:.03,
- asph:['#4a5156','#3a4146'],con:['#c9cdcf','#4b585e'],white:['#f4f4f0','#c9d0d2'],yellow:['#e8b923','#b99a2c']};
+const RD3={lane:3.3,lineW:.15,dash:[.004,.006],laneZoom:15.5,white:['#f4f4f0','#c9d0d2'],yellow:['#e8b923','#b99a2c']};
 const ROAD={idx:null,tiles:new Map(),loading:new Set(),ways:[]};
 async function loadRoadIndex(){try{const r=await fetch('data/roads/index.json',{cache:'no-cache'});if(r.ok)ROAD.idx=await r.json()}catch(e){}}
-function needRoadTiles(){if(!ROAD.idx||!ready||!state.is3d||map.getZoom()<14)return;const B=map.getBounds(),T=ROAD.idx.tile,have=new Set(ROAD.idx.keys);
+function needRoadTiles(){if(!ROAD.idx||!ready||!state.is3d||map.getZoom()<RD3.laneZoom-.5)return;const B=map.getBounds(),T=ROAD.idx.tile,have=new Set(ROAD.idx.keys);
  const ex=(B.getEast()-B.getWest())*.5,ey=(B.getNorth()-B.getSouth())*.5;
  for(let x=Math.floor((B.getWest()-ex)/T);x<=Math.floor((B.getEast()+ex)/T);x++)for(let y=Math.floor((B.getSouth()-ey)/T);y<=Math.floor((B.getNorth()+ey)/T);y++){
   const k=x+'_'+y;if(!have.has(k)||ROAD.tiles.has(k)||ROAD.loading.has(k))continue;ROAD.loading.add(k);
   fetch('data/roads/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{ROAD.loading.delete(k);ROAD.tiles.set(k,true);if(j)addRoadWays(j.w);rebuildStatic(80,false)}).catch(()=>ROAD.loading.delete(k))}}
 function addRoadWays(list){for(const [c,f,lf,lb,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
-  if(co.length<2)continue;const g=prep(co,null),n=co.length;if(hd&&hd.length===n)for(let i=0;i<n;i++)g.hv[i]=hd[i]/10;if(gd&&gd.length===n)g.gz=gd;
+  if(co.length<2)continue;const g=prep(co,null),n=co.length;if(gd&&gd.length===n)g.gz=gd;  // ground only: lines lie on the ground
   const W={c,one:!!(f&1),lf:lf<0?null:lf,lb:lb<0?null:lb,g,bb:[180,90,-180,-90],id:ROAD.ways.length};
   for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
   ROAD.ways.push(W)}}
@@ -859,25 +857,11 @@ function strip(mb,g,s0,s1,o0,o1,z,col){if(s1-s0<1e-6)return;const P=[s0,s1].map(
   return{L:mb.pj(c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT),R:mb.pj(c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT),Z:eAt(g,s)+z(s)}});
  mb.quad(PZ(P[0].L,P[0].Z),PZ(P[1].L,P[1].Z),PZ(P[1].R,P[1].Z),PZ(P[0].R,P[0].Z),col)}
 // Offsets: left of the direction of travel is positive; Taiwan drives on the right, so forward lanes are on the negative side of a two-way road
-function roadMesh(mb,W,dk,lanes){const g=W.g,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),k=dk?1:0,L=RD3.lane;
- const ASPH=hex(RD3.asph[k]),CON=hex(RD3.con[k]),WH=hex(RD3.white[k]),YE=hex(RD3.yellow[k]);
- const DEF=[3,2,2,1,1][W.c]||1,lf=W.lf??DEF,lb=W.one?0:(W.lb??DEF);  // deck width when OSM has no lane count
- const R0=W.one?-lf*L/2:-lf*L,R1=W.one?lf*L/2:lb*L,e0=R0-RD3.shoulder,e1=R1+RD3.shoulder,mid=(e0+e1)/2,gw=Math.min(3,(e1-e0)/4);
- for(const [a,b] of runs(g,i=>g.hv[i]>.5)){const S=samples(g,a,b,hz,.02);
-  sweep(mb,g,S,{o0:()=>e0-RD3.parapet,o1:()=>e1+RD3.parapet,base:hv,levels:[[-.8,-.05,CON]],top:false,bottom:true});  // concrete slab
-  sweep(mb,g,S,{o0:()=>e0,o1:()=>e1,base:hv,levels:[[-.05,0,ASPH]],caps:false});                                    // asphalt
-  for(const [p,q] of[[e0-RD3.parapet,e0],[e1,e1+RD3.parapet]])sweep(mb,g,S,{o0:()=>p,o1:()=>q,base:hv,levels:[[-.05,.95,CON]],caps:false});  // parapets
-  for(const [c,d] of runs(g,i=>g.hv[i]>4.5).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))  // box girder under high decks
-   sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>mid-gw,o1:()=>mid+gw,base:hv,levels:[[-2.4,-.8,CON]],top:false,bottom:true});
-  for(const [c,d] of runs(g,i=>g.hv[i]>.5&&g.hv[i]<=4.5).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))  // retaining walls under low ramps
-   sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>e0,o1:()=>e1,base:hv,levels:[[x=>-hv(x)+gapAt(g,x),-.8,CON]],top:false});
-  for(let x=a+RD3.pierStep/2;x<b;x+=RD3.pierStep){const h=hv(x);if(h<=4.5)continue;  // piers: cap under the girder, one column to the ground
-   sweep(mb,g,[x-.0008,x+.0008],{o0:()=>e0+.5,o1:()=>e1-.5,base:()=>0,levels:[[h-3.4,h-2.4,CON]]});
-   sweep(mb,g,[x-.0008,x+.0008],{o0:()=>mid-1.1,o1:()=>mid+1.1,base:()=>0,levels:[[gapAt(g,x),h-3.4,CON]]})}}
- if(!lanes||W.lf==null)return;
- const z=x=>Math.max(0,hv(x))+.04,lw=RD3.lineW/2,step=RD3.dash[0]+RD3.dash[1];
+function laneMesh(mb,W,dk){const g=W.g,gr=x=>eAt(g,x),k=dk?1:0,L=RD3.lane,lf=W.lf,lb=W.one?0:(W.lb||0);
+ const WH=hex(RD3.white[k]),YE=hex(RD3.yellow[k]),R0=W.one?-lf*L/2:-lf*L,R1=W.one?lf*L/2:lb*L;
+ const z=()=>.04,lw=RD3.lineW/2,step=RD3.dash[0]+RD3.dash[1];
  const dashes=off=>{for(let x=0;x<g.len;x+=step)strip(mb,g,x,Math.min(g.len,x+RD3.dash[0]),off-lw,off+lw,z,WH)};
- const solid=off=>{const S=samples(g,0,g.len,hz);for(let i=1;i<S.length;i++)strip(mb,g,S[i-1],S[i],off-lw,off+lw,z,YE)};
+ const solid=off=>{const S=samples(g,0,g.len,gr);for(let i=1;i<S.length;i++)strip(mb,g,S[i-1],S[i],off-lw,off+lw,z,YE)};
  const between=(from,to,n)=>{for(let i=1;i<n;i++)dashes(from+(to-from)*i/n)};
  if(W.one)between(R0,R1,lf);else{between(R0,0,lf);between(0,R1,lb);solid(-.12);solid(.12)}}
 // Static 3D cache: each line segment and each real track keeps its finished mesh, reused while theme, terrain version (EV) and loaded track tiles stay the same,
@@ -964,8 +948,8 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
   const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of(under?runs(g,i=>UG[i]).concat(COV||[]):cutRanges(runs(g,i=>!UG[i]),COV))){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}})}
- // Roads (3D only): elevated decks and lane lines
- if(state.is3d){const lanes=map.getZoom()>=RD3.laneZoom;for(const W of ROAD.ways){if(!inView(W.bb))continue;cache('r'+W.id+(lanes?'L':''),()=>roadMesh(mb,W,dk,lanes))}}
+ // Lane lines (3D only, from z15.5)
+ if(state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>laneMesh(mb,W,dk))}
  // Tunnel portals: one per group (parallel tracks merged), placed at the tunnel start of the outermost track
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
   // Portal: clear width = 2.1 m beyond the centre lines of the two outermost tracks (4.2 m for single track), only slightly wider than the track, not covering tracks alongside
