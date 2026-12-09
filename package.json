@@ -10,7 +10,8 @@
     "data:full": "node scripts/build-data.mjs --full",
     "data:offline": "node scripts/build-data.mjs --offline",
     "serve": "node scripts/serve.mjs",
-    "terrain": "node scripts/fetch-terrain.mjs"
+    "terrain": "node scripts/fetch-terrain.mjs",
+    "roads": "node scripts/build-roads.mjs"
   },
   "dependencies": {
     "sharp": "^0.33.5"

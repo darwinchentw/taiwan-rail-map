@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '20 20 * * *'   # Daily at 04:20 Taiwan time (20:20 UTC)
   workflow_dispatch:         # Can also be run manually from the Actions page
+    inputs:
+      roads_only:
+        description: 'Only rebuild the 3D road data (skip the TDX timetable)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,6 +52,7 @@ jobs:
           if [ ! -f docs/terrain/meta.json ]; then node scripts/fetch-terrain.mjs; fi
 
       - name: Fetch and convert TDX data
+        if: ${{ !inputs.roads_only }}
         run: node scripts/build-data.mjs
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
@@ -54,6 +60,11 @@ jobs:
           METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC,NTMC,NTDLRT,NTALRT,TYMC,TMRT,KLRT' }}
           CPSAT_MINUTES: '25'
           NODE_OPTIONS: '--max-old-space-size=6144'
+
+      # 3D roads (elevated decks, lane lines) from OpenStreetMap; a failure here never blocks the train data
+      - name: Build road data
+        continue-on-error: true
+        run: node scripts/build-roads.mjs
 
       - name: Commit updated data
         run: |
