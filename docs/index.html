@@ -411,6 +411,8 @@ const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
 let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
 // Airspace (live aircraft): URL of the airspace Worker in worker/ (see SETUP.md). Empty = built-in demo flights.
 const AIRSPACE_API='';
+// Opened from this computer (npm run serve): use the local Worker (`npx wrangler dev` in worker/); demo flights if it isn't running.
+const AIRSPACE_BASE=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'http://127.0.0.1:8787':AIRSPACE_API;
 let AIR=null;  // set once docs/airspace/airspace.js has loaded
 const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
 let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p);if(isMB()&&state.is3d)applyRoads3d(true)}};  // 3D roads follow the light preset
@@ -1428,7 +1430,7 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(windo
 // Live aircraft over Taiwan's 17 civil airports (airspace/ → docs/airspace/airspace.js, Three.js via the import map).
 // Loaded after the map so the trains appear first; if it cannot load, the train map works as before.
 function loadAirspace(){
- import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_API,isMapbox:isMB(),online,dark,
+ import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,
    visible:()=>state.sys==='all'||state.sys==='air',
    onOpen:()=>{state.sel=null;state.st=null;state.follow=false;if(ready)map.setFilter('sel',['==',['get','id'],-1])},
    close:closeCard,toast,is3d:()=>state.is3d});update()})

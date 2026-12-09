@@ -176,7 +176,9 @@ Use a **separate TDX key** for the Worker (TDX allows up to 3 per account), so i
 3. Deploy again: `npm run deploy`.
 4. The first boards appear after the next run at :05 past the hour (06:05–23:05 Taipei time). `<address>/api/health` shows `"fids":"tdx"`, when the boards were updated, and how many TDX calls were used today.
 
-The Worker only answers the GitHub Pages site (`https://darwinchentw.github.io`) and limits each visitor to 60 requests a minute. To preview with live flights on your own computer, run `npx wrangler dev` in `worker/` (with the keys in `worker/.dev.vars`), set `AIRSPACE_API` to `http://127.0.0.1:8787`, and open the map with `npm run serve`.
+The deployed Worker only answers the GitHub Pages site (`https://darwinchentw.github.io`) and limits each visitor to 60 requests a minute.
+
+**Live flights on your own computer (no Cloudflare account needed):** open two terminals. In the first, run `npm run dev` inside `worker/` and leave it running. In the second, run `npm run serve` in the project folder and open http://localhost:8000. When the page is opened from localhost it connects to the local Worker by itself; if that isn't running, it shows demo flights.
 
 ### Rebuilding the aircraft layer
 
