@@ -42,6 +42,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .tabs button{border:0;background:none;border-radius:8px;min-height:36px;padding:0 12px;display:flex;align-items:center;gap:6px;color:var(--mute);font-weight:500}
 .tabs button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.tabs .ic{width:22px;height:22px}.tabs button{min-width:44px;justify-content:center}  /* system tabs are icons; colour = the system's line colour */
+.tabs button.s-tra{color:light-dark(#1c4f9c,#7aa6f0)}.tabs button.s-thsr{color:light-dark(#e2621b,#ff8a4a)}.tabs button.s-mrt{color:light-dark(#e3002c,#ff4d6a)}  /* also when selected */
+.tabs button[aria-pressed=false] .ic{opacity:.75}
 .clock{display:flex;flex-direction:column;line-height:1.1}
 .clock b{font-size:22px;font-weight:700}.clock span{font-size:12px;color:var(--mute)}
 .zoom{right:12px;top:12px;display:flex;flex-direction:column;overflow:hidden}
@@ -104,10 +107,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <header class="pnl top">
  <div class="sign"><b>列車地圖</b><small>TAIWAN RAIL · 原型</small></div>
  <div class="tabs" role="group" aria-label="系統">
-  <button data-sys="all" aria-pressed="true">全部</button>
-  <button data-sys="tra" aria-pressed="false"><span class="dot" style="background:#1c4f9c"></span>台鐵</button>
-  <button data-sys="thsr" aria-pressed="false"><span class="dot" style="background:#e2621b"></span>高鐵</button>
-  <button data-sys="mrt" aria-pressed="false"><span class="dot" style="background:#e3002c"></span>捷運</button>
+  <button data-sys="all" aria-pressed="true" aria-label="全部" title="全部"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></button>
+  <button data-sys="tra" class="s-tra" aria-pressed="false" aria-label="台鐵" title="台鐵"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="11" rx="2"/><path d="M2.5 10.5h19M8 5v5.5M13.5 5v5.5"/><circle cx="7" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/></svg></button>
+  <button data-sys="thsr" class="s-thsr" aria-pressed="false" aria-label="高鐵" title="高鐵"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16.5h13.5c3.6 0 6.5-1.9 6.5-4.3S19 7.5 14.5 7.5H2z"/><path d="M2 12h14.5"/><path d="M3 20h18"/></svg></button>
+  <button data-sys="mrt" class="s-mrt" aria-pressed="false" aria-label="捷運" title="捷運"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="2.5" width="13" height="14.5" rx="3.5"/><path d="M5.5 9.5h13"/><circle cx="9" cy="13.2" r=".9"/><circle cx="15" cy="13.2" r=".9"/><path d="M8.5 21.5l1.8-4.5M15.5 21.5l-1.8-4.5"/></svg></button>
  </div>
  <div class="clock"><b id="clk">--:--:--</b><span id="cnt">載入中…</span></div>
 </header>

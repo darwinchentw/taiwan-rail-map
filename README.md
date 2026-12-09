@@ -14,7 +14,7 @@
 
 | 位置 | 內容 |
 |---|---|
-| **左上角** | 標題、系統分頁（全部／台鐵／高鐵／捷運）、時鐘，以及目前各系統運行中的列車數（運行中 N 列） |
+| **左上角** | 標題、系統分頁（圖示：全部、台鐵、高鐵、捷運；滑鼠停在圖示上會顯示名稱）、時鐘，以及目前各系統運行中的列車數（運行中 N 列） |
 | **右側邊緣** | 地圖按鈕（由上到下）：放大（＋）、縮小（－）、3D（立方體）、地下透視（隧道）、日照（太陽），以及指北針。滑鼠停在按鈕上會顯示名稱。 |
 | **右側**（手機上為底部抽屜） | 點選列車或車站後出現的資訊卡 |
 | **底部** | 時間控制列：播放／暫停、24 小時時間軸、速度按鈕和「回到現在」（時鐘圖示）。下方顯示資料來源與時刻表日期。 |
@@ -43,10 +43,10 @@
 
 使用左上角的分頁：
 
-- **全部**：所有系統
-- **台鐵**：只顯示台灣鐵路
-- **高鐵**：只顯示台灣高鐵
-- **捷運**：只顯示捷運與輕軌
+- **全部**（疊層圖示）：所有系統
+- **台鐵**（藍色列車側面）：只顯示台灣鐵路
+- **高鐵**（橘色流線車頭）：只顯示台灣高鐵
+- **捷運**（紅色列車正面）：只顯示捷運與輕軌
 
 時鐘旁的列車數一律顯示三個系統各自的總數。
 
@@ -168,7 +168,7 @@ The map runs in a web browser, so there's nothing to install. It works on comput
 
 | Where | What's there |
 |---|---|
-| **Top left** | The title, the system tabs (全部 / 台鐵 / 高鐵 / 捷運), the clock, and a count of trains running right now (運行中 N 列) for each system |
+| **Top left** | The title, the system tabs (icons for all, 台鐵, 高鐵 and 捷運; hover to see the name), the clock, and a count of trains running right now (運行中 N 列) for each system |
 | **Right edge** | Map buttons, top to bottom: zoom in (plus), zoom out (minus), 3D view (cube), underground view (tunnel), sunlight (sun), and the compass. Hover over a button to see its name. |
 | **Right side** (a drawer at the bottom on phones) | The info card for the train or station you click |
 | **Bottom** | The time controls: play/pause, the 24-hour timeline, the speed buttons and Now (clock icon). The data source and timetable date are shown below them. |
@@ -197,10 +197,10 @@ The map runs in a web browser, so there's nothing to install. It works on comput
 
 Use the tabs at the top left:
 
-- **全部** (All): every system
-- **台鐵** (TRA): Taiwan Railway only
-- **高鐵** (HSR): High Speed Rail only
-- **捷運** (Metro): metro and light rail only
+- **全部** (All, stacked layers icon): every system
+- **台鐵** (TRA, blue train side view): Taiwan Railway only
+- **高鐵** (HSR, orange streamlined nose): High Speed Rail only
+- **捷運** (Metro, red train front view): metro and light rail only
 
 The train count next to the clock always shows the totals for all three systems.
 
