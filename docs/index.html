@@ -391,7 +391,7 @@ const title=T=>T.sys==='mrt'?(/線$/.test(T.kind||'')?lineName(T).replace(/\s.*$
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
 const state={fm:'position',light:false,terrain:true,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
-const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+let DARKC=null;const dark=()=>DARKC??(DARKC=(()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches})());  // cached; themeMap() clears it on every theme change
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
 // ---------- Map engine ----------
@@ -701,7 +701,9 @@ class MB{constructor(cap=1<<15){this.b=new Float32Array(cap);this.n=0}
   B[i++]=r[0];B[i++]=r[1];B[i++]=r[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
   B[i++]=s[0];B[i++]=s[1];B[i++]=s[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;this.n=i}
  add(arr){if(this.n+arr.length>this.b.length){const nb=new Float32Array(Math.max(this.b.length*2,this.n+arr.length));nb.set(this.b);this.b=nb}this.b.set(arr,this.n);this.n+=arr.length}
+ pj(lng,lat){const x=(lng+180)/360,y=(180-180/Math.PI*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)))/360;return[x-ORG[0],y-ORG[1],40075016.686*Math.cos(lat*Math.PI/180)]}  // MB.v split in two: projection once per point…
  get f32(){return this.b.subarray(0,this.n)}}
+const PZ=(P,alt)=>[P[0],P[1],alt/P[2]];  // …then the height (same arithmetic as MB.v)
 // Direction along the line; at both ends of a segment use the station's shared direction instead (blended within 20 m), so adjacent segments' edges line up exactly at stations
 function dirS(g,s){const d=dirAt(g,s);
  const mix=(t,w)=>{const x=d[0]*(1-w)+t[0]*w,y=d[1]*(1-w)+t[1]*w,l=Math.hypot(x,y)||1;return[x/l,y/l]};
@@ -711,18 +713,18 @@ function dirS(g,s){const d=dirAt(g,s);
 function sweep(mb,g,S,opt){const n=S.length;if(n<2)return;
  const P=S.map(s=>{const c=pointAt(g,s),[dx,dy]=dirS(g,s),cl=Math.cos(c[1]*Math.PI/180),E=eAt(g,s),b=opt.base?opt.base(s):0;
   const o0=opt.o0(s),o1=opt.o1(s);
-  return{s,L:[c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT],R:[c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT],z:E+b}});
+  const L=[c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT],R=[c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT];return{s,L,R,pL:mb.pj(L[0],L[1]),pR:mb.pj(R[0],R[1]),z:E+b}});  // projected once per point, not per vertex
  // A layer's bottom and top can be fixed values or functions of position (for example filling from the ground all the way up to the deck)
  const lv=opt.levels,val=(v,s)=>typeof v==='function'?v(s):v;
  lv.forEach(([a0,b0,col0],li)=>{const col=col0||opt.color,C=typeof col==='function'?null:col;
   for(let i=0;i<n-1;i++){const p=P[i],q=P[i+1],cc=C||col(S[i]),ap=val(a0,p.s),bp=val(b0,p.s),aq=val(a0,q.s),bq=val(b0,q.s);
-   const Lb0=mb.v(p.L[0],p.L[1],p.z+ap),Lt0=mb.v(p.L[0],p.L[1],p.z+bp),Lb1=mb.v(q.L[0],q.L[1],q.z+aq),Lt1=mb.v(q.L[0],q.L[1],q.z+bq);
-   const Rb0=mb.v(p.R[0],p.R[1],p.z+ap),Rt0=mb.v(p.R[0],p.R[1],p.z+bp),Rb1=mb.v(q.R[0],q.R[1],q.z+aq),Rt1=mb.v(q.R[0],q.R[1],q.z+bq);
+   const Lb0=PZ(p.pL,p.z+ap),Lt0=PZ(p.pL,p.z+bp),Lb1=PZ(q.pL,q.z+aq),Lt1=PZ(q.pL,q.z+bq);
+   const Rb0=PZ(p.pR,p.z+ap),Rt0=PZ(p.pR,p.z+bp),Rb1=PZ(q.pR,q.z+aq),Rt1=PZ(q.pR,q.z+bq);
    mb.quad(Lb0,Lb1,Lt1,Lt0,cc);mb.quad(Rb0,Rb1,Rt1,Rt0,cc);
    if(opt.top!==false&&li===lv.length-1)mb.quad(Lt0,Lt1,Rt1,Rt0,cc);
    if(opt.bottom&&li===0)mb.quad(Lb0,Lb1,Rb1,Rb0,cc)}
   if(opt.caps!==false)for(const p of[P[0],P[n-1]]){const cc=C||col(S[0]),a=val(a0,p.s),b=val(b0,p.s);
-   mb.quad(mb.v(p.L[0],p.L[1],p.z+a),mb.v(p.L[0],p.L[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+a),cc)}})}
+   mb.quad(PZ(p.pL,p.z+a),PZ(p.pL,p.z+b),PZ(p.pR,p.z+b),PZ(p.pR,p.z+a),cc)}})}
 // Sample points: geometry vertices + ramp subdivisions + merged straight runs (points where neither height nor direction changes can be skipped)
 function samples(g,s0,s1,hfun,maxStep){const S=[s0];
  for(let i=idxAt(g,s0);i<g.cum.length&&g.cum[i]<s1;i++)if(g.cum[i]>s0)S.push(g.cum[i]);S.push(s1);
@@ -825,7 +827,10 @@ function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.le
 // Interval subtraction: remove the intervals in C from R (an array of [start, end])
 const cutRanges=(R,C)=>{if(!C||!C.length)return R;let out=R;for(const [c0,c1] of C){const nx=[];for(const [a,b] of out){if(c1<=a||c0>=b){nx.push([a,b]);continue}if(c0>a)nx.push([a,c0]);if(c1<b)nx.push([c1,b])}out=nx}return out.filter(([a,b])=>b-a>1e-4)};
 // Static structures: build only the viaducts (deck + box girder + piers), tracks and tunnel portals near the view; rebuilt after the map moves
-function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
+// Static 3D cache: each line segment and each real track keeps its finished mesh, reused while theme, terrain version (EV) and loaded track tiles stay the same,
+// so panning and zooming only build what is new instead of everything in view
+const SC=new Map();let SC_T=0;const SBUF={a:new MB(1<<20),u:new MB(1<<18)};  // reused between builds: no regrowing a 30 MB buffer each time
+function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
  if(!ready||map.getZoom()<13.2){BUILT=null;R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
  needTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
@@ -834,9 +839,11 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
  const EARTH=hex(dk?'#3a4640':'#d3d9cc'),CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
  const COVER=hex('#d4d8cf'),BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
  const haveTracks=TRK.ways.length>0;portalGroups();
- for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
+ const SKEY=(dk?'k':'l')+EV+':'+TRK.ways.length,stamp=++SC_T,cache=(id,fn)=>{const c=SC.get(id);if(c&&c.k===SKEY){mb.add(c.a);mu.add(c.u);c.t=stamp;return}
+  const a0=mb.n,u0=mu.n;fn();SC.set(id,{k:SKEY,a:mb.b.slice(a0,mb.n),u:mu.b.slice(u0,mu.n),t:stamp})};
+ for(const [si,s] of NET.segs.entries()){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
-  if(!inView(s.bb))continue;
+  if(!inView(s.bb))continue;cache('s'+si,()=>{
   const g=segGeo(s),hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),G=gauge(L.sys)/2;
   // Deck width: with real track data, 2.2 m beyond the outermost real track; otherwise the default width
   const [o0,o1]=s.w?[s.w[0]-2.2,s.w[1]+2.2]:[-widthOf(L.sys)/2,widthOf(L.sys)/2],mid=(o0+o1)/2,half=(o1-o0)/2;
@@ -868,10 +875,10 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
     box(...f,-hw,-hw+1.2,4.6,5.4,CON);box(...f,hw-1.2,hw,4.6,5.4,CON);box(...f,-hw,-hw+.5,3.8,4.6,CON);box(...f,hw-.5,hw,3.8,4.6,CON);
     box(-out1*.0012,-out1*.0015,-hw,hw,0,5.4,DARK);
     box(...f,-hw+1.2,-hw+1.6,5,5.3,LAMP);box(...f,hw-1.6,hw-1.2,5,5.3,LAMP);
-    box(0,out1*.015,-hw-2.6,-hw-1.8,0,3,CON);box(0,out1*.015,hw+1.8,hw+2.6,0,3,CON)}}}
+    box(0,out1*.015,-hw-2.6,-hw-1.8,0,3,CON);box(0,out1*.015,hw+1.8,hw+2.6,0,3,CON)}}})}
  // Real tracks: every main line, station track and siding draws its own ballast (slab track on viaducts) and two rails
  const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
- for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
+ for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;cache('w'+W.id,()=>{const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
   // Elevated: tagged as a bridge in OSM, or rail 6 m or more above ground (high fills are drawn as viaducts, as built, not as an earth wall)
   // Each track gets a 5 m deck + a 2.8 m box girder below; when an elevated track at the same height is alongside, the deck extends to the middle to form one slab, with parapets only on the outside
   const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6); // No bridges inside tunnels (rail above the model ground just means the terrain model is too coarse)
@@ -903,7 +910,7 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
   // At-grade and elevated tracks are drawn solid; underground tracks are drawn at their real depth, semi-transparent (solid when see-through is on)
   const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of(under?runs(g,i=>UG[i]).concat(COV||[]):cutRanges(runs(g,i=>!UG[i]),COV))){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
-   for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
+   for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}})}
  // Tunnel portals: one per group (parallel tracks merged), placed at the tunnel start of the outermost track
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
   // Portal: clear width = 2.1 m beyond the centre lines of the two outermost tracks (4.2 m for single track), only slightly wider than the track, not covering tracks alongside
@@ -918,6 +925,7 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
   // 3. The retaining wall above the portal reaches 0.3 m above ground; when the rail is above the model ground (viaduct straight into the hill), a plinth below the portal reaches down to the ground
   const topM=Math.max(6.4,-h+.3);if(topM>6.4)box(0,.0016,q0-F,q1+F,6.4,topM,CON);
   if(h>.3)box(0,.0016,q0-F,q1+F,-h+Math.min(0,gapAt(g,sb))-.3,-.3,CON)}
+ if(SC.size>1500)for(const [k,v] of SC)if(v.k!==SKEY||stamp-v.t>30)SC.delete(k);  // drop pieces from an old theme/terrain or long out of view
  R3.upload('st',mb.f32);R3.upload('stu',mu.f32)}
 // Trains: each car is one continuous mesh that tilts as a whole on ramps; the noses at either end taper according to the rolling stock
 function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUNL.night>.45;
@@ -1164,6 +1172,8 @@ function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','
 
 let had3d=false;
 const TCACHE=new Map();let lastSet=0;
+// Reused buffers (no new arrays every update): one train at a time, and the merged 3D trains
+const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:[]};
 function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[];LASTPOS=[];
  let bb=null,c=null;if(map.getZoom()>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
   bb=[b.getWest()-dx,b.getSouth()-dy,b.getEast()+dx,b.getNorth()+dy];c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2]}
@@ -1174,21 +1184,23 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
  // Re-tiling the train dots (GeoJSON) is expensive: at 3D zoom levels updating every 0.25 s is enough
  {const now=performance.now();if(map.getZoom()<13.2||now-lastSet>250||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
  // 3D cars are drawn only for trains near the view, at most 40 (closest to the screen centre first)
- DRAWN=[];if(near.length||had3d){const A=new MB(1<<16),U=new MB(1<<12),E=new MB(1<<12);if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+ DRAWN=[];if(near.length||had3d){const {A,U,E}=MBUF;A.n=U.n=E.n=0;if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
   for(const [T,w] of near.slice(0,40)){
    // Trains stopped at a station (position unchanged) reuse the mesh built last time
    const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
    let M=TCACHE.get(T.id);
-   if(!M||M.key!==key){const a=new MB(1<<12),u=new MB(1<<10),e=new MB(1<<10);trainMesh(T,w,a,u,e);M={key,a:a.f32.slice(),u:u.f32.slice(),e:e.f32.slice()};TCACHE.set(T.id,M)}
-   M.used=performance.now();A.add(M.a);U.add(M.u);E.add(M.e);DRAWN.push([T.id,M])}
+   if(!M||M.key!==key){const {a,u,e}=SCR;a.n=u.n=e.n=0;trainMesh(T,w,a,u,e);M={key,a:a.f32.slice(),u:u.f32.slice(),e:e.f32.slice()};TCACHE.set(T.id,M)}
+   M.used=performance.now();DRAWN.push([T.id,M])}
   if(TCACHE.size>120){const now=performance.now();for(const [k,v] of TCACHE)if(now-v.used>20000)TCACHE.delete(k)}
-  R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);had3d=near.length>0}
+  if(DRAWN.length!==MBUF.last.length||DRAWN.some((d,i)=>d[1]!==MBUF.last[i])){  // merge and upload only when a drawn train changed
+   for(const [,M] of DRAWN){A.add(M.a);U.add(M.u);E.add(M.e)}R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);MBUF.last=DRAWN.map(d=>d[1])}
+  had3d=near.length>0}
  $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
 }
 
 function refresh(){update();tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t)}
 
-function themeMap(){if(!ready)return;const dk=dark(),k=ck();
+function themeMap(){DARKC=null;if(!ready)return;const dk=dark(),k=ck();
  if(map.getLayer('bg')){map.setPaintProperty('bg','background-color',dk?'#0b161b':'#cfe0e4');
   map.setPaintProperty('land','fill-color',dk?'#18242a':'#f6f5f0');map.setPaintProperty('coast','line-color',dk?'#2a3a41':'#b3c7cc')}
  map.setPaintProperty('lines-case','line-color',dk?'#0b161b':'#ffffff');
