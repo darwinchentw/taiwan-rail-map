@@ -17,6 +17,7 @@ export interface CameraOpts {
 
 export interface MapLike {
   getZoom(): number;
+  isMoving?(): boolean;
   getPitch(): number;
   getBearing(): number;
   getCenter(): LngLatLike;

@@ -39,6 +39,17 @@ const tmpEuler = new THREE.Euler(0, 0, 0, 'ZXY');
 const tmpScale = new THREE.Vector3();
 const tmpMat = new THREE.Matrix4();
 const tmpColor = new THREE.Color();
+const COLOR_CACHE = new Map<string, THREE.Color>();
+/** Parsed colour for a CSS string (cached: THREE.Color.set(string) parses with regexes every call). */
+function cssColor(css: string): THREE.Color {
+  let c = COLOR_CACHE.get(css);
+  if (!c) {
+    c = new THREE.Color(css);
+    COLOR_CACHE.set(css, c);
+  }
+  return c;
+}
+const WHITE = new THREE.Color('#ffffff');
 const tmpVec4 = new THREE.Vector4();
 
 interface RenderArgsLike {
@@ -167,7 +178,7 @@ export class ThreeLayer {
         ? (a as ArrayLike<number>)
         : (a as RenderArgsLike).defaultProjectionData?.mainMatrix ?? (a as RenderArgsLike).modelViewProjectionMatrix;
     if (!main) return;
-    this.fullMatrix.fromArray(Array.from(main)).multiply(this.localToMerc);
+    this.fullMatrix.fromArray(main as ArrayLike<number> as number[]).multiply(this.localToMerc);
     this.camera.projectionMatrix.copy(this.fullMatrix);
     this.camera.projectionMatrixInverse.copy(this.fullMatrix).invert();
 
@@ -176,7 +187,10 @@ export class ThreeLayer {
     const now = performance.now();
 
     this.updateAircraft(upp);
-    if (now - this.lastTrailBuild > TRAIL_REBUILD_MS || Math.abs(zoom - this.lastTrailZoom) > 0.05) {
+    // Trails keep a constant on-screen width, so a zoom change needs a rebuild, but at most every 100 ms:
+    // rebuilding every frame of a pinch or wheel zoom was the biggest cost of this layer.
+    const sinceBuild = now - this.lastTrailBuild;
+    if (sinceBuild > TRAIL_REBUILD_MS || (Math.abs(zoom - this.lastTrailZoom) > 0.05 && sinceBuild > 100)) {
       this.rebuildTrails(upp);
       this.lastTrailBuild = now;
       this.lastTrailZoom = zoom;
@@ -219,8 +233,8 @@ export class ThreeLayer {
       cat.body.setMatrixAt(i, tmpMat);
       cat.accent.setMatrixAt(i, tmpMat);
       cat.lights.setMatrixAt(i, tmpMat);
-      tmpColor.set(s.data.airlineColor ?? (s.ghost ? '#8E8E93' : '#0A84FF'));
-      if (isSel) tmpColor.lerp(new THREE.Color('#ffffff'), 0.25);
+      tmpColor.copy(cssColor(s.data.airlineColor ?? (s.ghost ? '#8E8E93' : '#0A84FF')));
+      if (isSel) tmpColor.lerp(WHITE, 0.25);
       cat.accent.setColorAt(i, tmpColor);
       this.pickAircraft.push({ id: s.data.hex, ...this.project(tmpV.x, tmpV.y, tmpV.z) });
 
@@ -234,7 +248,7 @@ export class ThreeLayer {
         dp[o + 3] = tmpV.x;
         dp[o + 4] = tmpV.y;
         dp[o + 5] = ground * k;
-        tmpColor.set(altColor(s.dAlt, dk));
+        tmpColor.copy(cssColor(altColor(s.dAlt, dk)));
         const alpha = isSel ? 0.9 : sel ? 0.12 : 0.35;
         const co = nDl * 8;
         dc[co] = tmpColor.r;
@@ -326,7 +340,7 @@ export class ThreeLayer {
         P[o + 4] = a.y - ny;
         P[o + 5] = a.z;
         const age = (now - p.t) / (TRAIL_SECONDS * 1000);
-        tmpColor.set(altColor(p.alt, dk));
+        tmpColor.copy(cssColor(altColor(p.alt, dk)));
         const alpha = Math.max(0, 1 - age) * (isSel ? 0.95 : sel ? 0.15 : 0.55);
         const co = v * 4;
         C[co] = C[co + 4] = tmpColor.r;

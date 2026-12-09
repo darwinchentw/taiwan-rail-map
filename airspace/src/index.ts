@@ -231,9 +231,17 @@ export function attachAirspace(host: AirspaceHost): Airspace {
       tickAircraftCard(host, target);
       lastUi = now;
     }
-    const z = map.getZoom();
-    const iv = follow.mode !== 'off' ? 0 : z < 8 ? 120 : z < 11 ? 50 : 0;
-    if ((shown || sel) && now - lastPaint >= iv) {
+    // Repaint only as often as the fastest aircraft (~250 m/s) moves about one screen pixel: island-wide that is
+    // about once a second, close up every frame. Every repaint redraws the whole map (terrain, buildings, rail),
+    // so this is what keeps an idle map cool. While the map is moving it repaints anyway, so nothing is added.
+    let iv = 0;
+    if (follow.mode === 'off') {
+      const z = map.getZoom();
+      const mpp = (40075016.7 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** z);
+      iv = Math.max(0, Math.min(1000, (mpp * 1000) / 250));
+    }
+    const moving = typeof map.isMoving === 'function' && map.isMoving();
+    if ((shown || sel) && !moving && now - lastPaint >= iv) {
       map.triggerRepaint();
       lastPaint = now;
     }

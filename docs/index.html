@@ -592,7 +592,7 @@ function vehInfo(T){const el=$('#veh');if(!el)return;const t=state.t,w=where(T,t
   [T.num?'車次':'班次',T.num?T.num+' 次':(T.kind&&T.kind!=='捷運'?T.kind+' · ':'')+runNo(T)],['起訖',`${T.orig} ${fmt(T.start)} → ${T.term} ${fmt(T.end)}`],
   ['速度',!w?'—':w.at>=0?'停靠中':`約 ${v} 公里／時`],['下一站',!w?'—':w.at>=0&&w.at<S.length-1?`${nm(w.at+1)} ${fmt(S[w.at+1].a)} 到`:w.at<0?`${nm(k)} ${fmt(S[k].a)} 到`:'終點'],
   ['進度',`第 ${Math.min(S.length,Math.max(1,done))}／${S.length} 站`]];
- el.innerHTML=rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}
+ const h=rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}}  // rewrite only when a value changed
 function tickCard(){
  if(state.sel!=null){const T=TRIPS[state.sel],t=tAdj(T,state.t),w=where(T,state.t),st=$('#stat');if(!st)return;
   const S=T.stops,nm=k=>NET.stations[S[k].i].name;vehInfo(T);
@@ -605,6 +605,8 @@ function tickCard(){
   if(nx!==state.lastNext){state.lastNext=nx;const li=card.querySelector(`.list li[data-k="${nx}"]`),L=li&&li.parentElement;  // scroll only the stop list, never the card or the page
    if(L){const a=li.offsetTop-L.offsetTop,b=a+li.offsetHeight;if(a<L.scrollTop)L.scrollTop=a;else if(b>L.scrollTop+L.clientHeight)L.scrollTop=b-L.clientHeight}}
  }else if(state.st){const b=$('#brd');if(!b)return;const {name,sys}=state.st,rows=[];
+  // The board shows whole minutes: rescanning every trip 4 times a second stalled drags with a station open
+  const bk=name+'|'+sys+'|'+Math.floor(state.t);if(b.dataset.k===bk)return;b.dataset.k=bk;
   for(const T of TRIPS){if(T.sys!==sys)continue;const t=tAdj(T,state.t);if(T.start>t+90||T.end<t)continue;
    T.stops.forEach((s,k)=>{if(k<T.stops.length-1&&s.d>=t&&s.d<=t+90&&NET.stations[s.i].name===name)rows.push({T,d:s.d,m:s.d-t})})}
   rows.sort((a,b)=>a.m-b.m);
@@ -955,8 +957,10 @@ function arrowMesh(Q,kinds){const A=RD3.arrow,w=A.w,c45=Math.SQRT1_2;
 // Static 3D cache: each line segment and each real track keeps its finished mesh, reused while theme, terrain version (EV) and loaded track tiles stay the same,
 // so panning and zooming only build what is new instead of everything in view
 const SC=new Map();let SC_T=0;const SBUF={a:new MB(1<<20),u:new MB(1<<18)};  // reused between builds: no regrowing a 30 MB buffer each time
+let STEMPTY=false;
 function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
- if(!ready||map.getZoom()<13.2){BUILT=null;R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
+ if(!ready||map.getZoom()<13.2){BUILT=null;if(!STEMPTY){R3.upload('st',mb.f32);R3.upload('stu',mu.f32);STEMPTY=true}return}
+ STEMPTY=false;
  needTiles();needRoadTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
  BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length+ROAD.ways.length*1e6,lz:map.getZoom()>=RD3.laneZoom};
@@ -1301,15 +1305,16 @@ let had3d=false;
 const TCACHE=new Map();let lastSet=0;
 // Reused buffers (no new arrays every update): one train at a time, and the merged 3D trains
 const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:[]};
-function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[];LASTPOS=[];
- let bb=null,c=null;if(map.getZoom()>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
+function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[],z=map.getZoom(),dots=z<14.3;LASTPOS=[];  // dots fade out by z14.3: past that only the selected train's ring is needed
+ let bb=null,c=null;if(z>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
   bb=[b.getWest()-dx,b.getSouth()-dy,b.getEast()+dx,b.getNorth()+dy];c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2]}
+ let total=0;
  for(const T of ACT[Math.floor(t)%1440]){if(state.sys!=='all'&&T.sys!==state.sys)continue;
-  const w=where(T,t);if(!w)continue;n[T.sys]++;
-  feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}});
+  const w=where(T,t);if(!w)continue;n[T.sys]++;total++;
+  if(dots||T.id===state.sel)feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}});
   if(bb&&w.p[0]>bb[0]&&w.p[0]<bb[2]&&w.p[1]>bb[1]&&w.p[1]<bb[3]){near.push([T,w,(w.p[0]-c[0])**2+(w.p[1]-c[1])**2]);LASTPOS.push([T.id,w.p])}}
- // Re-tiling the train dots (GeoJSON) is expensive: at 3D zoom levels updating every 0.25 s is enough
- {const now=performance.now();if(map.getZoom()<13.2||now-lastSet>250||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
+ // Re-tiling the dots runs on the map's worker; during a drag or zoom it is limited to ~3 times a second so tiles of the new view come first
+ {const now=performance.now(),gap=map.isMoving()?350:z>=13.2?250:0;if(now-lastSet>=gap||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
  // 3D cars are drawn only for trains near the view, at most 40 (closest to the screen centre first)
  DRAWN=[];if(near.length||had3d){const {A,U,E}=MBUF;A.n=U.n=E.n=0;if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
   for(const [T,w] of near.slice(0,40)){
@@ -1322,8 +1327,10 @@ function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:
   if(DRAWN.length!==MBUF.last.length||DRAWN.some((d,i)=>d[1]!==MBUF.last[i])){  // merge and upload only when a drawn train changed
    for(const [,M] of DRAWN){A.add(M.a);U.add(M.u);E.add(M.e)}R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);MBUF.last=DRAWN.map(d=>d[1])}
   had3d=near.length>0}
- $('#cnt').textContent=state.sys==='air'?(AIR?`空中 ${AIR.count()} 架`:'載入航班中…'):`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`+(AIR&&state.sys==='all'?` · 航空 ${AIR.count()} 架`:'');
+ setText($('#cnt'),state.sys==='air'?(AIR?`空中 ${AIR.count()} 架`:'載入航班中…'):`運行中 ${total} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`+(AIR&&state.sys==='all'?` · 航空 ${AIR.count()} 架`:''));
 }
+// Writing the same text again still costs a layout pass; skip it when nothing changed
+function setText(el,t){if(el&&el.textContent!==t)el.textContent=t}
 
 function refresh(){update();tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t)}
 
@@ -1358,7 +1365,7 @@ function lineFeats(){const out=[];
  return out}
 function addLayers(){const SLOT={'lines-case':'middle','lines-el':'middle','lines':'middle','lines-ug':'middle','stations':'middle','stations-mrt':'middle','sel':'top','trains':'top'},
   add=L=>map.addLayer(isMB()?{...L,...(SLOT[L.id]?{slot:SLOT[L.id]}:{}),...(L.type==='line'||L.type==='circle'?{paint:{...L.paint,[L.type+'-emissive-strength']:1}}:{})}:L);  // emissive: Mapbox's night light does not darken the railways
- const k=ck(),dk=dark(),fc=f=>({type:'geojson',data:{type:'FeatureCollection',features:f}});
+ const k=ck(),dk=dark(),fc=f=>({type:'geojson',maxzoom:14,buffer:32,data:{type:'FeatureCollection',features:f}});  // maxzoom 14: zooming further reuses the z14 tiles instead of cutting new ones
  map.addSource('lines',fc(lineFeats()));
  map.addSource('stations',fc(NET.stations.map((s,i)=>({type:'Feature',geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))));
  map.addSource('trains',fc([]));
@@ -1390,7 +1397,7 @@ function labelList(){const labs=[],ord={tra:0,thsr:1,mrt:2};
 // When tiles are reachable use the map's built-in text layer: it avoids overlaps automatically and is much cheaper than hundreds of page elements
 function addLabels(){const labs=labelList();
  if(online){const dk=dark();
-  map.addSource('lbl',{type:'geojson',data:{type:'FeatureCollection',features:labs.map(l=>({type:'Feature',geometry:{type:'Point',coordinates:l.p},
+  map.addSource('lbl',{type:'geojson',maxzoom:14,data:{type:'FeatureCollection',features:labs.map(l=>({type:'Feature',geometry:{type:'Point',coordinates:l.p},
    properties:{t:l.text,tier:l.tier,tra:l.sys.has('tra'),thsr:l.sys.has('thsr'),mrt:l.sys.has('mrt')}}))}});
   for(const [id,tier,minzoom] of[['lbl1',1,0],['lbl2',2,8.2],['lbl3',3,11.5]])
    map.addLayer({id,type:'symbol',source:'lbl',minzoom,...(isMB()?{slot:'top'}:{}),filter:['==',['get','tier'],tier],
@@ -1401,7 +1408,7 @@ function addLabels(){const labs=labelList();
  for(const l of labs){const el=document.createElement('div');el.className=`lbl t${l.tier} `+[...l.sys].map(x=>'s-'+x).join(' ');
   el.textContent=l.text;new GL.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
 
-function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
+function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}  // only on bucket change: each write restyles the whole map container
 
 function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow}; // Developer hook: add #debug to the URL
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
@@ -1490,12 +1497,15 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  let last=performance.now(),lastUp=0,lastUi=0;
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
-  // Update rate depends on zoom and playback speed: at island-wide zoom trains move less than a pixel, so there is no need to redraw every 50 ms
-  const z=ready?map.getZoom():7;let iv=z<9?220:z<12?110:50;if(state.speed>=30)iv=Math.min(iv,70);if(!state.play)iv=1000;
+  // Update rate: about one screen pixel of movement for the fastest train (300 km/h ≈ 83 m/s) at this zoom and playback speed.
+  // Island-wide at 1× that is once a second; at street level ~20 times a second. While the map is being dragged or zoomed
+  // the rate is halved, so the gesture gets the main thread.
+  let iv=1000;if(ready&&state.play){const z=map.getZoom(),mpp=40075016.7*Math.cos(map.getCenter().lat*Math.PI/180)/(512*2**z);
+   iv=Math.max(z>=13.2?33:60,Math.min(1000,mpp*1000/(83*state.speed)));/* 3D cars up close up to 30 fps; flat dots at most ~16 per second */if(map.isMoving())iv=Math.max(100,iv*2)}
   if(now-lastUp>iv){update();lastUp=now}
   if(state.follow)followCam(now,dt);
   if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
-  if(now-lastUi>250){tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t);lastUi=now}
+  if(now-lastUi>250){tickCard();setText($('#clk'),fmtS(state.t));if(!state.drag){const v=String(Math.floor(state.t));if(tl.value!==v)tl.value=v}lastUi=now}
   requestAnimationFrame(frame)};
  requestAnimationFrame(frame);
 })();

@@ -70,7 +70,12 @@ export function tickAircraftCard(host: Host, s: SimAircraft): void {
   }
   if (d.terminal || d.gate) rows.push(['航廈／登機門', `${esc(d.terminal ? `第${d.terminal}航廈` : '—')} · ${esc(d.gate ?? '—')}`]);
   const html = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-  if (dl.innerHTML !== html) dl.innerHTML = html;
+  // Compare with the last string written (reading innerHTML back re-serialises and can differ in escaping).
+  const el = dl as HTMLElement;
+  if (el.dataset.h !== html) {
+    el.dataset.h = html;
+    el.innerHTML = html;
+  }
   const stat = s.ghost
     ? `ADS-B 訊號中斷 · 推算進場 ${s.ghost.airport.cityZh}`
     : d.statusZh || d.statusEn
