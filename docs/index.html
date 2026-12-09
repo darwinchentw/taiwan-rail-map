@@ -113,6 +113,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button>
  <button id="d3" aria-pressed="false" aria-label="切換 3D 視角">3D</button>
  <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下列車透視">透</button>
+ <button id="lt" aria-pressed="false" aria-label="依時刻的日照：建築、高架、列車的明暗跟著時間變化" title="日照（依時刻）">光</button>
  <button id="north" aria-label="轉回正北"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#e3002c"/><path d="M12 22l-5-10h10z" fill="currentColor" opacity=".45"/></svg></button></div>
 <div id="toast" class="pnl" hidden></div>
 
@@ -952,6 +953,8 @@ function applyLight(){if(!ready)return;
  const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
  try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.12+.18*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
  map.triggerRepaint()}
+$('#lt').onclick=()=>{state.light=!state.light;store.set('raillt',state.light?'1':'0');$('#lt').setAttribute('aria-pressed',state.light);applyLight();
+ toast(state.light?'日照已開啟：建築、高架、列車的明暗會跟著時刻變化':'日照已關閉')};
 // WebGL custom layer
 const R3={gl:null,prog:null,buf:{},n:{},
  upload(k,arr){const gl=this.gl;if(!gl)return;if(!this.buf[k])this.buf[k]=gl.createBuffer();
@@ -1240,6 +1243,7 @@ function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||locat
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
  if(store.get('railxr')==='1')setXray(true);
+ if(store.get('raillt')==='1'){state.light=true;$('#lt').setAttribute('aria-pressed',true)}
  {const fm=store.get('railfm');if(fm&&FMODES.some(x=>x[0]===fm))state.fm=fm}
  setTimeout(applyLight,0);
 

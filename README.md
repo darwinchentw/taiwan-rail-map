@@ -15,7 +15,7 @@
 | 位置 | 內容 |
 |---|---|
 | **左上角** | 標題、系統分頁（全部／台鐵／高鐵／捷運）、時鐘，以及目前各系統運行中的列車數（運行中 N 列） |
-| **右側邊緣** | 地圖按鈕：放大 **+**、縮小 **−**、**3D**、**透**（地下透視），以及指北針 |
+| **右側邊緣** | 地圖按鈕：放大 **+**、縮小 **−**、**3D**、**透**（地下透視）、**光**（日照），以及指北針 |
 | **右側**（手機上為底部抽屜） | 點選列車或車站後出現的資訊卡 |
 | **底部** | 時間控制列：播放／暫停、24 小時時間軸、速度按鈕和 **現在**。下方顯示資料來源與時刻表日期。 |
 
@@ -119,7 +119,11 @@
 
 地下列車預設為半透明。開啟「透」後，地面、建築與地面上的路線會變淡，地下的軌道與列車改為實色，方便追蹤在市區地底下行駛的捷運。再按一次即回到地面模式。
 
-3D、透兩個設定都會記在你的瀏覽器裡，下次開啟時沿用。
+### 光（日照）
+
+依時鐘上的時刻，為建築、高架和列車打光：中午明亮、傍晚是低角度的暖光、夜晚則變暗。搭配較快的播放速度，可以看完一整天的光影變化。
+
+3D、透、光三個設定都會記在你的瀏覽器裡，下次開啟時沿用。
 
 ---
 
@@ -165,7 +169,7 @@ The map runs in a web browser, so there's nothing to install. It works on comput
 | Where | What's there |
 |---|---|
 | **Top left** | The title, the system tabs (全部 / 台鐵 / 高鐵 / 捷運), the clock, and a count of trains running right now (運行中 N 列) for each system |
-| **Right edge** | Map buttons: zoom in **+**, zoom out **−**, **3D**, **透** (underground view), and the compass |
+| **Right edge** | Map buttons: zoom in **+**, zoom out **−**, **3D**, **透** (underground view), **光** (sunlight), and the compass |
 | **Right side** (a drawer at the bottom on phones) | The info card for the train or station you click |
 | **Bottom** | The time controls: play/pause, the 24-hour timeline, the speed buttons and **現在** (Now). The data source and timetable date are shown below them. |
 
@@ -269,7 +273,11 @@ Tilts the map and adds terrain, 3D buildings, viaducts and bridges, and detailed
 
 Underground trains are semi-transparent by default. Turn on 透 to fade the ground, buildings and above-ground lines, and show underground tracks and trains in solid colour. This makes it easy to follow the metro under the city. Turn it off to return to the ground view.
 
-The 3D and 透 settings are remembered in your browser for next time.
+### 光 (Sunlight)
+
+Lights buildings, viaducts and trains according to the time on the clock: bright at noon, low warm light in the evening, dark at night. Try it together with a fast playback speed to watch a full day pass.
+
+The 3D, 透 and 光 settings are remembered in your browser for next time.
 
 ---
 
