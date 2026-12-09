@@ -403,7 +403,22 @@ const MAPBOX_TOKEN='pk.eyJ1IjoiZGFyd2luMTEyMzAyMDE2IiwiYSI6ImNteGVnaDZ1NTAweHkye
 const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
 let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
 const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
-let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p)}};
+let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p);if(isMB()&&state.is3d)applyRoads3d(true)}};  // 3D roads follow the light preset
+// 3D roads in Mapbox mode (Standard config): real-life asphalt, detailed lanes where Mapbox has them, paths shown. 2D keeps Standard's own roads.
+// colorHdRoads also recolours ordinary roads from z15 up (Mapbox behaviour), so it is an asphalt tone too. roadsBrightness is only used if this Standard version has it.
+const RD_MB={
+ day:  {colorMotorways:'#5b6168',colorTrunks:'#6a7077',colorRoads:'#80868c',colorHdRoads:'#71777d'},
+ dawn: {colorMotorways:'#5f5c62',colorTrunks:'#6d696f',colorRoads:'#827d82',colorHdRoads:'#757075'},
+ dusk: {colorMotorways:'#4f4a52',colorTrunks:'#5c5660',colorRoads:'#706a72',colorHdRoads:'#655f67'},
+ night:{colorMotorways:'#3a4047',colorTrunks:'#454b52',colorRoads:'#555b62',colorHdRoads:'#4b5157',roadsBrightness:.6}};
+const RD_MB_SHOW={showHdRoads:true,showPedestrianRoads:true};  // same in every preset
+const RD_MB_KEYS=['showHdRoads','colorHdRoads','colorMotorways','colorTrunks','colorRoads','roadsBrightness','showPedestrianRoads'];
+let RD_MB_2D=null,RD_MB_ON='';  // 2D values read right after load; preset whose 3D palette is applied ('' = 2D look)
+function rdMbRead(){RD_MB_2D={};for(const k of RD_MB_KEYS){let v;try{v=map.getConfigProperty('basemap',k)}catch(e){}if(v!=null)RD_MB_2D[k]=v}}  // keys this Standard version lacks are left out and never set
+// 3D look while in 3D (not in underground mode, which keeps Standard's faded theme); otherwise the recorded 2D values come back
+function applyRoads3d(on){if(!isMB()||!RD_MB_2D)return;const use=on&&!state.xr,key=use?(RD_MB[MBP]?MBP:'day'):'';
+ if(key===RD_MB_ON)return;RD_MB_ON=key;const P=use?{...RD_MB_SHOW,...RD_MB[key]}:{};
+ for(const k in RD_MB_2D)mbCfg(k,P[k]!==undefined?P[k]:RD_MB_2D[k])}
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)};
 
@@ -448,7 +463,7 @@ let TERR=null;fetch('terrain/meta.json').then(r=>r.ok?r.json():null).then(m=>{TE
 const demSrc=()=>TERR?{type:'raster-dem',tiles:[location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'')+'terrain/{z}/{x}/{y}.webp'],tileSize:512,encoding:'terrarium',minzoom:0,maxzoom:TERR.maxzoom||12,bounds:TERR.bounds,attribution:'<a href="https://mapterhorn.com/attribution/">© Mapterhorn</a>'}
  :{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'};
 function apply3d(on){
- if(isMB())mbCfg('show3dObjects',on&&!state.xr);else if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
+ if(isMB()){mbCfg('show3dObjects',on&&!state.xr);applyRoads3d(on)}else if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
  if(!online)return;
  if(on&&!map.getSource('dem')){map.addSource('dem',demSrc());
   map.addSource('demh',demSrc());
@@ -475,7 +490,7 @@ function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))con
  for(const id of['lines','lines-el','lines-case','stations','stations-mrt'])if(map.getLayer(id)){const k=map.getLayer(id).type==='circle'?'circle-opacity':'line-opacity';
   if(on){if(!XRSAVE.has(id+'|'+k))XRSAVE.set(id+'|'+k,map.getPaintProperty(id,k)??1);map.setPaintProperty(id,k,.3)}else if(XRSAVE.has(id+'|'+k)){map.setPaintProperty(id,k,XRSAVE.get(id+'|'+k));XRSAVE.delete(id+'|'+k)}}}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
- if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d)}map.triggerRepaint()}
+ if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d);applyRoads3d(state.is3d)}map.triggerRepaint()}
 // Terrain: always on (in 3D mode hillsides, piers and tunnel portals follow the real terrain)
 $('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下模式：地面變淡，地下的軌道與列車改為實色':'回到地面模式')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
@@ -1248,7 +1263,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
 
-function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow}; // Developer hook: add #debug to the URL
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow}; // Developer hook: add #debug to the URL
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
