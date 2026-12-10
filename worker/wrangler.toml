@@ -1,0 +1,47 @@
+name = "taiwan-rail-map-airspace"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
+
+[[ratelimits]]
+name = "API_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+[observability]
+enabled = true
+
+# [[kv_namespaces]]
+# binding = "EDGE_KV"
+# id = "<your-namespace-id>"
+
+[env.production]
+name = "taiwan-rail-map-airspace"
+
+[env.production.vars]
+ALLOWED_ORIGINS = "https://darwinchentw.github.io"
+# Key shared with the train-data job (~18 calls/day): 32 + 18 = 50.
+TDX_DAILY_LIMIT = "32"
+
+# 07:05-21:05 Asia/Taipei, 2 TDX calls per run.
+[env.production.triggers]
+crons = ["5 23,0-13 * * *"]
+
+# [[env.production.kv_namespaces]]
+# binding = "EDGE_KV"
+# id = "<your-namespace-id>"
+
+[[env.production.ratelimits]]
+name = "API_LIMITER"
+namespace_id = "1001"
+  [env.production.ratelimits.simple]
+  limit = 60
+  period = 60
+
+[env.production.observability]
+enabled = true

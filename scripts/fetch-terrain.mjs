@@ -1,8 +1,3 @@
-// Download Mapterhorn terrain tiles for Taiwan (z0–12, terrarium encoding, 512 px WebP) into docs/terrain/{z}/{x}/{y}.webp
-// The terrain shown on the web page and the tiles used for track heights when building data are the same set, so the two line up exactly
-// Only needs to run once (terrain does not change afterwards): node scripts/fetch-terrain.mjs
-// Source: Mapterhorn (https://mapterhorn.com/attribution/), published as PMTiles; PMTiles v3 reading is implemented here, using HTTP Range to fetch only the parts needed
-
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -11,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'docs', 'terrain');
 const SRC = process.env.TERRAIN_PMTILES || 'https://download.mapterhorn.com/planet.pmtiles';
-// Bounding box of the railways on Taiwan's main island (with a little margin), longitude and latitude
+
 const BBOX = [119.9, 21.85, 122.1, 25.35], MAXZ = 12;
 
 async function range(offset, length) {
@@ -20,7 +15,7 @@ async function range(offset, length) {
       const r = await fetch(SRC, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } });
       if (r.status !== 206 && r.status !== 200) throw new Error('HTTP ' + r.status);
       const b = Buffer.from(await r.arrayBuffer());
-      if (r.status === 200) return b.subarray(offset, offset + length); // Server does not support Range and returns the whole file (unlikely)
+      if (r.status === 200) return b.subarray(offset, offset + length);
       return b;
     } catch (e) { if (t === 4) throw e; await new Promise(r => setTimeout(r, 2000 * (t + 1))); }
   }
@@ -42,7 +37,7 @@ function parseDir(b) {
   for (let i = 0; i < n; i++) { const v = readVarint(b, st); E[i].off = v === 0 && i > 0 ? E[i - 1].off + E[i - 1].len : v - 1; }
   return E;
 }
-// z/x/y → PMTiles tile id (Hilbert curve order)
+
 function tileId(z, x, y) {
   let acc = 0; for (let i = 0; i < z; i++) acc += 4 ** i;
   let d = 0; const p = [x, y];
@@ -68,7 +63,7 @@ async function find(id) {
     let lo = 0, hi = D.length - 1, e = null;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (D[m].id <= id) { e = D[m]; lo = m + 1; } else hi = m - 1; }
     if (!e) return null;
-    if (e.run === 0) { D = await dir(hdr.leafOff + e.off, e.len); continue; } // Points to the next directory level
+    if (e.run === 0) { D = await dir(hdr.leafOff + e.off, e.len); continue; }
     return id < e.id + e.run ? e : null;
   }
   return null;

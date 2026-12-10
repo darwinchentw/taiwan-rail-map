@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>台灣列車動態地圖</title>
+
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.171.0/build/three.module.min.js"}}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <style>
-/* VOICE: a quiet, precise operations control desk; the map is the star, the interface stays at the edges
-   IDEA: a dispatch room's train board: trains move like signal lamps across the island base map
-   PICTURE: full-screen map of Taiwan, lines in system colours, trains as dots with white outlines
-   COLOUR and TYPE: sea grey-green + paper-white land, TRA blue, HSR orange, metro red/blue; Noto Sans TC, tabular numerals
-   LAYOUT: floating station sign + system tabs top left, info card on the right (bottom drawer on phones), timeline at the bottom */
+
 :root{color-scheme:light dark;
  --bg:light-dark(#cfe0e4,#0b161b);--panel:light-dark(rgba(255,255,255,.94),rgba(20,32,38,.94));
  --ink:light-dark(#14232b,#e6eef0);--mute:light-dark(#5d6f77,#93a7ae);--line:light-dark(#dbe3e5,#2a3a41);
@@ -32,7 +32,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 2px var(--bg)}
 .lbl.t1{font-size:13px;font-weight:700}
 #map[data-z="1"] .lbl.t2,#map[data-z="1"] .lbl.t3,#map[data-z="2"] .lbl.t3{display:none}
-#map.f-tra .lbl:not(.s-tra),#map.f-thsr .lbl:not(.s-thsr),#map.f-mrt .lbl:not(.s-mrt){display:none}
+#map.f-tra .lbl:not(.s-tra),#map.f-thsr .lbl:not(.s-thsr),#map.f-mrt .lbl:not(.s-mrt),#map.f-air .lbl{display:none}
 .pnl{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:14px;
  box-shadow:0 6px 24px rgba(0,0,0,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .top{top:12px;left:12px;display:flex;align-items:center;gap:14px;padding:8px 10px 8px 8px;flex-wrap:wrap;max-width:calc(100% - 24px)}
@@ -42,13 +42,18 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .tabs button{border:0;background:none;border-radius:8px;min-height:36px;padding:0 12px;display:flex;align-items:center;gap:6px;color:var(--mute);font-weight:500}
 .tabs button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.tabs .ic{width:22px;height:22px}.tabs .icf{width:24px;height:24px;fill:currentColor;stroke:none}.tabs button{min-width:44px;justify-content:center}
+.tabs button.s-tra{color:light-dark(#244c7a,#8fb0f2)}.tabs button.s-mrt{color:light-dark(#216fa5,#5fb0f2)}.tabs button.s-thsr{color:light-dark(#ca7a4c,#ff9a6a)}
+.tabs button[aria-pressed=false] .ic,.tabs button[aria-pressed=false] .icf{opacity:.75}
 .clock{display:flex;flex-direction:column;line-height:1.1}
 .clock b{font-size:22px;font-weight:700}.clock span{font-size:12px;color:var(--mute)}
 .zoom{right:12px;top:12px;display:flex;flex-direction:column;overflow:hidden}
 .zoom button{border:0;background:none;width:44px;height:44px;font-size:20px}
 .zoom button+button{border-top:1px solid var(--line)}
-.zoom #d3,.zoom #xr,.zoom #tn{font-size:13px;font-weight:700}.zoom #d3[aria-pressed=true],.zoom #xr[aria-pressed=true],.zoom #tn[aria-pressed=true]{background:var(--acc);color:#fff}
+.zoom #d3,.zoom #xr,.zoom #tn{font-size:13px;font-weight:700}.zoom #d3[aria-pressed=true],.zoom #xr[aria-pressed=true],.zoom #lt[aria-pressed=true],.zoom #tn[aria-pressed=true]{background:var(--acc);color:#fff}
 .zoom #north svg{width:20px;height:20px;transition:transform .2s}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;pointer-events:none}
+.zoom button{display:grid;place-items:center}
 #toast{left:50%;top:76px;transform:translateX(-50%);padding:8px 14px;font-size:13px;pointer-events:none}
 #toast[hidden]{display:none}
 .bar{left:12px;right:12px;bottom:12px;padding:10px 14px 8px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center}
@@ -62,7 +67,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .spd button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .spd .now{color:var(--acc);font-weight:700}
 .note{grid-column:1/-1;font-size:11px;color:var(--mute);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-#card{right:12px;top:68px;width:340px;max-height:calc(100% - 200px);display:flex;flex-direction:column;overflow:hidden}
+#card{left:12px;top:var(--hdr,80px);width:340px;max-height:calc(100% - var(--hdr,80px) - 132px);  display:flex;flex-direction:column;overflow:hidden}
 #card[hidden]{display:none}
 .ch{padding:14px 16px 12px;border-bottom:1px solid var(--line);position:relative}
 .ch .band{position:absolute;left:0;top:0;bottom:0;width:5px}
@@ -73,10 +78,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .st{padding:10px 16px;font-weight:500;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;align-items:center}
 .st button{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 10px;font-size:13px;flex:none}
 .st button[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
-#night{position:absolute;inset:0;pointer-events:none;background:#0e1630;opacity:0;transition:opacity .8s;z-index:1}  /* No mix-blend-mode: over a WebGL canvas every frame would need recompositing, which is expensive */
+#night{position:absolute;inset:0;pointer-events:none;background:#0e1630;opacity:0;transition:opacity .8s;z-index:1}
 .st select{border:1px solid var(--line);background:none;border-radius:8px;min-height:34px;padding:0 6px;font-size:13px;color:inherit;flex:none}
 
 .list{overflow:auto;padding:6px 0 10px;margin:0;list-style:none}
+#card>*{flex-shrink:0}#card>.list{flex:1 1 auto;min-height:72px}
 .list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:5px 16px;align-items:center}
 .list li i{width:10px;height:10px;border-radius:50%;border:2px solid var(--c);background:var(--panel);justify-self:center}
 .list li.past{color:var(--mute)}.list li.past i{background:var(--c)}
@@ -89,8 +95,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 @media(max-width:700px){
  .top{gap:8px;right:12px}.sign small{display:none}.clock b{font-size:18px}
  .tabs button{padding:0 9px}
- .zoom{top:auto;bottom:150px}
- #card{left:12px;right:12px;width:auto;top:auto;bottom:128px;max-height:46vh}
+ .zoom{top:auto;bottom:var(--bar,150px)}
+ #card{left:12px;right:68px;width:auto;top:auto;bottom:var(--bar,128px);max-height:min(46vh,calc(100% - var(--bar,128px) - var(--hdr,80px)))}
  .bar{grid-template-columns:auto minmax(0,1fr)}.spd{grid-column:1/-1;justify-content:center}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
@@ -102,21 +108,21 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <header class="pnl top">
  <div class="sign"><b>列車地圖</b><small>TAIWAN RAIL · 原型</small></div>
  <div class="tabs" role="group" aria-label="系統">
-  <button data-sys="all" aria-pressed="true">全部</button>
-  <button data-sys="tra" aria-pressed="false"><span class="dot" style="background:#1c4f9c"></span>台鐵</button>
-  <button data-sys="thsr" aria-pressed="false"><span class="dot" style="background:#e2621b"></span>高鐵</button>
-  <button data-sys="mrt" aria-pressed="false"><span class="dot" style="background:#e3002c"></span>捷運</button>
+  <button data-sys="all" aria-pressed="true" aria-label="全部" title="全部"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></button>
+  <button data-sys="tra" class="s-tra" aria-pressed="false" aria-label="台鐵" title="台鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.44 2.97L4.44 3.88L4.15 4.97L4.15 16.26L4.47 17.32L5.26 18.00L6.09 18.35L6.32 18.65L6.35 18.91L4.97 21.29L4.41 22.00L4.32 22.50L4.44 22.76L4.82 23.00L5.26 22.94L5.85 22.65L6.74 21.88L7.41 21.68L13.79 21.68L16.59 21.76L17.18 22.00L18.35 22.88L18.94 22.91L19.21 22.79L19.47 22.44L19.41 22.00L18.24 20.15L17.71 19.53L17.53 18.97L17.74 18.59L18.68 18.15L19.00 17.85L19.65 16.76L19.85 15.97L19.82 4.97L19.50 3.97L18.32 2.85L16.21 2.29L15.09 1.32L14.38 1.03L9.21 1.09L8.68 1.35L7.76 2.18ZM7.53 19.71L7.85 19.26L8.47 19.06L15.32 19.03L16.06 19.41L16.21 20.00L15.91 20.32L15.26 20.50L8.65 20.50L7.76 20.29L7.53 20.00ZM6.35 14.03L7.06 13.76L7.91 13.91L8.32 14.47L8.15 15.24L7.85 15.53L7.44 15.68L6.71 15.44L6.12 14.68L6.15 14.29ZM16.50 13.71L17.29 13.71L17.82 14.21L17.82 14.88L17.62 15.26L17.24 15.59L16.53 15.59L16.00 15.00L16.00 14.15ZM6.00 6.00L6.35 5.74L7.06 5.62L10.12 5.65L10.97 5.79L11.24 6.12L11.32 6.59L11.29 9.47L11.09 10.29L10.79 10.50L10.26 10.59L7.91 10.62L6.88 10.59L6.12 10.32L5.88 9.91L5.79 8.97L5.79 6.76ZM12.88 5.91L13.32 5.65L16.94 5.62L17.85 5.85L18.18 6.29L18.29 7.00L18.29 9.56L18.15 10.18L17.74 10.50L17.09 10.62L13.56 10.62L13.09 10.47L12.76 10.06L12.68 9.62L12.65 6.88ZM9.91 3.00L10.24 2.62L10.76 2.44L13.18 2.41L13.91 2.65L14.15 2.91L14.18 3.26L14.00 3.53L13.53 3.74L10.74 3.76L10.18 3.59L9.91 3.26Z"/></svg></button>
+  <button data-sys="mrt" class="s-mrt" aria-pressed="false" aria-label="捷運" title="捷運"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.41 2.16L4.65 2.89L4.13 3.99L3.88 5.36L3.73 7.53L3.64 16.47L4.19 17.93L5.71 19.46L5.87 19.89L5.71 20.41L4.43 22.15L4.46 22.73L4.80 22.97L5.74 22.79L6.69 21.96L8.19 20.25L8.61 20.01L15.08 19.92L15.97 20.19L17.40 22.15L18.01 22.76L18.59 23.00L19.05 22.94L19.29 22.60L19.26 22.24L18.10 20.47L17.98 19.83L18.13 19.49L19.05 18.82L19.90 17.81L20.27 16.90L20.39 15.68L20.24 5.52L20.06 4.39L19.51 3.17L18.62 2.22L17.40 1.64L16.30 1.34L14.59 1.09L11.33 1.00L7.67 1.27L6.57 1.52ZM6.63 14.73L7.30 14.76L7.82 15.31L7.70 16.04L7.21 16.44L6.54 16.35L6.11 15.80L6.11 15.25ZM17.13 14.55L17.71 14.67L18.13 15.28L17.98 16.07L17.37 16.50L16.61 16.35L16.15 15.71L16.33 15.07ZM5.93 6.40L6.42 5.73L7.36 5.39L15.88 5.42L17.43 5.64L18.07 6.28L18.35 7.32L18.44 8.08L18.35 11.40L17.86 12.02L17.46 12.20L14.78 12.47L9.10 12.44L6.26 11.80L5.78 11.40L5.62 10.83L5.68 8.02ZM9.22 3.38L9.44 3.04L9.96 2.83L13.40 2.77L14.50 2.95L14.93 3.26L14.99 3.50L14.75 3.84L14.01 4.05L9.89 3.99L9.47 3.84Z"/></svg></button>
+  <button data-sys="thsr" class="s-thsr" aria-pressed="false" aria-label="高鐵" title="高鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M16.70 10.54L16.79 10.81L17.00 10.96L17.78 11.05L20.12 11.02L21.65 10.75L22.46 10.42L22.88 9.94L23.00 9.67L22.94 8.68L22.58 7.90L22.34 7.69L21.68 7.39L20.48 7.12L18.32 6.97L17.93 7.24L17.15 8.62L16.73 9.94ZM22.64 4.69L22.31 4.48L21.23 4.18L20.39 3.73L18.92 3.46L17.48 2.95L15.86 2.77L13.43 2.83L12.65 2.98L11.71 3.43L10.54 3.67L9.85 4.15L9.04 4.48L7.15 5.83L4.90 7.90L3.34 9.91L2.53 11.14L2.14 11.56L1.75 12.38L1.33 12.98L1.03 14.39L1.00 15.29L1.09 16.04L1.33 16.94L1.81 17.60L2.47 18.14L4.78 18.74L7.90 18.77L8.32 18.86L8.47 19.04L8.11 19.28L7.00 19.43L6.19 19.67L5.47 20.00L3.97 20.27L3.64 20.60L3.70 20.90L3.94 21.14L4.18 21.23L5.20 21.23L6.67 21.05L8.29 20.51L9.55 20.36L10.60 19.85L12.23 19.52L13.31 19.04L15.71 18.23L16.73 17.99L17.54 17.57L18.77 17.33L20.66 16.61L21.86 16.37L22.43 16.07L22.64 15.68L22.64 15.29L22.49 15.02L22.04 14.66L22.01 14.39L22.61 13.79L22.79 13.46L22.85 12.17L22.55 11.80L22.10 11.68L21.44 11.68L14.15 13.13L12.65 13.76L10.15 15.32L8.14 16.13L7.36 16.28L4.75 16.43L3.34 16.16L2.47 15.41L2.32 14.57L2.56 13.76L2.86 13.28L3.07 12.71L3.91 11.56L4.72 10.90L5.68 10.57L9.28 10.51L10.84 10.18L12.29 9.55L13.19 9.01L14.54 7.93L14.96 7.09L14.93 6.73L14.69 6.31L13.73 5.68L11.47 5.11L11.29 4.93L11.50 4.75L13.64 4.06L14.87 3.94L16.73 4.12L17.69 4.39L19.58 4.72L20.66 5.20L21.59 5.35L22.34 5.38L22.58 5.29L22.76 4.99Z"/></svg></button>
+  <button data-sys="air" class="s-air" aria-pressed="false" aria-label="航空" title="航空"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8c.95 0 1.55 1.05 1.55 2.4v5.3l7.65 4.5v2.15l-7.65-2.35v4.7l2.25 1.65v1.75L12 21l-3.75 1.05v-1.75l2.25-1.65v-4.7L2.8 16.3v-2.15l7.65-4.5V4.2c0-1.35.6-2.4 1.55-2.4z"/></svg></button>
  </div>
  <div class="clock"><b id="clk">--:--:--</b><span id="cnt">載入中…</span></div>
 </header>
 
-<div class="pnl zoom"><button id="zi" aria-label="放大">+</button><button id="zo" aria-label="縮小">−</button>
- <button id="d3" aria-pressed="false" aria-label="切換 3D 視角">3D</button>
- <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下列車透視">透</button>
- <button id="lt" aria-pressed="false" aria-label="依時刻的日照：建築、高架、列車的明暗跟著時間變化" title="日照（依時刻）">光</button>
+<div class="pnl zoom"><button id="zi" aria-label="放大" title="放大"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="zo" aria-label="縮小" title="縮小"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+ <button id="d3" aria-pressed="false" aria-label="切換 3D 視角" title="3D 視角"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
+ <button id="xr" aria-pressed="false" aria-label="地下列車透視：改成實色顯示" title="地下透視"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h20" stroke-dasharray="2.5 2.5"/><path d="M5 21v-5a7 7 0 0 1 14 0v5"/><path d="M9 21v-3h6v3"/></svg></button>
+ <button id="lt" aria-pressed="false" aria-label="依時刻的日照：地圖與建築的明暗跟著時間變化，鐵道維持日間顏色" title="日照（依時刻）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
  <button id="north" aria-label="轉回正北"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#e3002c"/><path d="M12 22l-5-10h10z" fill="currentColor" opacity=".45"/></svg></button></div>
 <div id="toast" class="pnl" hidden></div>
-
 
 <aside id="card" class="pnl" hidden aria-live="polite"></aside>
 
@@ -129,17 +135,16 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
  <div class="spd" role="group" aria-label="播放速度">
   <button data-s="1" aria-pressed="true">1×</button><button data-s="10" aria-pressed="false">10×</button>
   <button data-s="30" aria-pressed="false">30×</button><button data-s="60" aria-pressed="false">60×</button>
-  <button class="now" id="now">現在</button>
+  <button class="now" id="now" aria-label="回到現在時刻" title="回到現在時刻"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
  </div>
  <div class="note"><span id="src">載入資料中…</span><span id="attr">底圖：示意海岸線</span></div>
 </footer>
 
 <div id="msg" class="pnl">正在載入地圖…</div>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 {
-// Lines and stations: [name, lat, lon, flags]  x=Tze-Chiang/express stop  m=shown in overview
+
 const DEMO_LINES=[
  {id:'thsr',sys:'thsr',name:'台灣高鐵',c:'#e2621b',cd:'#ff8a4a',st:[
   ['南港',25.0533,121.607,'x'],['台北',25.0478,121.517,'x'],['板橋',25.0136,121.4637,'x'],['桃園',25.0129,121.215,''],
@@ -188,7 +193,6 @@ const DEMO_LINES=[
   ['大寮',22.6213,120.3953,'']]}
 ];
 
-// Service pattern: one train every `every` minutes; first~last is the range of departure times from the origin (minutes)
 const H=h=>Math.round(h*60);
 const DEMO_SVC=[
  {line:'thsr',kind:'高鐵',sub:'各站',every:30,first:H(6.25),last:H(22.5),speed:235,dwell:1.5,pen:2,num:801,big:1},
@@ -208,13 +212,11 @@ const DEMO_SVC=[
  {line:'kho',kind:'捷運',every:8,first:H(6),last:H(23.5),speed:34,dwell:.4,pen:.5}
 ];
 
-// Schematic coastline (simplified)
 const TW=[[121.537,25.297],[121.75,25.155],[121.93,25.125],[122.007,25.01],[121.84,24.85],[121.87,24.6],[121.83,24.45],
  [121.76,24.3],[121.68,24.2],[121.62,23.98],[121.52,23.6],[121.42,23.1],[121.18,22.76],[121.0,22.6],[120.9,22.35],
  [120.86,21.9],[120.73,21.93],[120.65,22.25],[120.58,22.37],[120.45,22.46],[120.27,22.6],[120.26,22.7],[120.18,22.88],
  [120.15,23.0],[120.08,23.15],[120.13,23.45],[120.18,23.7],[120.3,23.92],[120.4,24.07],[120.5,24.25],[120.58,24.38],
  [120.67,24.5],[120.83,24.7],[120.92,24.83],[121.08,25.05],[121.25,25.12],[121.4,25.18],[121.537,25.297]];
-
 
 const $=s=>document.querySelector(s);
 const SYSN={tra:'台鐵',thsr:'高鐵',mrt:'捷運'};
@@ -222,7 +224,6 @@ const SYSC={tra:['#1c4f9c','#7aa6f0'],thsr:['#e2621b','#ff8a4a'],mrt:['#e3002c',
 const hav=(a,b)=>{const r=Math.PI/180,dl=(b[1]-a[1])*r,dn=(b[0]-a[0])*r,
  x=Math.sin(dl/2)**2+Math.cos(a[1]*r)*Math.cos(b[1]*r)*Math.sin(dn/2)**2;return 12742*Math.asin(Math.sqrt(x))};
 
-// Unified data model: NET={stations,segs,lines}, PATHS=[[±segment index+1…]], TRIPS=[{stops:[{i,a,d}],hops:[path index]}]
 let NET,PATHS,TRIPS,ACT,SRC='demo',SRC_DATE=null;
 
 function buildDemo(){
@@ -262,37 +263,31 @@ function finalize(D){NET=D.net;PATHS=D.paths;TRIPS=D.trips;
  NET.stations.forEach((s,i)=>{const L=NET.lines[stLine[i]];s.c=L?L.c:SYSC[s.sys][0];s.cd=L?L.cd:SYSC[s.sys][1]});
  TRIPS.forEach((T,id)=>{T.id=id;const L=NET.lines[T.ln];T.c=L?L.c:SYSC[T.sys][0];T.cd=L?L.cd:SYSC[T.sys][1];
   T.start=T.stops[0].a;T.end=T.stops[T.stops.length-1].a;T.orig=NET.stations[T.stops[0].i].name});
- // Bucketed by minute: each update only checks trains that may be running in this minute instead of scanning every trip
+
  computeHeights();buildRouteGrid();
  ACT=Array.from({length:1440},()=>[]);
  for(const T of TRIPS)for(let m=Math.floor(T.start);m<=Math.floor(T.end);m++)ACT[m%1440].push(T)}
 
-// ---------- Geometry ----------
-// Each vertex carries hv (track height above ground, metres; 330 m ramps before and after viaducts) and ug (underground or not)
-const LEV={e:10,k:6},RAMP=.33,GEO=new Map(); // Ramp length 330 m (about 3% grade)
-// prep: geometry only (cumulative distance); heights are computed for the whole network by computeHeights
+const LEV={e:10,k:6},RAMP=.33,GEO=new Map();
+
 function prep(co,z){const n=co.length,cum=[0];for(let i=1;i<n;i++)cum.push(cum[i-1]+hav(co[i-1],co[i]));
  const ug=new Array(n);for(let i=0;i<n;i++)ug[i]=!!z&&z[i]==='u';
  return{co,cum,len:cum[n-1],hv:new Array(n).fill(0),ug}}
 const segGeo=s=>s.g||(s.g=prep(s.co,s.z));
-// Add a point every 20 m so the height profile has enough points to change smoothly
+
 function densifyZ(co,z){const oc=[co[0]],oz=[z[0]];
  for(let i=1;i<co.length;i++){const a=co[i-1],b=co[i],n=Math.max(1,Math.ceil(hav(a,b)/.02));
   for(let j=1;j<=n;j++){oc.push(j===n?b:[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);oz.push(j<n/2?z[i-1]:z[i])}}
  return[oc,oz.join('')]}
-// Distance along the line to the nearest vertex that matches the condition (looking both forward and back)
+
 function distTo(cum,z,pred){const n=cum.length,d=new Array(n);let last=-1e9;
  for(let i=0;i<n;i++){if(pred(z[i]))last=cum[i];d[i]=cum[i]-last}
  last=1e9;for(let i=n-1;i>=0;i--){if(pred(z[i]))last=cum[i];d[i]=Math.min(d[i],last-cum[i])}return d}
 const ramp=d=>Math.max(0,1-d/RAMP);
-// Network heights:
-// 1. Viaducts (e 10 m, embankment k 6 m) have a 330 m ramp into the at-grade sections on either side
-// 2. Underground sections are fixed at 0, and the upper limit drops near tunnel portals, so where a viaduct meets a tunnel the ramp comes down on the viaduct side
-// 3. Each station takes the highest value of its adjacent segments as its track height; both sides ramp from that height, so the track always connects at stations
-// 4. Finally smooth over 100 m to remove kinks (end points stay fixed so segments still join)
+
 function computeHeights(){
  const segs=NET.segs,node=new Map(),up=(k,h)=>node.set(k,Math.max(node.get(k)||0,h));
- // Segments with real height data (computed from terrain and structures when fetching data) use it directly; underground is negative; more than 2 m below ground counts as underground
+
  for(const s of segs){if(!s.hz||s.hz.length!==s.co.length)continue;
   const g=s.g=prep(s.co,s.z);g.hv=s.hz.slice();for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;
   up(s.a,Math.max(0,g.hv[0]));up(s.b,Math.max(0,g.hv[g.hv.length-1]))}
@@ -313,8 +308,7 @@ function computeHeights(){
    if(i>0&&i<m-1&&!G.ug[i])sm[i]=sum/(hi-lo)}
   G.hv=sm}
  nodeTangents()}
-// Join several pieces of geometry; keep the joint when the two ends are more than 1 m apart (the real track path may switch to another platform track at a station)
-// Cut L km off the end (or start) of a polyline, interpolating the cut point
+
 function cutPts(P,L,fromEnd){if(L<=0||P.length<2)return P;const Q=fromEnd?P.slice().reverse():P.slice();let acc=0;
  for(let i=1;i<Q.length;i++){const d=hav(Q[i-1].c,Q[i].c);if(acc+d>=L){const t=d?(L-acc)/d:0,a=Q[i-1],b=Q[i],m=x=>a[x]==null?null:a[x]+(b[x]-a[x])*t;
    const cut={c:[a.c[0]+(b.c[0]-a.c[0])*t,a.c[1]+(b.c[1]-a.c[1])*t],h:m('h'),z:m('z'),u:t<.5?a.u:b.u,o:a.o};const R=[cut,...Q.slice(i)];return fromEnd?R.reverse():R}acc+=d}
@@ -325,25 +319,23 @@ function joinGeo(parts){let out=[];let on=parts.length>0,allG=parts.length>0;
   if(!out.length){out=P;continue}
   const A=out[out.length-1].c,B=P[0].c,gap=hav(A,B);
   if(gap<.001){out.push(...P.slice(1));continue}
-  // The previous and next track paths do not meet at the same point in a station (each chose a different track): back off 40 m on each side and join them with a smooth crossover,
-  // also cutting off any part of the previous path past the joint (doubling back), so trains do not reverse or jump sideways in stations
+
   if(gap<.08&&out.length>1&&P.length>1){const a0=out[Math.max(0,out.length-4)].c,d=[(A[0]-a0[0])*KX,(A[1]-a0[1])*KY],dl=Math.hypot(d[0],d[1])||1;
-   const al=((B[0]-A[0])*KX*d[0]+(B[1]-A[1])*KY*d[1])/dl;  // Whether the next segment starts ahead of (positive) or behind (negative) the previous one's end, in km
+   const al=((B[0]-A[0])*KX*d[0]+(B[1]-A[1])*KY*d[1])/dl;
    const back=.04+Math.max(0,-al),fwd=.04;
    out=cutPts(out,back,true);P=cutPts(P,fwd,false);
-   const a=out[out.length-1],b=P[0],oo=a.o&&b.o;  // The crossover also counts as on-track (no more lateral offset)
+   const a=out[out.length-1],b=P[0],oo=a.o&&b.o;
    const n=6;for(let k=1;k<n;k++){const t=k/n,sm=t*t*(3-2*t);out.push({c:[a.c[0]+(b.c[0]-a.c[0])*t,a.c[1]+(b.c[1]-a.c[1])*t],h:a.h+(b.h-a.h)*sm,u:t<.5?a.u:b.u,z:a.z==null||b.z==null?null:a.z+(b.z-a.z)*t,o:oo})}
    out.push(...P);continue}
   out.push(...P)}
  const co=out.map(p=>p.c),g=prep(co,null);g.hv=out.map(p=>p.h);g.ug=out.map(p=>p.u);g.onTrack=on&&out.every(p=>p.o);g.ot=out.map(p=>p.o);
  if(allG&&out.every(p=>p.z!=null))g.gz=out.map(p=>p.z);return g}
-// The track path a train actually runs on (found on the OSM track network when fetching data, one per direction)
-// Decompress track paths (see encPath in build-data.mjs)
+
 function decPath(t){if(!t.e)return t;const c=[];let x=0,y=0;for(let i=0;i<t.e.length;i+=2){x+=t.e[i];y+=t.e[i+1];c.push([x/1e5,y/1e5])}return{c,h:t.h.map(v=>v/10),g:t.g}}
-// Track path number o for a given segment and direction (the one chosen for each trip during dispatch)
+
 function trackGeo(s,d,o=0){s.tg=s.tg||{};const key=d+':'+o;if(s.tg[key])return s.tg[key];const t=(s.to&&s.to[d]&&s.to[d][o])||s.tp[d],g=prep(t.c,null);
  g.hv=t.h.slice();if(t.g&&t.g.length===t.c.length)g.gz=t.g;for(let i=0;i<g.hv.length;i++)g.ug[i]=g.hv[i]<-2;return s.tg[key]=g}
-// Start index of each hop in the trip's track choices (opt)
+
 function optOff(T){if(T._off)return T._off;const o=[];let j=0;for(const pid of T.hops){o.push(j);if(pid>=0)j+=PATHS[pid].length}return T._off=o}
 const optAt=(T,k,j)=>T.opt?Math.max(0,T.opt[optOff(T)[k]+j]??0):0;
 function hopParts(T,k){const pid=T.hops[k];
@@ -351,11 +343,11 @@ function hopParts(T,k){const pid=T.hops[k];
   return s.tp&&s.tp[d]?[trackGeo(s,d,optAt(T,k,j)),false,true]:[segGeo(s),sg<0,false]});
  const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];return[[prep([[a.lng,a.lat],[b.lng,b.lat]],null),false]]}
 const hopKey=(T,k)=>T.hops[k]>=0?T.hops[k]+(T.opt?'/'+PATHS[T.hops[k]].map((_,j)=>optAt(T,k,j)).join('.'):''):'s'+T.stops[k].i+'-'+T.stops[k+1].i;
-function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);if(GEO.size>3000)GEO.clear(); // Cache limit, so memory does not keep growing during long playback
+function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);if(GEO.size>3000)GEO.clear();
 const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
 function pairGeom(T,k){const key=hopKey(T,k-1)+'|'+hopKey(T,k);if(GEO.has(key))return GEO.get(key);
  const g=joinGeo([...hopParts(T,k-1),...hopParts(T,k)]);GEO.set(key,g);return g}
-// Whether this position is on a real track path (trains on a path need no lateral offset)
+
 const onTrackAt=(g,x)=>{if(g.onTrack)return true;if(!g.ot)return false;const i=idxAt(g,x);return g.ot[i-1]&&g.ot[i]};
 const idxAt=(g,d)=>{let lo=1,hi=g.cum.length-1;while(lo<hi){const m=(lo+hi)>>1;if(g.cum[m]<d)lo=m+1;else hi=m}return lo};
 const fracAt=(g,i,d)=>{const a=g.cum[i-1],b=g.cum[i];return b>a?Math.max(0,Math.min(1,(d-a)/(b-a))):0};
@@ -363,8 +355,7 @@ const pointAt=(g,d)=>{const i=idxAt(g,d),f=fracAt(g,i,d),p=g.co[i-1],q=g.co[i];r
 const hvAt=(g,d)=>{const i=idxAt(g,d),f=fracAt(g,i,d);return g.hv[i-1]+(g.hv[i]-g.hv[i-1])*f};
 const ugAt=(g,d)=>{const i=idxAt(g,d);return g.ug[i-1]&&g.ug[i]};
 const tAdj=(T,t)=>T.end>1440&&t<T.end-1440?t+1440:t;
-// Acceleration and braking: from the rolling stock's acceleration/deceleration (m/s²), back out the cruising speed from the distance and running time between stations,
-// then compute positions for accelerate → cruise → brake. If the timing is too tight for that, fall back to a smooth curve
+
 const DYN={thsr:[.72,.9],emu3000:[.75,.8],puyuma:[.8,.85],taroko:[.8,.85],pp:[.5,.7],tze:[.6,.75],chu:[.35,.6],fu:[.35,.6],
  local:[.9,.9],mrt:[1,1],wenhu:[1,1.1],circ:[1,1],krtc:[1,1],lrt:[.9,1],tymc:[.9,1],tmrt:[1,1],sanying:[1,1]};
 function prof(T,D,Ts,t){if(D<=0||Ts<=0)return 1;
@@ -372,7 +363,7 @@ function prof(T,D,Ts,t){if(D<=0||Ts<=0)return 1;
  if(disc<0){const f=Math.max(0,Math.min(1,t/Ts));return f*f*(3-2*f)}
  const v=(Ts-Math.sqrt(disc))/(2*k),ta=v/a,tb=v/b;
  const d=t<ta?a*t*t/2:t>Ts-tb?D-b*(Ts-t)**2/2:v*v/(2*a)+v*(t-ta);return Math.max(0,Math.min(1,d/D))}
-// Each trip remembers which stop it was at last time and searches forward from there, instead of scanning from the start every time
+
 const where=(T,t0)=>{const t=tAdj(T,t0);if(t<T.start||t>T.end)return null;const S=T.stops;
  let k=T._k||0;if(k>=S.length||(k>0&&t<=S[k-1].d))k=0;
  while(k<S.length&&t>S[k].d)k++;if(k>=S.length)return null;T._k=k;
@@ -390,29 +381,51 @@ const title=T=>T.sys==='mrt'?(/線$/.test(T.kind||'')?lineName(T).replace(/\s.*$
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
 const state={fm:'position',light:false,terrain:true,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
-const dark=()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+let DARKC=null;const dark=()=>DARKC??(DARKC=(()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches})());
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
+
+const MAPBOX_TOKEN='pk.eyJ1IjoiZGFyd2luMTEyMzAyMDE2IiwiYSI6ImNteGVnaDZ1NTAweHkyeHE2dDFmNGM2ZXoifQ.nzlEvpRya7foK4TcGLhDxw';
+const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
+let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
+const AIRSPACE_API='https://taiwan-rail-map-airspace.taiwantransport.workers.dev';
+const AIRSPACE_BASE=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'http://127.0.0.1:8787':AIRSPACE_API;
+let AIR=null;
+const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
+let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p);if(isMB()&&state.is3d)applyRoads3d(true)}};
+
+const RD_MB={
+ day:  {colorMotorways:'#5b6168',colorTrunks:'#6a7077',colorRoads:'#80868c',colorHdRoads:'#71777d'},
+ dawn: {colorMotorways:'#5f5c62',colorTrunks:'#6d696f',colorRoads:'#827d82',colorHdRoads:'#757075'},
+ dusk: {colorMotorways:'#4f4a52',colorTrunks:'#5c5660',colorRoads:'#706a72',colorHdRoads:'#655f67'},
+ night:{colorMotorways:'#3a4047',colorTrunks:'#454b52',colorRoads:'#555b62',colorHdRoads:'#4b5157',roadsBrightness:.6}};
+const RD_MB_SHOW={showPedestrianRoads:true};
+const RD_MB_KEYS=['colorHdRoads','colorMotorways','colorTrunks','colorRoads','roadsBrightness','showPedestrianRoads'];
+let RD_MB_2D=null,RD_MB_ON='';
+function rdMbRead(){mbCfg('showHdRoads',false);RD_MB_2D={};for(const k of RD_MB_KEYS){let v;try{v=map.getConfigProperty('basemap',k)}catch(e){}if(v!=null)RD_MB_2D[k]=v}}
+
+function applyRoads3d(on){if(!isMB()||!RD_MB_2D)return;const use=on&&!state.xr,key=use?(RD_MB[MBP]?MBP:'day'):'';
+ if(key===RD_MB_ON)return;RD_MB_ON=key;const P=use?{...RD_MB_SHOW,...RD_MB[key]}:{};
+ for(const k in RD_MB_2D)mbCfg(k,P[k]!==undefined?P[k]:RD_MB_2D[k])}
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)};
 
-// ---------- 3D ----------
-// Building heights come from the building layer of the OpenFreeMap vector tiles (render_height / render_min_height, from OpenStreetMap)
-// Buildings: warm white as in Mini Tokyo 3D (hsl(30,53%,96%)); depth comes from lighting and a vertical gradient
-const bldColor=()=>dark()?['interpolate',['linear'],['coalesce',['get','render_height'],6],0,'#2a3439',120,'#36444b']:'hsl(30, 53%, 96%)';  // Bright warm white also when sunlight simulation is off
-function addBuildings(){if(!online||map.getLayer('bld'))return;
+let NIGHTA=0;
+const mixN=h=>{const p=i=>parseInt(h.slice(i,i+2),16),q=(v,w)=>Math.round(v+(w-v)*NIGHTA).toString(16).padStart(2,'0');return'#'+q(p(1),14)+q(p(3),22)+q(p(5),48)};
+const bldColor=()=>dark()?['interpolate',['linear'],['coalesce',['get','render_height'],6],0,mixN('#2a3439'),120,mixN('#36444b')]:mixN('#faf5ef');
+function addBuildings(){if(isMB()||!online||map.getLayer('bld'))return;
  if(!map.getSource('ofm'))map.addSource('ofm',{type:'vector',url:'https://tiles.openfreemap.org/planet'});
  const z=v=>['interpolate',['linear'],['zoom'],14,0,15,v];
  map.addLayer({id:'bld',type:'fill-extrusion',source:'ofm','source-layer':'building',minzoom:14,
-  filter:aptHide(),  // buildings replaced by the airport models are left out
+  filter:aptHide(),
   paint:{'fill-extrusion-color':bldColor(),
    'fill-extrusion-height':z(['coalesce',['get','render_height'],6]),'fill-extrusion-base':z(['coalesce',['get','render_min_height'],0]),
    'fill-extrusion-opacity':.9,'fill-extrusion-vertical-gradient':false}},'lines-case');styleBase();applyLight()}
-// Base map colours modelled on Mini Tokyo 3D: near-white warm ground, pale blue water, pale green parks, white roads (light theme only)
+
 const MT={bg:'hsl(20, 20%, 98%)',water:'hsl(221, 100%, 81%)',park:'hsla(115, 40%, 85%, 0.8)',wood:'hsla(115, 40%, 80%, 0.8)',grass:'hsla(115, 50%, 91%, 0.8)',
  resid:'hsl(20, 7%, 97%)',industrial:'hsla(230, 10%, 85%, 0.5)',commercial:'hsla(0, 22%, 84%, 0.6)',hospital:'hsla(0, 20%, 82%, 0.8)',school:'hsl(40, 7%, 88%)',
  road:'#ffffff',roadCase:'hsl(20, 15%, 85%)',minor:'hsl(0, 0%, 100%)',path:'hsl(295, 10%, 96%)',bld2d:'hsl(30, 20%, 92%)'};
-function styleBase(MTP=MT){if(!online||dark()||!map)return;const MT=MTP;
+function styleBase(MTP=MT){if(!online||dark()||!map||isMB())return;const MT=MTP;
  for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;const id=L.id,set=(k,v)=>{try{map.setPaintProperty(id,k,v)}catch(e){}};
   if(L.type==='background')set('background-color',MT.bg);
   else if(L.type==='fill'){
@@ -429,30 +442,28 @@ function styleBase(MTP=MT){if(!online||dark()||!map)return;const MT=MTP;
    if(/water|river|stream|canal/.test(id))set('line-color',MT.water);
    else if(/(highway|road|street|motorway|trunk|primary|secondary|tertiary|minor|service|bridge|tunnel)/.test(id)&&!/rail|transit|path|steps|pedestrian|track|cycle|foot/.test(id))set('line-color',/casing|case|outline/.test(id)?MT.roadCase:MT.road);
    else if(/path|steps|pedestrian|foot|cycle/.test(id))set('line-color',MT.path)}}}
-// Terrain: Mapterhorn elevation tiles, enabled only in 3D mode
-// Prefer the site's own copy (docs/terrain, the same tiles used for track heights when building data, so hillsides, tracks and piers line up exactly on screen)
+
 let TERR=null;fetch('terrain/meta.json').then(r=>r.ok?r.json():null).then(m=>{TERR=m}).catch(()=>{});
 const demSrc=()=>TERR?{type:'raster-dem',tiles:[location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'')+'terrain/{z}/{x}/{y}.webp'],tileSize:512,encoding:'terrarium',minzoom:0,maxzoom:TERR.maxzoom||12,bounds:TERR.bounds,attribution:'<a href="https://mapterhorn.com/attribution/">© Mapterhorn</a>'}
  :{type:'raster-dem',url:'https://tiles.mapterhorn.com/tilejson.json'};
 function apply3d(on){
- if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
+ if(isMB()){mbCfg('show3dObjects',on&&!state.xr);applyRoads3d(on)}else if(on)addBuildings();if(map.getLayer('bld'))map.setLayoutProperty('bld','visibility',on?'visible':'none');
  if(!online)return;
  if(on&&!map.getSource('dem')){map.addSource('dem',demSrc());
   map.addSource('demh',demSrc());
-  map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('bld')?'bld':'lines-case')}
+  map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('night')?'night':map.getLayer('bld')?'bld':'lines-case')}
  if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on?'visible':'none');
  try{map.setTerrain(on&&state.terrain?{source:'dem',exaggeration:1}:null)}catch(e){}
  rebuildStatic(300)}
 function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('#d3').setAttribute('aria-pressed',on);
  if(!ready)return;
  if(on){apply3d(true);
-  const z=map.getZoom(),o={pitch:68,bearing:map.getBearing()||-15,zoom:z<14?14.6:z};animate?map.easeTo({...o,duration:900}):map.jumpTo(o);
+  const z=map.getZoom(),o={pitch:68,bearing:map.getBearing()||-15,zoom:z<14?14.6:z};if(z<10)o.center=[121.5170,25.0478];animate?map.easeTo({...o,duration:900}):map.jumpTo(o);
   if(!online)toast('目前無法載入街道圖磚，3D 建築要在可連上 OpenFreeMap 的網站上才看得到')}
  else{apply3d(false);map.easeTo({pitch:0,bearing:0,duration:700})}}
 $('#d3').onclick=()=>set3d(!state.is3d);
-// See-through: underground trains are semi-transparent by default; when enabled they become solid and underground lines are darkened
-// Underground mode (modelled on Mini Tokyo 3D): base map, buildings, at-grade and elevated structures fade; underground tracks and trains become solid
-const OWN=new Set(['lines-case','lines-el','lines','lines-ug','stations','stations-mrt','sel','trains','lbl1','lbl2','lbl3','rail3d']);
+
+const OWN=new Set(['night','lines-case','lines-el','lines','lines-ug','stations','stations-mrt','dots','lbl1','lbl2','lbl3','rail3d']);
 const OPK={fill:['fill-opacity'],line:['line-opacity'],'fill-extrusion':['fill-extrusion-opacity'],symbol:['text-opacity','icon-opacity'],raster:['raster-opacity'],hillshade:[],circle:['circle-opacity']};
 const XRSAVE=new Map();
 function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;for(const k of OPK[L.type]||[]){
@@ -462,12 +473,11 @@ function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))con
  for(const id of['lines','lines-el','lines-case','stations','stations-mrt'])if(map.getLayer(id)){const k=map.getLayer(id).type==='circle'?'circle-opacity':'line-opacity';
   if(on){if(!XRSAVE.has(id+'|'+k))XRSAVE.set(id+'|'+k,map.getPaintProperty(id,k)??1);map.setPaintProperty(id,k,.3)}else if(XRSAVE.has(id+'|'+k)){map.setPaintProperty(id,k,XRSAVE.get(id+'|'+k));XRSAVE.delete(id+'|'+k)}}}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
- if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}map.triggerRepaint()}
-// Terrain: always on (in 3D mode hillsides, piers and tunnel portals follow the real terrain)
+ if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d);applyRoads3d(state.is3d)}map.triggerRepaint()}
+
 $('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下模式：地面變淡，地下的軌道與列車改為實色':'回到地面模式')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
 
-// ---------- Interface ----------
 const ICON={play:'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>',pause:'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>'};
 const setPlay=()=>{$('#play').innerHTML=state.play?ICON.pause:ICON.play;$('#play').setAttribute('aria-label',state.play?'暫停':'播放')};
 setPlay();
@@ -486,7 +496,10 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
  if(e.code==='Space'){e.preventDefault();state.play=!state.play;setPlay()}if(e.key==='Escape')closeCard()});
 
 const card=$('#card');
-// ── Follow camera (approach based on Mini Tokyo 3D, MIT licence © Akihiko Kusanagi) ──
+
+{const hdr=$('.top'),bar=$('.bar'),st=document.documentElement.style,setH=()=>{st.setProperty('--hdr',Math.round(hdr.getBoundingClientRect().bottom+10)+'px');st.setProperty('--bar',Math.round(innerHeight-bar.getBoundingClientRect().top+10)+'px')};
+ setH();const ro=new ResizeObserver(setH);ro.observe(hdr);ro.observe(bar);addEventListener('resize',setH)}
+
 const FMODES=[['off','不跟車'],['position','跟車（自由視角）'],['back','車後'],['front','車前'],['topback','車後上方'],['topfront','車前上方'],['heli','直升機環繞'],['drone','空拍機'],['bird','自動運鏡']];
 const CAM={bear:0,bird:null};
 function setFollow(m){const f=$('#fm');
@@ -494,12 +507,12 @@ function setFollow(m){const f=$('#fm');
  state.follow=true;state.fm=m;store.set('railfm',m);if(f)f.value=m;
  if(m!=='position'&&!state.is3d)set3d(true,false);
  CAM.bear=map.getBearing();CAM.bird=null;CAM.t0=performance.now();CAM.b0=map.getBearing()}
-// The train's current position and heading (degrees, north = 0, clockwise)
+
 function trainPose(T,t){const w=where(T,t);if(!w)return null;let g,x;
  if(w.at<0){g=hopGeom(T,w.next-1);x=w.f*g.len}
  else{const k=w.at;if(k<T.stops.length-1){g=hopGeom(T,k);x=0}else if(k>0){g=hopGeom(T,k-1);x=g.len}else return{p:w.p,b:null}}
  const d=dirAt(g,Math.min(Math.max(x,.002),g.len-.002));return{p:w.p,b:Math.atan2(d[0],d[1])*180/Math.PI}}
-// Smooth random curve (for the automatic camera): a new target every a–a+b ms, cosine interpolation
+
 function wander(o,now,lo,hi,a,b){if(!o.t1||now>=o.t1){o.v0=o.v1??(lo+Math.random()*(hi-lo));o.v1=lo+Math.random()*(hi-lo);o.t0=now;o.t1=now+a+Math.random()*b}
  const u=(now-o.t0)/(o.t1-o.t0),k=(1-Math.cos(Math.PI*Math.min(1,u)))/2;return o.v0+(o.v1-o.v0)*k}
 const angLerp=(a,b,f)=>a+(((b-a)%360+540)%360-180)*f;
@@ -515,9 +528,9 @@ function followCam(now,dt){if(!state.follow||state.sel==null||!ready)return;cons
  else{CAM.bird||={z:{},b:{},p:{}};o={zoom:wander(CAM.bird.z,now,15.5,19,30000,10000),bearing:wander(CAM.bird.b,now,-180,180,40000,10000),pitch:wander(CAM.bird.p,now,45,78,20000,10000)}}
  const z=map.getZoom(),pz=map.getPitch(),k=1-Math.pow(1-.06,dt*60);
  map.jumpTo({center:c,zoom:z+(o.zoom-z)*k,pitch:pz+(o.pitch-pz)*k,bearing:angLerp(map.getBearing(),o.bearing,m==='heli'||m==='drone'||m==='bird'?1:.5)})}
-function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;if(ready)map.setFilter('sel',['==',['get','id'],-1])}
+function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;AIR&&AIR.deselect()}
 
-function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
+function openTrip(id){AIR&&AIR.deselect();const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(T.c)}"></span>
   <h2>${esc(title(T))}</h2><p>${esc(lineName(T))} · ${esc(dirName(T))}${T.sub?' · '+esc(T.sub):''}</p>
   <button class="x" aria-label="關閉">×</button></div>
@@ -526,18 +539,17 @@ function openTrip(id){const T=TRIPS[id];state.sel=id;state.st=null;state.follow=
   <ol class="list" style="--c:${esc(T.c)}">${T.stops.map((s,k)=>`<li data-k="${k}"><i></i><span>${esc(NET.stations[s.i].name)}</span><time>${fmt(k===0?s.d:s.a)}</time></li>`).join('')}</ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;
  const f=$('#fm');f.value=state.follow?state.fm:'off';f.onchange=()=>setFollow(f.value);
- map.setFilter('sel',['==',['get','id'],id]);tickCard()}
+ tickCard()}
 
-function openStation(si){const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
+function openStation(si){AIR&&AIR.deselect();const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(S.c)}"></span>
   <h2>${esc(S.name)}${S.sys==='mrt'?'':'站'}</h2><p>${SYSN[S.sys]}</p><button class="x" aria-label="關閉">×</button></div>
   <div class="st"><span>即將發車</span><span style="color:var(--mute);font-size:13px">往後 90 分鐘</span></div><ol class="list" id="brd"></ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;tickCard()}
 
-// Vehicle info: rolling stock, formation, train number, origin/destination, live speed, next stop, progress
 const TYPEN={thsr:'高鐵 700T',emu3000:'EMU3000 城際電聯車',puyuma:'普悠瑪（TEMU2000）',taroko:'太魯閣（TEMU1000）',pp:'推拉式自強號',tze:'自強號電聯車',chu:'莒光號（機車頭牽引）',fu:'復興號（機車頭牽引）',local:'區間車電聯車',
  mrt:'高運量電聯車',wenhu:'中運量電聯車（文湖線）',circ:'中運量電聯車（環狀線）',krtc:'高雄捷運電聯車',lrt:'輕軌列車',tymc:'機場捷運電聯車',tmrt:'台中捷運電聯車',sanying:'三鶯線電聯車'};
-// Metro trains have no train numbers (TDX metro timetables only list departure times): show which run of the day it is for the same line, direction and terminus instead
+
 function runNo(T){if(T._run)return T._run;const same=TRIPS.filter(x=>x.ln===T.ln&&x.dir===T.dir&&x.term===T.term).sort((a,b)=>a.start-b.start);
  return T._run=`往${T.term} 今日第 ${same.indexOf(T)+1} 班（共 ${same.length} 班）`}
 function vehInfo(T){const el=$('#veh');if(!el)return;const t=state.t,w=where(T,t),S=T.stops,nm=k=>NET.stations[S[k].i].name,C=consist(T),ty=typeOf(T);
@@ -547,7 +559,7 @@ function vehInfo(T){const el=$('#veh');if(!el)return;const t=state.t,w=where(T,t
   [T.num?'車次':'班次',T.num?T.num+' 次':(T.kind&&T.kind!=='捷運'?T.kind+' · ':'')+runNo(T)],['起訖',`${T.orig} ${fmt(T.start)} → ${T.term} ${fmt(T.end)}`],
   ['速度',!w?'—':w.at>=0?'停靠中':`約 ${v} 公里／時`],['下一站',!w?'—':w.at>=0&&w.at<S.length-1?`${nm(w.at+1)} ${fmt(S[w.at+1].a)} 到`:w.at<0?`${nm(k)} ${fmt(S[k].a)} 到`:'終點'],
   ['進度',`第 ${Math.min(S.length,Math.max(1,done))}／${S.length} 站`]];
- el.innerHTML=rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}
+ const h=rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');if(el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}}
 function tickCard(){
  if(state.sel!=null){const T=TRIPS[state.sel],t=tAdj(T,state.t),w=where(T,state.t),st=$('#stat');if(!st)return;
   const S=T.stops,nm=k=>NET.stations[S[k].i].name;vehInfo(T);
@@ -557,8 +569,11 @@ function tickCard(){
   const nx=w?w.next:(t<T.start?0:S.length-1);
   card.querySelectorAll('.list li').forEach(li=>{const k=+li.dataset.k;
    li.classList.toggle('past',S[k].d<t&&k!==nx);li.classList.toggle('cur',!!w&&k===nx)});
-  if(nx!==state.lastNext){state.lastNext=nx;const li=card.querySelector(`.list li[data-k="${nx}"]`);if(li)li.scrollIntoView({block:'nearest'})}
+  if(nx!==state.lastNext){state.lastNext=nx;const li=card.querySelector(`.list li[data-k="${nx}"]`),L=li&&li.parentElement;
+   if(L){const a=li.offsetTop-L.offsetTop,b=a+li.offsetHeight;if(a<L.scrollTop)L.scrollTop=a;else if(b>L.scrollTop+L.clientHeight)L.scrollTop=b-L.clientHeight}}
  }else if(state.st){const b=$('#brd');if(!b)return;const {name,sys}=state.st,rows=[];
+
+  const bk=name+'|'+sys+'|'+Math.floor(state.t);if(b.dataset.k===bk)return;b.dataset.k=bk;
   for(const T of TRIPS){if(T.sys!==sys)continue;const t=tAdj(T,state.t);if(T.start>t+90||T.end<t)continue;
    T.stops.forEach((s,k)=>{if(k<T.stops.length-1&&s.d>=t&&s.d<=t+90&&NET.stations[s.i].name===name)rows.push({T,d:s.d,m:s.d-t})})}
   rows.sort((a,b)=>a.m-b.m);
@@ -566,9 +581,6 @@ function tickCard(){
    :'<li class="empty">接下來 90 分鐘沒有班次</li>';
   b.querySelectorAll('li[data-id]').forEach(li=>{li.style.cursor='pointer';li.onclick=()=>openTrip(+li.dataset.id)})}}
 
-// ---------- 3D trains and viaducts ----------
-// Car appearance: by rolling stock type, sets car count, length, width, nose shape (p streamlined / m medium / b flat; the number is nose length in metres) and livery
-// Liveries are illustrative colours, not official colour specifications
 const LIVS={
  thsr:['#f2f2ef','#e2621b','#f2f2ef'],emu3000:['#f1f2f0','#e8762c','#e2e4e3'],puyuma:['#f3f3f1','#c8232c','#e4e4e4'],
  taroko:['#f3f3f1','#d04a1f','#e4e4e4'],pp:['#e9e7e0','#e0752a','#d9d7d0'],tze:['#ecebe6','#e07a2e','#d9d9d4'],
@@ -589,7 +601,7 @@ const TIP={p:.2,m:.45,b:.75};
 function typeOf(T){if(T.sys==='thsr')return'thsr';
  if(T.sys==='tra'){const v=T.vt||T.kind;return/3000/.test(v)?'emu3000':/普悠瑪/.test(v)?'puyuma':/太魯閣/.test(v)?'taroko':/推拉/.test(v)?'pp':/自強/.test(v)?'tze':/莒光/.test(v)?'chu':/復興/.test(v)?'fu':'local'}
  const nm=lineName(T);return/文湖/.test(nm)?'wenhu':/輕軌/.test(nm)?'lrt':/環狀/.test(nm)?'circ':/三鶯/.test(nm)?'sanying':/機場/.test(nm)?'tymc':/台中|臺中/.test(nm)?'tmrt':/高雄/.test(nm)?'krtc':'mrt'}
-// Formation: each car is {L length, liv livery, front front nose, rear rear nose}; car 0 is at the front
+
 function consist(T){if(T.cs)return T.cs;const t=TYPES[typeOf(T)],cars=[];
  for(let i=0;i<t.n;i++){const isLoco=(t.loco&&i===0)||(t.loco==='both'&&i===t.n-1);
   cars.push(isLoco?{L:17,liv:'loco',w:t.w,front:i===0?['b',1.2]:null,rear:i===t.n-1?['b',1.2]:null,H:t.H+.2}
@@ -597,7 +609,7 @@ function consist(T){if(T.cs)return T.cs;const t=TYPES[typeOf(T)],cars=[];
  const tot=(cars.reduce((a,c)=>a+c.L,0)+cars.length-1)/1000;return T.cs={cars,tot}}
 const M2LAT=1/110574;
 function subLine(g,s0,s1){const out=[pointAt(g,s0)],i1=idxAt(g,s1);for(let i=idxAt(g,s0);i<i1;i++)if(g.cum[i]>s0&&g.cum[i]<s1)out.push(g.co[i]);out.push(pointAt(g,s1));return out}
-// Offset left and right from the centre line to make an outline that bends with curves; widths is the width at each point
+
 function ribbonW(pts,dirs,widths){const L=[],R=[];
  pts.forEach((p,j)=>{const cl=Math.cos(p[1]*Math.PI/180),[dx,dy]=dirs[j],hw=widths[j]/2,ox=-dy*hw*M2LAT/cl,oy=dx*hw*M2LAT;
   L.push([p[0]+ox,p[1]+oy]);R.push([p[0]-ox,p[1]-oy])});
@@ -606,28 +618,25 @@ function dirAt(g,s){const a=pointAt(g,Math.max(0,s-.001)),b=pointAt(g,Math.min(g
  let dx=(b[0]-a[0])*cl,dy=b[1]-a[1];const l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]}
 function ribbon(pts,w){const n=pts.length;return ribbonW(pts,pts.map((p,j)=>{const a=pts[Math.max(0,j-1)],b=pts[Math.min(n-1,j+1)],cl=Math.cos(p[1]*Math.PI/180);
  let dx=(b[0]-a[0])*cl,dy=b[1]-a[1];const l=Math.hypot(dx,dy)||1;return[dx/l,dy/l]}),pts.map(()=>w))}
-// Car outline: noses (tapered) can be added at either end; the body bends along the track
+
 function carRing(g,s0,s1,w,front,rear){const S=[],len=s1-s0,ease=t=>1-(1-t)**2;
  const nl=n=>n?Math.min(n[1]/1000,len*.4):0,lr=nl(rear),lf=nl(front);
  if(rear){const tip=TIP[rear[0]];for(const t of[0,.35,.7,1])S.push([s0+t*lr,tip+(1-tip)*ease(t)])}else S.push([s0,1]);
  const a=s0+lr,b=s1-lf;for(let i=idxAt(g,a);i<g.cum.length&&g.cum[i]<b;i++)if(g.cum[i]>a)S.push([g.cum[i],1]);
  if(front){const tip=TIP[front[0]];for(const t of[1,.7,.35,0])S.push([s1-t*lf,tip+(1-tip)*ease(t)])}else S.push([s1,1]);
  return ribbonW(S.map(x=>pointAt(g,x[0])),S.map(x=>dirAt(g,x[0])),S.map(x=>x[1]*w))}
-// ======================================================================
-// 3D structures and trains: a WebGL custom layer drawing real triangle meshes
-// The map's built-in extrusions can only have flat tops, so ramps always become steps; every mesh vertex has its own height, so ramps are continuous slopes
-// ======================================================================
+
 const widthOf=sys=>sys==='thsr'?12:sys==='mrt'?8:9;
 const hex=h=>{const n=parseInt(h.slice(1),16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]};
 const LIGHT=(()=>{const v=[-.35,.55,.76],l=Math.hypot(...v);return v.map(x=>x/l)})();
 const MERC=(lng,lat)=>[(lng+180)/360,(180-180/Math.PI*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)))/360];
-const MPU=lat=>1/(40075016.686*Math.cos(lat*Math.PI/180)); // How many Mercator units one metre is
-let ORG=MERC(121,23.7); // Use the centre of Taiwan as the origin, to avoid jitter from 32-bit float precision
-// Terrain height: sample every 20 m along the line, fill unreadable points from their neighbours, then smooth over 60 m to avoid jaggies
-// MapLibre returns heights relative to the ground at the screen centre, so store absolute heights and subtract that once when drawing
+const MPU=lat=>1/(40075016.686*Math.cos(lat*Math.PI/180));
+let ORG=MERC(121,23.7);
+
 let EV=0,elevMiss=false;
 const terrainOn=()=>state.terrain&&state.is3d&&online&&ready;
-const camElev=()=>{try{return map.transform&&map.transform.elevation||0}catch(e){return 0}};
+const camElev=()=>{if(isMB())return 0;
+ try{return map.transform&&map.transform.elevation||0}catch(e){return 0}};
 function eprof(g){if(!terrainOn())return null;if(g._ev===EV)return g._ep;
  const n=Math.max(2,Math.ceil(g.len/.02)+1),e=new Array(n),ce=camElev();let any=false;
  for(let i=0;i<n;i++){let v=null;try{v=map.queryTerrainElevation(pointAt(g,g.len*i/(n-1)))}catch(x){}
@@ -637,15 +646,14 @@ function eprof(g){if(!terrainOn())return null;if(g._ev===EV)return g._ep;
  for(let j=last+1;j<n;j++)e[j]=e[last];
  const sm=e.map((_,i)=>{let t=0,c=0;for(let k=Math.max(0,i-3);k<=Math.min(n-1,i+3);k++){t+=e[k];c++}return t/c});
  g._ev=EV;g._ep=sm;return sm}
-// With terrain on, the hillside the map shows (a different terrain dataset) may be a few metres lower than our ground: piers and retaining walls extend down to the map's ground so nothing floats
+
 function gapAt(g,x){if(TERR||!g.gz||!terrainOn())return 0;let q=null;try{q=map.queryTerrainElevation(pointAt(g,x))}catch(e){}
  if(q==null||!isFinite(q)){elevMiss=true;return 0}return Math.min(0,Math.max(-40,q+camElev()-eAt(g,x)))}
-// Terrain height: use the track's ground elevation from the data when present (the same source as trains, tracks and decks); query the map only when it is missing
-// How far our ground elevation differs from the map's terrain: one point every 20 m, smoothed over 200 m each way. Follows the map's hillsides overall while keeping a smooth shape
-function gzOff(g){if(TERR)return null; // Self-hosted terrain uses the same tiles as the data, so no alignment is needed (aligning while the map is still on low-resolution tiles would introduce an offset)
+
+function gzOff(g){if(TERR)return null;
  if(g._ov===EV)return g._op;const n=Math.max(2,Math.ceil(g.len/.02)+1),d=new Array(n);let any=false;
  for(let i=0;i<n;i++){const s=g.len*i/(n-1),j=idxAt(g,s),f=fracAt(g,j,s),z=g.gz[j-1]+(g.gz[j]-g.gz[j-1])*f;let q=null;
-  try{q=map.queryTerrainElevation(pointAt(g,s))}catch(e){}if(q==null||!isFinite(q)){d[i]=null;elevMiss=true}else{d[i]=q+camElev()-z;any=true}}  // queryTerrainElevation returns height relative to the screen centre; add camElev back to get elevation above sea level
+  try{q=map.queryTerrainElevation(pointAt(g,s))}catch(e){}if(q==null||!isFinite(q)){d[i]=null;elevMiss=true}else{d[i]=q+camElev()-z;any=true}}
  if(!any){g._ov=EV;g._op=null;return null}
  let last=-1;for(let i=0;i<n;i++)if(d[i]!=null){if(last<0)for(let j=0;j<i;j++)d[j]=d[i];else for(let j=last+1;j<i;j++)d[j]=d[last]+(d[i]-d[last])*(j-last)/(i-last);last=i}
  for(let j=last+1;j<n;j++)d[j]=d[last];
@@ -653,11 +661,10 @@ function gzOff(g){if(TERR)return null; // Self-hosted terrain uses the same tile
  g._ov=EV;g._op=sm;return sm}
 function eAt(g,s){if(g.gz&&terrainOn()){const i=idxAt(g,s),f=fracAt(g,i,s),o=gzOff(g);let off=0;
   if(o){const u=Math.max(0,Math.min(1,s/g.len))*(o.length-1),k=Math.floor(u),t=u-k;off=k>=o.length-1?o[o.length-1]:o[k]*(1-t)+o[k+1]*t}
-  return g.gz[i-1]+(g.gz[i]-g.gz[i-1])*f+off} // Elevation above sea level (absolute, like eprof)
+  return g.gz[i-1]+(g.gz[i]-g.gz[i-1])*f+off}
  const p=eprof(g);if(!p)return 0;const f=Math.max(0,Math.min(1,s/g.len))*(p.length-1),i=Math.floor(f),t=f-i;
  return i>=p.length-1?p[p.length-1]:p[i]*(1-t)+p[i+1]*t}
-// Mesh builder: 6 numbers per vertex (position xyz, colour rgb); shading is baked into the colour
-// Performance: write straight into a growable Float32Array (no plain arrays, no new array per vertex), reducing garbage-collection stutter
+
 class MB{constructor(cap=1<<15){this.b=new Float32Array(cap);this.n=0}
  v(lng,lat,alt){const x=(lng+180)/360,y=(180-180/Math.PI*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)))/360;return[x-ORG[0],y-ORG[1],alt/(40075016.686*Math.cos(lat*Math.PI/180))]}
  quad(p,q,r,s,c){const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=s[0]-p[0],vy=s[1]-p[1],vz=s[2]-p[2];
@@ -672,29 +679,30 @@ class MB{constructor(cap=1<<15){this.b=new Float32Array(cap);this.n=0}
   B[i++]=r[0];B[i++]=r[1];B[i++]=r[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;
   B[i++]=s[0];B[i++]=s[1];B[i++]=s[2];B[i++]=r0;B[i++]=g0;B[i++]=b0;this.n=i}
  add(arr){if(this.n+arr.length>this.b.length){const nb=new Float32Array(Math.max(this.b.length*2,this.n+arr.length));nb.set(this.b);this.b=nb}this.b.set(arr,this.n);this.n+=arr.length}
+ pj(lng,lat){const x=(lng+180)/360,y=(180-180/Math.PI*Math.log(Math.tan(Math.PI/4+lat*Math.PI/360)))/360;return[x-ORG[0],y-ORG[1],40075016.686*Math.cos(lat*Math.PI/180)]}
  get f32(){return this.b.subarray(0,this.n)}}
-// Direction along the line; at both ends of a segment use the station's shared direction instead (blended within 20 m), so adjacent segments' edges line up exactly at stations
+const PZ=(P,alt)=>[P[0],P[1],alt/P[2]];
+
 function dirS(g,s){const d=dirAt(g,s);
  const mix=(t,w)=>{const x=d[0]*(1-w)+t[0]*w,y=d[1]*(1-w)+t[1]*w,l=Math.hypot(x,y)||1;return[x/l,y/l]};
  if(g.t0&&s<.02)return mix(g.t0,1-s/.02);if(g.t1&&s>g.len-.02)return mix(g.t1,1-(g.len-s)/.02);return d}
-// Sweep: along the track from s0 to s1, build a continuous solid from each sample point's left/right offsets (m) and bottom/top heights (m)
-// opt: S sample points, o0/o1 left/right offset functions, levels height layers [[bottom,top,colour],…], base base-height function, top/caps whether to close the top and ends
+
 function sweep(mb,g,S,opt){const n=S.length;if(n<2)return;
  const P=S.map(s=>{const c=pointAt(g,s),[dx,dy]=dirS(g,s),cl=Math.cos(c[1]*Math.PI/180),E=eAt(g,s),b=opt.base?opt.base(s):0;
   const o0=opt.o0(s),o1=opt.o1(s);
-  return{s,L:[c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT],R:[c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT],z:E+b}});
- // A layer's bottom and top can be fixed values or functions of position (for example filling from the ground all the way up to the deck)
+  const L=[c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT],R=[c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT];return{s,L,R,pL:mb.pj(L[0],L[1]),pR:mb.pj(R[0],R[1]),z:E+b}});
+
  const lv=opt.levels,val=(v,s)=>typeof v==='function'?v(s):v;
  lv.forEach(([a0,b0,col0],li)=>{const col=col0||opt.color,C=typeof col==='function'?null:col;
   for(let i=0;i<n-1;i++){const p=P[i],q=P[i+1],cc=C||col(S[i]),ap=val(a0,p.s),bp=val(b0,p.s),aq=val(a0,q.s),bq=val(b0,q.s);
-   const Lb0=mb.v(p.L[0],p.L[1],p.z+ap),Lt0=mb.v(p.L[0],p.L[1],p.z+bp),Lb1=mb.v(q.L[0],q.L[1],q.z+aq),Lt1=mb.v(q.L[0],q.L[1],q.z+bq);
-   const Rb0=mb.v(p.R[0],p.R[1],p.z+ap),Rt0=mb.v(p.R[0],p.R[1],p.z+bp),Rb1=mb.v(q.R[0],q.R[1],q.z+aq),Rt1=mb.v(q.R[0],q.R[1],q.z+bq);
+   const Lb0=PZ(p.pL,p.z+ap),Lt0=PZ(p.pL,p.z+bp),Lb1=PZ(q.pL,q.z+aq),Lt1=PZ(q.pL,q.z+bq);
+   const Rb0=PZ(p.pR,p.z+ap),Rt0=PZ(p.pR,p.z+bp),Rb1=PZ(q.pR,q.z+aq),Rt1=PZ(q.pR,q.z+bq);
    mb.quad(Lb0,Lb1,Lt1,Lt0,cc);mb.quad(Rb0,Rb1,Rt1,Rt0,cc);
    if(opt.top!==false&&li===lv.length-1)mb.quad(Lt0,Lt1,Rt1,Rt0,cc);
    if(opt.bottom&&li===0)mb.quad(Lb0,Lb1,Rb1,Rb0,cc)}
   if(opt.caps!==false)for(const p of[P[0],P[n-1]]){const cc=C||col(S[0]),a=val(a0,p.s),b=val(b0,p.s);
-   mb.quad(mb.v(p.L[0],p.L[1],p.z+a),mb.v(p.L[0],p.L[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+b),mb.v(p.R[0],p.R[1],p.z+a),cc)}})}
-// Sample points: geometry vertices + ramp subdivisions + merged straight runs (points where neither height nor direction changes can be skipped)
+   mb.quad(PZ(p.pL,p.z+a),PZ(p.pL,p.z+b),PZ(p.pR,p.z+b),PZ(p.pR,p.z+a),cc)}})}
+
 function samples(g,s0,s1,hfun,maxStep){const S=[s0];
  for(let i=idxAt(g,s0);i<g.cum.length&&g.cum[i]<s1;i++)if(g.cum[i]>s0)S.push(g.cum[i]);S.push(s1);
  const out=[S[0]];
@@ -710,14 +718,13 @@ function samples(g,s0,s1,hfun,maxStep){const S=[s0];
 function runs(g,pred){const r=[];let a=null;
  for(let i=0;i<g.hv.length;i++){const on=pred(i);if(on&&a===null)a=i;if((!on||i===g.hv.length-1)&&a!==null){r.push([g.cum[Math.max(0,a-1)],g.cum[on?i:Math.min(g.hv.length-1,i)]]);a=null}}
  return r}
-// Track: double track, 2.1 m either side; ballast (slab track on viaducts) + two rails
+
 const TRACK=2.1,gauge=sys=>sys==='tra'?1.067:1.435,RAILTOP=.48;
-// ---------- Real tracks (OpenStreetMap, every track and station track separate) ----------
-// The track file is split into small tiles; at street level only the tiles near the view are loaded
-const KX=111.32*Math.cos(23.7*Math.PI/180),KY=110.57; // Lat/lon → km (around Taiwan)
+
+const KX=111.32*Math.cos(23.7*Math.PI/180),KY=110.57;
 const TRK={idx:null,tiles:new Map(),loading:new Set(),ways:[],grid:new Map(),ends:new Map()};
 const endKey=p=>Math.round(p[0]*1e5)+','+Math.round(p[1]*1e5);
-// Grid index of line vertices: a track needs to know how high the line next to it is (viaduct, ramp) to match the deck and the trains
+
 const RGRID=new Map();
 function buildRouteGrid(){RGRID.clear();NET.segs.forEach((s,si)=>{const g=segGeo(s);
  g.co.forEach((p,i)=>{const k=Math.floor(p[0]*1e3)+','+Math.floor(p[1]*1e3);if(!RGRID.has(k))RGRID.set(k,[]);RGRID.get(k).push([si,i])})})}
@@ -730,10 +737,10 @@ function needTiles(){if(!TRK.idx||!ready||map.getZoom()<13.2)return;const B=map.
  for(let x=Math.floor((B.getWest()-ex)/T);x<=Math.floor((B.getEast()+ex)/T);x++)for(let y=Math.floor((B.getSouth()-ey)/T);y<=Math.floor((B.getNorth()+ey)/T);y++){
   const k=x+'_'+y;if(!have.has(k)||TRK.tiles.has(k)||TRK.loading.has(k))continue;TRK.loading.add(k);
   fetch('data/tracks/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{TRK.loading.delete(k);TRK.tiles.set(k,true);if(j)addTrackWays(j.w);rebuildStatic(80,false)}).catch(()=>TRK.loading.delete(k))}}
-// For each track: decode coordinates → set height from the adjacent line → add to the grid index (used to choose which track a train snaps to)
+
 function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
   if(co.length<2)continue;const g=prep(co,null),n=co.length;let nearCnt=0;
-  if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}} // Height computed when fetching data (0.1 m units)
+  if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}}
   else for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
    const r=nearRoute(co[i]),rh=r?r.g.hv[r.i]:0;if(r&&r.d<15)nearCnt++;
    g.hv[i]=st==='e'||st==='k'?(r&&rh>1?rh:LEV[st]):(r&&r.d<15?rh:0)}
@@ -746,11 +753,10 @@ function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd,gd] of list){const co=
   for(let i=1;i<n;i++){const a=co[i-1],b=co[i],ax=a[0]*KX,ay=a[1]*KY,bx=b[0]*KX,by=b[1]*KY,L=Math.hypot(bx-ax,by-ay);if(!L)continue;
    const k=Math.floor((ax+bx)/.2)+','+Math.floor((ay+by)/.2);if(!TRK.grid.has(k))TRK.grid.set(k,[]);TRK.grid.get(k).push([ax,ay,bx,by,(bx-ax)/L,(by-ay)/L,W.id,ty,g.hv[i-1],g.hv[i]])}}}
 const sysTy={tra:'r',thsr:'h',mrt:'m'};
-// Tracks near a point that run parallel to the direction of travel; returns their lateral positions relative to the line centre (m, left positive)
-// Elevated tracks to the left and right of a point (lateral position, height), used to join adjacent viaduct decks into one
+
 function elevNeighbors(p,d,ty,myId){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.floor(y/.1),nx=-d[1],ny=d[0];let L=null,R=null;
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const q of TRK.grid.get((cx+i)+','+(cy+j))||[]){
-  if(q[6]===myId||q[7]!==ty||Math.abs(q[4]*d[0]+q[5]*d[1])<.97||TRK.ways[q[6]]?.st==='u')continue; // Tracks inside tunnels do not count (the deck does not extend towards the tunnel)
+  if(q[6]===myId||q[7]!==ty||Math.abs(q[4]*d[0]+q[5]*d[1])<.97||TRK.ways[q[6]]?.st==='u')continue;
   const dx=q[2]-q[0],dy=q[3]-q[1],L2=dx*dx+dy*dy,t=((x-q[0])*dx+(y-q[1])*dy)/L2;if(t<0||t>1)continue;
   const o=((q[0]+dx*t-x)*nx+(q[1]+dy*t-y)*ny)*1000,h=q[8]+(q[9]-q[8])*t;if(Math.abs(o)<1||Math.abs(o)>14)continue;
   if(o>0&&(L==null||o<L.o))L={o,h};if(o<0&&(R==null||o>R.o))R={o,h}}
@@ -761,18 +767,12 @@ function tracksAt(p,d,ty){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.
   const dx=q[2]-q[0],dy=q[3]-q[1],L2=dx*dx+dy*dy,t=((x-q[0])*dx+(y-q[1])*dy)/L2;if(t<-.02||t>1.02)continue;
   const o=((q[0]+dx*t-x)*nx+(q[1]+dy*t-y)*ny)*1000;if(Math.abs(o)<12)out.push(o)}
  return out}
-// Tunnel portals (computed per track): placed at the start/end points of official/OSM tunnels (TRA and HSR use the NLSC bridge and tunnel data, metro uses OSM tunnel tags),
-// i.e. the end of a tunnel track where the other tracks meeting at that point are not tunnels.
-// Not found by rail height: the terrain model is a ~30 m grid that flattens steep slopes; where a viaduct runs straight into a hillside the model ground is often several metres below the real slope, so a height test would pick the wrong spot
-// Tunnel tracks are always drawn as underground (semi-transparent); where the terrain model is too low to cover the tunnel, cover soil is added (see buildStatic)
+
 function portalsOf(W){if(W._pt)return W._pt;const g=W.g,n=g.hv.length,out=[];
  if(W.st==='u')for(const e of[0,1]){const p=e?g.co[n-1]:g.co[0],nb=(TRK.ends.get(endKey(p))||[]).filter(([V])=>V!==W);
   if(nb.some(([V])=>V.st!=='u'))out.push({inw:e?-1:1,sb:e?g.len:0,p})}
  W.ugd=g.hv.map(v=>W.st==='u'||(v<-2&&W.st!=='e'));return W._pt=out}
-// Portals of parallel tracks are merged into one (a real double-track tunnel has a single portal):
-// in OSM the two tracks' tunnel starts are often staggered by tens of metres; drawn separately, the portal and cover soil of the track that enters first would sit in front of the other track's viaduct deck (it looks like a wall).
-// Portals entering in the same direction, within 14 m laterally and 40 m along the line, form one group; the portal goes at the outermost one;
-// for the other tracks, the short stretch from the merged portal to their own tunnel start (originally viaduct or at grade) becomes tunnel: no deck or piers, track drawn as underground, cover soil on top (W.cov)
+
 let PGRP=null,PGRPn=-1;
 function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.length;
  for(const W of TRK.ways){W.cov=null;W.covC=null}
@@ -784,51 +784,158 @@ function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.le
   if(Math.abs(o)<=14&&Math.abs(al)<=40)par[f(j)]=f(i)}});
  const G=new Map();all.forEach((P,i)=>{const r=f(i);if(!G.has(r))G.set(r,[]);G.get(r).push(P)});
  PGRP=[];for(const mem of G.values()){
-  const F=mem.reduce((x,y)=>{const [dx,dy]=M(x,y);return dx*x.din[0]+dy*x.din[1]<0?y:x}); // The outermost one (furthest along the entry direction)
+  const F=mem.reduce((x,y)=>{const [dx,dy]=M(x,y);return dx*x.din[0]+dy*x.din[1]<0?y:x});
   const nx=-F.din[1],ny=F.din[0];let lo=0,hi=0;
   for(const P of mem){const [dx,dy]=M(F,P),o=(dx*nx+dy*ny)*(F.inw),al=dx*F.din[0]+dy*F.din[1];lo=Math.min(lo,o);hi=Math.max(hi,o);
    if(P===F||al<1)continue;
-   // This track from the merged portal to its own tunnel start: measure al metres outward along the non-tunnel track attached at the tunnel start
+
    for(const [V,ve] of TRK.ends.get(endKey(P.p))||[]){if(V===P.W||V.st==='u')continue;const L=Math.min(V.g.len,al/1000+.001);
     (V.cov||(V.cov=[])).push(ve?[V.g.len-L,V.g.len]:[0,L]);(V.covC||(V.covC=[])).push(ve?[V.g.len-L+.002,V.g.len]:[0,L-.002]);break}}
   PGRP.push({F,lo,hi,mem})}
  return PGRP}
-// Interval subtraction: remove the intervals in C from R (an array of [start, end])
+
 const cutRanges=(R,C)=>{if(!C||!C.length)return R;let out=R;for(const [c0,c1] of C){const nx=[];for(const [a,b] of out){if(c1<=a||c0>=b){nx.push([a,b]);continue}if(c0>a)nx.push([a,c0]);if(c1<b)nx.push([c1,b])}out=nx}return out.filter(([a,b])=>b-a>1e-4)};
-// Static structures: build only the viaducts (deck + box girder + piers), tracks and tunnel portals near the view; rebuilt after the map moves
-function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
- if(!ready||map.getZoom()<13.2){BUILT=null;R3.upload('st',mb.f32);R3.upload('stu',mu.f32);return}
- needTiles();
+
+const RD3={lane:3.3,laneZoom:15.5,
+ dash:[4,6],
+ line:.10,
+ dbl:.10,
+ edge:.15,
+ stop:.40,
+ stopGap:2.5,
+ noChange:30,
+ bars:{len:4,w:.4,gap:.6},
+ zebra:{len:4,line:.1,w:.4,gap:.4},
+ arrow:{len:5,w:.2,head:1.2,headW:.75,r:.8,tip:4,again:30},
+ z:{line:.04,cross:.045,sym:.05},
+ white:['#f4f4f0','#c9d0d2'],yellow:['#e8b923','#b99a2c']};
+const ROAD={idx:null,tiles:new Map(),loading:new Set(),ways:[]};
+async function loadRoadIndex(){try{const r=await fetch('data/roads/index.json',{cache:'no-cache'});if(r.ok)ROAD.idx=await r.json()}catch(e){}}
+function needRoadTiles(){if(!ROAD.idx||!ready||!state.is3d||map.getZoom()<RD3.laneZoom-.5)return;const B=map.getBounds(),T=ROAD.idx.tile,have=new Set(ROAD.idx.keys);
+ const ex=(B.getEast()-B.getWest())*.5,ey=(B.getNorth()-B.getSouth())*.5;
+ for(let x=Math.floor((B.getWest()-ex)/T);x<=Math.floor((B.getEast()+ex)/T);x++)for(let y=Math.floor((B.getSouth()-ey)/T);y<=Math.floor((B.getNorth()+ey)/T);y++){
+  const k=x+'_'+y;if(!have.has(k)||ROAD.tiles.has(k)||ROAD.loading.has(k))continue;ROAD.loading.add(k);
+  fetch('data/roads/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{ROAD.loading.delete(k);ROAD.tiles.set(k,true);if(j)addRoadWays(j.w);rebuildStatic(80,false)}).catch(()=>ROAD.loading.delete(k))}}
+
+function addRoadWays(list){for(const [c,f,lf,lb,e,hd,gd,tf,tb,mk] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+  if(co.length<2)continue;const g=prep(co,null),n=co.length;if(gd&&gd.length===n)g.gz=gd;
+  const W={c,one:!!(f&1),link:!!(f&2),nopass:!!(f&8),lf:lf<0?null:lf,lb:lb<0?null:lb,tf:tf||null,tb:tb||null,mk:mk||null,g,bb:[180,90,-180,-90],id:ROAD.ways.length};
+  for(const p of co){W.bb[0]=Math.min(W.bb[0],p[0]);W.bb[1]=Math.min(W.bb[1],p[1]);W.bb[2]=Math.max(W.bb[2],p[0]);W.bb[3]=Math.max(W.bb[3],p[1])}
+  ROAD.ways.push(W)}}
+
+function strip(mb,g,s0,s1,o0,o1,z,col){if(s1-s0<1e-6)return;const P=[s0,s1].map(s=>{const c=pointAt(g,s),[dx,dy]=dirS(g,s),cl=Math.cos(c[1]*Math.PI/180);
+  return{L:mb.pj(c[0]-dy*o1*M2LAT/cl,c[1]+dx*o1*M2LAT),R:mb.pj(c[0]-dy*o0*M2LAT/cl,c[1]+dx*o0*M2LAT),Z:eAt(g,s)+z(s)}});
+ mb.quad(PZ(P[0].L,P[0].Z),PZ(P[1].L,P[1].Z),PZ(P[1].R,P[1].Z),PZ(P[0].R,P[0].Z),col)}
+
+const TURNK={through:'S',left:'L',slight_left:'L',sharp_left:'L',right:'R',slight_right:'R',sharp_right:'R',reverse:'U'};
+function roadMarks(W){if(W.M)return W.M;const g=W.g,len=g.len*1e3,M={len,x:[],sig:[],cw:[],stops:[]},m=W.mk||[];
+ for(let i=0;i+2<m.length;i+=3){const s=g.cum[m[i]]*1e3,c=m[i+1],v=m[i+2];if(c===1)M.x.push([s,v/10]);else if(c===2||c===4)M.sig.push([s,v]);else if(c===3)M.cw.push([s,v])}
+ const CL=RD3.bars.len;
+
+ for(const [s,v] of M.sig){const X=M.x.find(([t])=>Math.abs(t-s)<1),r=X?X[1]:0;
+  for(const d of[1,-1]){if(d===1&&v===2||d===-1&&(v===1||W.one))continue;
+   let at=s-d*(r?r+1:0),to=s;const C=M.cw.find(([t])=>d*(t-s)<=.5&&d*(t-at)>=-15);
+   if(C){at=C[0]-d*(CL/2+RD3.stopGap);to=C[0]+d*CL/2}
+   M.stops.push({at,d,to})}}
+ return W.M=M}
+
+function markMesh(mb,W,dk){const g=W.g,k=dk?1:0,L=RD3.lane,lf=W.lf,lb=W.one?0:(W.lb||0),A=RD3.arrow,M=roadMarks(W),len=M.len,K=1e-3;
+ const WH=hex(RD3.white[k]),YE=hex(RD3.yellow[k]),lw=RD3.line/2;
+ const lo=W.one?-lf*L/2:-lf*L,hi=W.one?lf*L/2:lb*L;
+
+ const band=(a,b,o0,o1,col,z)=>{a=Math.max(0,a);b=Math.min(len,b);if(b-a<.01)return;const S=samples(g,a*K,b*K);for(let i=1;i<S.length;i++)strip(mb,g,S[i-1],S[i],o0,o1,()=>z,col)};
+ const P=(s,o,z)=>{const sk=Math.max(0,Math.min(g.len,s*K)),c=pointAt(g,sk),[dx,dy]=dirS(g,sk),cl=Math.cos(c[1]*Math.PI/180);return PZ(mb.pj(c[0]-dy*o*M2LAT/cl,c[1]+dx*o*M2LAT),eAt(g,sk)+z)};
+ const frame=(s0,o0,d,z,col)=>{const T=([u,v])=>P(s0+d*u,o0+d*v,z);return(a,b,c,e)=>mb.quad(T(a),T(b),T(c),T(e||c),col)};
+ const clip=(R,a,b)=>R.map(([x,y])=>[Math.max(x,a),Math.min(y,b)]).filter(([x,y])=>y-x>.01);
+ const solid=(R,off,col,w=lw)=>{for(const [a,b] of R)band(a,b,off-w,off+w,col,RD3.z.line)};
+ const dashed=(R,off,col)=>{const [on,off2]=RD3.dash,p=on+off2;for(const [a,b] of R)for(let x=Math.floor(a/p)*p;x<b;x+=p){const s0=Math.max(a,x),s1=Math.min(b,x+on);if(s1-s0>.3)band(s0,s1,off-lw,off+lw,col,RD3.z.line)}};
+
+ const CL=RD3.bars.len,cuts=[...M.x.map(([s,r])=>[s-r,s+r]),...M.cw.map(([s])=>[s-CL/2-.5,s+CL/2+.5])];
+ const base=cutRanges([[0,len]],cuts);
+ const laneR=d=>cutRanges(base,M.stops.filter(t=>t.d===d).map(t=>d>0?[t.at,Math.max(t.at,t.to)]:[Math.min(t.at,t.to),t.at]));
+
+ const endF=(()=>{const S=M.stops.filter(t=>t.d>0&&t.at>len-80).sort((a,b)=>b.at-a.at)[0];if(S)return S.at;const X=M.x.find(([s])=>s>=len-1);return X?len-X[1]-1:null})();
+ const endB=W.one?null:(()=>{const S=M.stops.filter(t=>t.d<0&&t.at<80).sort((a,b)=>a.at-b.at)[0];if(S)return S.at;const X=M.x.find(([s])=>s<=1);return X?X[1]+1:null})();
+
+ const lanes=(n,edge0,step,d,end,turn)=>{if(n<2)return;let R=laneR(d),Z=null;
+  if(turn&&end!=null){Z=d>0?[end-RD3.noChange,end]:[end,end+RD3.noChange];R=cutRanges(R,[Z])}
+  for(let i=1;i<n;i++){const off=edge0+step*i;dashed(R,off,WH);if(Z)solid(clip(laneR(d),Z[0],Z[1]),off,WH)}};
+ if(W.one)lanes(lf,hi,-L,1,endF,W.tf);else{lanes(lf,0,-L,1,endF,W.tf);lanes(lb,0,L,-1,endB,W.tb)}
+
+ if(!W.one){if(lf>=2||lb>=2||W.nopass){const o=RD3.dbl/2+lw;solid(base,-o,YE);solid(base,o,YE)}else dashed(base,0,YE)}
+
+ if(W.c<=1||W.link){const R=cutRanges([[0,len]],M.x.map(([s,r])=>[s-r,s+r]));const e=RD3.edge/2;solid(R,lo+e+.05,WH,e);solid(R,hi-e-.05,WH,e)}
+
+ for(const t of M.stops){const [a,b]=t.d>0?[t.at-RD3.stop,t.at]:[t.at,t.at+RD3.stop];if(a<0||b>len)continue;
+  const [o0,o1]=W.one?[lo,hi]:t.d>0?[lo,-RD3.dbl/2-RD3.line]:[RD3.dbl/2+RD3.line,hi];band(a,b,o0,o1,WH,RD3.z.sym)}
+
+ for(const [s,v] of M.cw){const near=v===2||M.sig.some(([t])=>Math.abs(t-s)<30)||M.x.some(([t])=>Math.abs(t-s)<30);
+  if(s-CL/2<0||s+CL/2>len)continue;
+  if(near){const B=RD3.bars;for(let o=lo+B.gap/2;o+B.w<=hi;o+=B.w+B.gap)band(s-B.len/2,s+B.len/2,o,o+B.w,WH,RD3.z.cross)}
+  else{const Zb=RD3.zebra,u0=s-Zb.len/2,u1=s+Zb.len/2,Q=frame(0,0,1,RD3.z.cross,WH),per=(Zb.w+Zb.gap)*Math.SQRT2,sw=Zb.w*Math.SQRT2,cl=v=>Math.max(lo,Math.min(hi,v));
+   band(u0,u0+Zb.line,lo,hi,WH,RD3.z.cross);band(u1-Zb.line,u1,lo,hi,WH,RD3.z.cross);
+   const a0=u0+Zb.line,a1=u1-Zb.line,n=8;
+   for(let v0=lo-(a1-a0)-sw;v0<hi;v0+=per)for(let j=0;j<n;j++){const ua=a0+(a1-a0)*j/n,ub=a0+(a1-a0)*(j+1)/n,va=v0+ua-a0,vb=v0+ub-a0;
+    if(Math.max(va,vb)>=hi||Math.min(va,vb)+sw<=lo)continue;Q([ua,cl(va)],[ub,cl(vb)],[ub,cl(vb+sw)],[ua,cl(va+sw)])}}}
+
+ const arrows=(spec,end,d,centre)=>{if(!spec||end==null)return;spec.split('|').forEach((t,j)=>{
+   const K2=new Set(t.split(';').map(x=>TURNK[x]).filter(Boolean));if(!K2.size)return;
+   for(const back of[A.tip,A.tip+A.again]){const tipS=end-d*back,tail=tipS-d*A.len;if(Math.min(tipS,tail)<0||Math.max(tipS,tail)>len)continue;
+    if(cuts.some(([a,b])=>Math.max(a,Math.min(tipS,tail))<Math.min(b,Math.max(tipS,tail))))continue;
+    arrowMesh(frame(tail,centre(j),d,RD3.z.sym,WH),K2)}})};
+ if(W.one)arrows(W.tf,endF,1,j=>hi-(j+.5)*L);else{arrows(W.tf,endF,1,j=>-(j+.5)*L);arrows(W.tb,endB,-1,j=>(j+.5)*L)}}
+
+function arrowMesh(Q,kinds){const A=RD3.arrow,w=A.w,c45=Math.SQRT1_2;
+ const thick=pts=>{for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1,nx=-dy/l*w/2,ny=dx/l*w/2,ex=dx/l*.02,ey=dy/l*.02;
+  Q([a[0]-ex+nx,a[1]-ey+ny],[b[0]+ex+nx,b[1]+ey+ny],[b[0]+ex-nx,b[1]+ey-ny],[a[0]-ex-nx,a[1]-ey-ny])}};
+ const head=(B,dx,dy)=>{const h=A.headW/2;Q([B[0]-dy*h,B[1]+dx*h],[B[0]+dx*A.head,B[1]+dy*A.head],[B[0]+dy*h,B[1]-dx*h])};
+ const m=.2,a=A.len-(A.r*c45+(m+A.head)*c45),hasS=kinds.has('S');
+
+ const reach=hasS?A.len-A.head:Math.max(kinds.has('U')?A.len*.55:0,kinds.has('L')||kinds.has('R')?a:0);thick([[0,0],[reach,0]]);
+ if(hasS)head([A.len-A.head,0],1,0);
+
+ for(const [kd,sg] of[['L',1],['R',-1]])if(kinds.has(kd)){const b0=hasS?a-1.4:a,pts=[[b0,0]];for(let i=1;i<=4;i++){const t=Math.PI/4*i/4;pts.push([b0+A.r*Math.sin(t),sg*(A.r-A.r*Math.cos(t))])}
+  const E=pts[4],B=[E[0]+m*c45,E[1]+sg*m*c45];pts.push(B);thick(pts);head(B,c45,sg*c45)}
+ if(kinds.has('U')){const ru=.5,u=A.len*.55,pts=[];for(let i=0;i<=8;i++){const t=Math.PI*i/8;pts.push([u+ru*Math.sin(t),ru-ru*Math.cos(t)])}
+  const B=[u-.3,2*ru];pts.push(B);thick(pts);head(B,-1,0)}}
+
+const SC=new Map();let SC_T=0;const SBUF={a:new MB(1<<20),u:new MB(1<<18)};
+let STEMPTY=false;
+function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
+ if(!ready||map.getZoom()<13.2){BUILT=null;if(!STEMPTY){R3.upload('st',mb.f32);R3.upload('stu',mu.f32);STEMPTY=true}return}
+ STEMPTY=false;
+ needTiles();needRoadTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
- BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length};
+ BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length+ROAD.ways.length*1e6,lz:map.getZoom()>=RD3.laneZoom};
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const EARTH=hex(dk?'#3a4640':'#d3d9cc'),CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
  const COVER=hex('#d4d8cf'),BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
  const haveTracks=TRK.ways.length>0;portalGroups();
- for(const s of NET.segs){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
+ const SKEY=(dk?'k':'l')+EV+':'+TRK.ways.length,stamp=++SC_T,cache=(id,fn)=>{const c=SC.get(id);if(c&&c.k===SKEY){mb.add(c.a);mu.add(c.u);c.t=stamp;return}
+  const a0=mb.n,u0=mu.n;fn();SC.set(id,{k:SKEY,a:mb.b.slice(a0,mb.n),u:mu.b.slice(u0,mu.n),t:stamp})};
+ for(const [si,s] of NET.segs.entries()){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
-  if(!inView(s.bb))continue;
+  if(!inView(s.bb))continue;cache('s'+si,()=>{
   const g=segGeo(s),hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),G=gauge(L.sys)/2;
-  // Deck width: with real track data, 2.2 m beyond the outermost real track; otherwise the default width
+
   const [o0,o1]=s.w?[s.w[0]-2.2,s.w[1]+2.2]:[-widthOf(L.sys)/2,widthOf(L.sys)/2],mid=(o0+o1)/2,half=(o1-o0)/2;
-  // Viaducts (on segments with real track paths each real track draws its own deck, so deck and track line up)
-  // When there are OSM real tracks (s.o) or real paths (s.tp) alongside, the real tracks draw the whole deck, so a wide deck at the line centre is not stacked on top
+
   if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>g.hv[i]>.25)){
    const S=samples(g,a,b,hz);
    sweep(mb,g,S,{o0:()=>o0,o1:()=>o1,base:x=>Math.max(.25,hv(x)),levels:[[-.5,0,CON]],bottom:true});
-   // Ramps and embankments: fill from the deck down to the ground (retaining walls) so nothing floats
+
    for(const [c,d] of runs(g,i=>g.hv[i]>.25&&(g.hv[i]<4||(s.z&&s.z[i]==='k'&&g.hv[i]<7))).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>o0+.3,o1:()=>o1-.3,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x))+gapAt(g,x),-.5,WALL]],top:false});
    for(const [c,d] of runs(g,i=>g.hv[i]>2.6).filter(([c,d])=>d>a-1e-9&&c<b+1e-9))
     sweep(mb,g,samples(g,Math.max(a,c),Math.min(b,d),hz),{o0:()=>mid-half/2,o1:()=>mid+half/2,base:x=>hv(x),levels:[[-2.2,-.5,GIR]],top:false,bottom:true});
-   for(let x=a+.015;x<b;x+=.035){const h=hv(x),zi=s.z&&s.z[Math.min(s.z.length-1,idxAt(g,x))];if(h<4||(zi==='k'&&h<7))continue; // A pier every 35 m, from the ground up to the box girder
+   for(let x=a+.015;x<b;x+=.035){const h=hv(x),zi=s.z&&s.z[Math.min(s.z.length-1,idxAt(g,x))];if(h<4||(zi==='k'&&h<7))continue;
     sweep(mb,g,[x-.0009,x+.0009],{o0:()=>mid-1.2,o1:()=>mid+1.2,base:()=>0,levels:[[gapAt(g,x),h-2.2,PIER]]})}}
-  // Segments without real track data: draw double track the original way
+
   if(!(haveTracks&&(s.o||s.tp)))for(const [a,b] of runs(g,i=>!g.ug[i])){if(b-a<.003)continue;const S=samples(g,a,b,hz);
    for(const off of[-TRACK,TRACK]){
     sweep(mb,g,S,{o0:()=>off-1.6,o1:()=>off+1.6,base:x=>Math.max(0,hv(x)),levels:[[0,.3,null]],caps:false,color:x=>hv(x)>.25?SLAB:BAL});
     for(const r of[-G,G])sweep(mb,g,S,{o0:()=>off+r-.04,o1:()=>off+r+.04,base:x=>Math.max(0,hv(x)),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
-  // Tunnel portals
+
   if(!(haveTracks&&s.o)&&s.z&&s.z.indexOf('u')>=0&&/[gek]/.test(s.z)){const hw=Math.max(L.sys==='thsr'?6.5:L.sys==='mrt'?4.5:5,half);
    for(let i=1;i<g.co.length;i++){if(g.ug[i]===g.ug[i-1])continue;
     const sb=(g.cum[i-1]+g.cum[i])/2,out1=g.ug[i-1]?1:-1;if(sb<.004||sb>g.len-.004)continue;
@@ -839,13 +946,12 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
     box(...f,-hw,-hw+1.2,4.6,5.4,CON);box(...f,hw-1.2,hw,4.6,5.4,CON);box(...f,-hw,-hw+.5,3.8,4.6,CON);box(...f,hw-.5,hw,3.8,4.6,CON);
     box(-out1*.0012,-out1*.0015,-hw,hw,0,5.4,DARK);
     box(...f,-hw+1.2,-hw+1.6,5,5.3,LAMP);box(...f,hw-1.6,hw-1.2,5,5.3,LAMP);
-    box(0,out1*.015,-hw-2.6,-hw-1.8,0,3,CON);box(0,out1*.015,hw+1.8,hw+2.6,0,3,CON)}}}
- // Real tracks: every main line, station track and siding draws its own ballast (slab track on viaducts) and two rails
+    box(0,out1*.015,-hw-2.6,-hw-1.8,0,3,CON);box(0,out1*.015,hw+1.8,hw+2.6,0,3,CON)}}})}
+
  const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
- for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
-  // Elevated: tagged as a bridge in OSM, or rail 6 m or more above ground (high fills are drawn as viaducts, as built, not as an earth wall)
-  // Each track gets a 5 m deck + a 2.8 m box girder below; when an elevated track at the same height is alongside, the deck extends to the middle to form one slab, with parapets only on the outside
-  const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6); // No bridges inside tunnels (rail above the model ground just means the terrain model is too coarse)
+ for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;cache('w'+W.id,()=>{const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
+
+  const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6);
   const COV=W.cov;
   for(const [a,b] of cutRanges(runs(g,isVia),COV)){const S=samples(g,a,b,hz,.02),zo=(W.id%3)*.015;
    const ext=new Map(),side=x=>{if(ext.has(x))return ext.get(x);const nb=elevNeighbors(pointAt(g,x),dirAt(g,x),W.ty,W.id),h=hv(x);
@@ -855,51 +961,51 @@ function buildStatic(){const mb=new MB(),mu=new MB(),dk=dark();
    sweep(mb,g,S,{o0:x=>side(x)[0],o1:x=>side(x)[1],base:top,levels:[[-.55,0,CON]],bottom:true});
    sweep(mb,g,S,{o0:()=>-1.4,o1:()=>1.4,base:top,levels:[[x=>Math.max(-2.35,-Math.max(.25,hv(x))),-.55,GIR]],caps:false});
    for(const k of[0,1])sweep(mb,g,S,{o0:x=>side(x)[k+2]?side(x)[k]:side(x)[k]+(k?-.35:0),o1:x=>side(x)[k+2]?side(x)[k]:side(x)[k]+(k?0:.35),base:top,levels:[[0,.9,CON]],caps:false});
-   // Piers: one every 32 m (1.6×2.2 m), with a 5 m pier cap on top supporting the box girder; the pier shaft reaches down to the ground
+
    for(let x=a+.016;x<b;x+=.032){const h=hv(x),cb=h-2.35-1.2;if(cb<.3)continue;const gp=gapAt(g,x);
     sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-2.5,o1:()=>2.5,base:()=>0,levels:[[cb,h-2.35,PIER]]});
     sweep(mb,g,[x-.0008,x+.0008],{o0:()=>-1.1,o1:()=>1.1,base:()=>0,levels:[[gp,cb,PIER]]})}}
-  // Formation: at-grade track above the ground but below viaduct height (fill); the ballast formation extends down to the ground
+
   for(const [a,b] of cutRanges(runs(g,i=>W.st!=='u'&&g.hv[i]>.25&&!isVia(i)),COV))
    sweep(mb,g,samples(g,a,b,hz),{o0:()=>-1.8,o1:()=>1.8,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),0,BANK]],top:false});
-  // The short stretch moved into the tunnel after portal merging: cover soil on top (as wide as the tunnel)
-  if(W.covC)for(const [a,b] of W.covC){if(b-a<.001)continue; // Cover soil starts 2 m behind the merged portal so the portal face is not blocked
+
+  if(W.covC)for(const [a,b] of W.covC){if(b-a<.001)continue;
 sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(6.4,-hv(x)+.3),COVER]]})}
-  // Cover soil: where the tunnel roof (about 6.3 m above the rail) would poke out of the terrain (rail less than 6.5 m below the model ground; mostly steep slopes near portals that the terrain model smooths down),
-  // cover the tunnel with soil until the terrain is high enough. Only slightly wider than the tunnel (2.6 m either side of each track's centre line; two tracks together make a double-track tunnel),
-  // not covering other tracks alongside; the colour matches the base map's ground; the first 2 m at the portal are left open so the portal face stays visible
+
   if(W.st==='u'){const pts=portalsOf(W).map(P=>P.sb);
    for(let [a,b] of runs(g,i=>g.hv[i]>-6.5)){for(const sb of pts){if(Math.abs(a-sb)<.002)a=sb+.002;if(Math.abs(b-sb)<.002)b=sb-.002}if(b-a<.003)continue;
     const S=samples(g,a,b,hz,.01);sweep(mb,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(6.4,-hv(x)+.3),COVER]]})}}
-  // At-grade and elevated tracks are drawn solid; underground tracks are drawn at their real depth, semi-transparent (solid when see-through is on)
+
   const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of(under?runs(g,i=>UG[i]).concat(COV||[]):cutRanges(runs(g,i=>!UG[i]),COV))){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
-   for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}}
- // Tunnel portals: one per group (parallel tracks merged), placed at the tunnel start of the outermost track
+   for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}})}
+
+ if(state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>markMesh(mb,W,dk))}
+
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
-  // Portal: clear width = 2.1 m beyond the centre lines of the two outermost tracks (4.2 m for single track), only slightly wider than the track, not covering tracks alongside
+
   const h=A.hv(sb),q0=lo-2.1,q1=hi+2.1,F=.6;
   const box=(d0,d1,a0,a1,z0,z1,c)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
    sweep(mb,g,[x0,x1],{o0:()=>a0,o1:()=>a1,base:()=>h,levels:[[z0,z1,c]]})};
-  // 1. Frame: posts on both sides + lintel on top (concrete, 0.6 m); the top corners of the opening are chamfered so it reads as an arched portal
+
   box(0,.0016,q0-F,q0,-.3,6.4,CON);box(0,.0016,q1,q1+F,-.3,6.4,CON);box(0,.0016,q0-F,q1+F,5.2,6.4,CON);
   box(0,.0016,q0,q0+.7,4.5,5.2,CON);box(0,.0016,q1-.7,q1,4.5,5.2,CON);
-  // 2. Black opening (recessed 0.3 m, giving depth against the frame) and two lights
+
   box(.0003,.0016,q0,q1,0,5.2,DARK);box(0,.0003,q0+.9,q0+1.2,4.1,4.4,LAMP);box(0,.0003,q1-1.2,q1-.9,4.1,4.4,LAMP);
-  // 3. The retaining wall above the portal reaches 0.3 m above ground; when the rail is above the model ground (viaduct straight into the hill), a plinth below the portal reaches down to the ground
+
   const topM=Math.max(6.4,-h+.3);if(topM>6.4)box(0,.0016,q0-F,q1+F,6.4,topM,CON);
   if(h>.3)box(0,.0016,q0-F,q1+F,-h+Math.min(0,gapAt(g,sb))-.3,-.3,CON)}
+ if(SC.size>1500)for(const [k,v] of SC)if(v.k!==SKEY||stamp-v.t>30)SC.delete(k);
  R3.upload('st',mb.f32);R3.upload('stu',mu.f32)}
-// Trains: each car is one continuous mesh that tilts as a whole on ramps; the noses at either end taper according to the rolling stock
+
 function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUNL.night>.45;
  if(w.at>=0){if(w.at>0){k=w.at-1;g=hopGeom(T,k);s=g.len}else{k=0;g=hopGeom(T,0);s=0}}
  else{k=w.next-1;g=hopGeom(T,k);s=w.f*g.len}
  if(s<C.tot){if(k>0){s+=hopGeom(T,k-1).len;g=pairGeom(T,k)}else s=Math.min(g.len,Math.max(s,C.tot))}
  let s1=s;const ease=t=>1-(1-t)**2;
- // Left of the direction of travel is positive: TRA and HSR run on the left, metro on the right (default position when there is no real track data)
- // Trains on a real track path need no lateral offset; otherwise use the default running side and snap to a nearby real track
+
  const off0=g.onTrack?0:T.sys==='mrt'?-TRACK:TRACK,ty=sysTy[T.sys],snap=!g.onTrack&&TRK.ways.length>0,mixed=!g.onTrack&&g.ot&&g.ot.some(Boolean);
- // From the front backwards, each sample point picks the real track closest to the previous point's lateral position, so the whole train follows one track and changes smoothly through switches
+
  let prev=T._off??off0;const offAt=new Map();
  const offFor=x=>{if(offAt.has(x))return offAt.get(x);if(mixed&&onTrackAt(g,x)){prev=0;offAt.set(x,0);return 0}if(!snap){offAt.set(x,off0);return off0}const c=tracksAt(pointAt(g,x),dirAt(g,x),ty);
   let best=null;for(const o of c)if(best===null||Math.abs(o-prev)<Math.abs(best-prev))best=o;
@@ -909,10 +1015,10 @@ function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUN
   const len=s1-s0,nl=n=>n?Math.min(n[1]/1000,len*.4):0,lr=nl(c.rear),lf=nl(c.front);
   const S=new Set([s0,s1]);if(c.rear)for(const t of[.35,.7,1])S.add(s0+t*lr);if(c.front)for(const t of[.35,.7,1])S.add(s1-t*lf);
   for(let i=idxAt(g,s0);i<g.cum.length&&g.cum[i]<s1;i++)if(g.cum[i]>s0)S.add(g.cum[i]);
-  // Only add intermediate points on ramps or curves; on straight level track a car only needs its two ends
+
   const bend=(()=>{const d0=dirAt(g,s0),d1=dirAt(g,s1);return d0[0]*d1[0]+d0[1]*d1[1]<.9998})();
   if(bend||Math.abs(hvAt(g,s1)-hvAt(g,s0))>.03)for(let x=s0+.005;x<s1;x+=.005)S.add(x);
-  if(snap)for(let x=s0+.008;x<s1;x+=.008)S.add(x); // When snapping to track, sample every 8 m so cars follow the track's curves
+  if(snap)for(let x=s0+.008;x<s1;x+=.008)S.add(x);
   const SS=[...S].sort((a,b)=>a-b).filter((x,i,a)=>i===0||x-a[i-1]>2e-4);
   for(let i=SS.length-1;i>=0;i--)offFor(SS[i]);if(first){T._off=offAt.get(SS[SS.length-1]);first=false}
   const wid=x=>{let f=1;if(c.rear&&x<s0+lr){const tip=TIP[c.rear[0]];f=tip+(1-tip)*ease((x-s0)/lr)}else if(c.front&&x>s1-lf){const tip=TIP[c.front[0]];f=tip+(1-tip)*ease((s1-x)/lf)}return f*c.w/2};
@@ -920,27 +1026,37 @@ function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUN
   const o0=x=>(offAt.get(x)??off0)-wid(x),o1=x=>(offAt.get(x)??off0)+wid(x),bs=x=>hvAt(g,x)+RAILTOP;
   sweep(u?mbU:mbA,g,SS,{o0,o1,base:bs,levels:[[0,lo,hex(body)],[lo,st,hex(stripe||T.c)],[st,wt,hex('#24313a')],[wt,H,hex(roof)]]});
   s1=s0-.001}}
-// ── Sunlight: sun position from the simulated time (astronomical formulas, same algorithm as SunCalc), controls the light and night tint of 3D buildings, viaducts and trains ──
+
 function sunPos(t,lng,lat){const rad=Math.PI/180,d0=new Date();const ms=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),d0.getUTCDate())+(t-480)*60000;
  const d=ms/86400000-0.5+2440588-2451545,M=rad*(357.5291+0.98560028*d),C=rad*(1.9148*Math.sin(M)+0.02*Math.sin(2*M)+0.0003*Math.sin(3*M)),L=M+C+rad*102.9372+Math.PI;
  const e=rad*23.4397,dec=Math.asin(Math.sin(e)*Math.sin(L)),ra=Math.atan2(Math.sin(L)*Math.cos(e),Math.cos(L)),lw=rad*-lng,phi=rad*lat,H=rad*(280.16+360.9856235*d)-lw-ra;
  const alt=Math.asin(Math.sin(phi)*Math.sin(dec)+Math.cos(phi)*Math.cos(dec)*Math.cos(H)),az=Math.atan2(Math.sin(H),Math.cos(H)*Math.sin(phi)-Math.tan(dec)*Math.cos(phi));
- return{alt:alt/rad,az:(az/rad+180+360)%360}}  // az: north = 0, clockwise
+ return{alt:alt/rad,az:(az/rad+180+360)%360}}
 const SUNL={k:[1,1,1],night:0};
-function applyLight(){if(!ready)return;let n=$('#night');if(!n){n=document.createElement('div');n.id='night';n.setAttribute('aria-hidden','true');map.getContainer().appendChild(n)}
- if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;n.style.opacity=0;try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.2,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
+
+function setNight(a){a=Math.round(a*50)/50;if(a===NIGHTA&&(a===0||map.getLayer('night')))return;NIGHTA=a;
+ if(!map.getLayer('night')){if(!a)return;map.addLayer({id:'night',type:'background',paint:{'background-color':'#0e1630','background-opacity':0}},map.getLayer('bld')?'bld':'lines-case')}
+ map.setPaintProperty('night','background-opacity',a);
+ if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor())}
+function applyLight(){if(!ready)return;
+ if(isMB()){const nt=$('#night');if(nt)nt.style.opacity=0;
+  if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;mbPreset(dark()?'night':'day');map.triggerRepaint();return}
+  const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt,day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10),dim=.45+.55*day;
+  SUNL.night=1-day;SUNL.k=[(1-.18*(1-day))*dim,(1-.18*dusk-.12*(1-day))*dim,(1-.35*dusk)*dim];
+  mbPreset(a>8?'day':a>-6?(S.az<180?'dawn':'dusk'):'night');map.triggerRepaint();return}
+ if(!state.light){SUNL.k=[1,1,1];SUNL.night=0;setNight(0);try{map.setLight({anchor:'viewport',color:'#ffffff',intensity:.2,position:[1.15,210,30]})}catch(e){}map.triggerRepaint();return}
  const c=map.getCenter(),S=sunPos(state.t,c.lng,c.lat),a=S.alt;
- // 1 in daytime, a gradual change around sunrise and sunset, 0 at night
+
  const day=Math.max(0,Math.min(1,(a+6)/16)),dusk=Math.max(0,1-Math.abs(a-2)/10);SUNL.night=1-day;
- // Tint of 3D objects: original colours by day, warmer at dusk, cooler at night (overall darkening is left to the night filter)
+
  SUNL.k=[1-.18*(1-day),1-.18*dusk-.12*(1-day),1-.35*dusk];
- n.style.opacity=(.55*(1-day)).toFixed(3);
+ setNight(.55*(1-day));
  const hex=v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0');
  try{map.setLight({anchor:'map',color:'#'+hex(1)+hex(1-.2*dusk)+hex(1-.45*dusk),intensity:.12+.18*day,position:[1.5,S.az,Math.max(10,Math.min(85,90-Math.max(a,5)))]})}catch(e){}
  map.triggerRepaint()}
 $('#lt').onclick=()=>{state.light=!state.light;store.set('raillt',state.light?'1':'0');$('#lt').setAttribute('aria-pressed',state.light);applyLight();
- toast(state.light?'日照已開啟：建築、高架、列車的明暗會跟著時刻變化':'日照已關閉')};
-// WebGL custom layer
+ toast(state.light?'日照已開啟：地圖與建築的明暗會跟著時刻變化，鐵道維持日間顏色':'日照已關閉')};
+
 const R3={gl:null,prog:null,buf:{},n:{},
  upload(k,arr){const gl=this.gl;if(!gl)return;if(!this.buf[k])this.buf[k]=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,this.buf[k]);gl.bufferData(gl.ARRAY_BUFFER,arr,k==='st'?gl.STATIC_DRAW:gl.DYNAMIC_DRAW);this.n[k]=arr.length/6;map&&map.triggerRepaint()}};
@@ -956,35 +1072,33 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
   const M=matrix,ox=ORG[0],oy=ORG[1],m=new Float32Array(16);for(let i=0;i<16;i++)m[i]=M[i];
   const dz=terrainOn()?-camElev()*MPU(map.getCenter().lat):0;
   for(let r=0;r<4;r++)m[12+r]=M[r]*ox+M[4+r]*oy+M[8+r]*dz+M[12+r];
-  R3.lastM=m; // When clicking a 3D train, use the same matrix to project the cars onto the screen
-  gl.useProgram(R3.prog);gl.uniformMatrix4fv(R3.loc.m,false,m);gl.uniform3fv(R3.loc.l,SUNL.k);
+  R3.lastM=m;
+  gl.useProgram(R3.prog);gl.uniformMatrix4fv(R3.loc.m,false,m);gl.uniform3fv(R3.loc.l,[1,1,1]);
   const draw=(k,alpha,depthTest,depthWrite)=>{if(!R3.n[k])return;gl.bindBuffer(gl.ARRAY_BUFFER,R3.buf[k]);
    gl.enableVertexAttribArray(R3.loc.p);gl.vertexAttribPointer(R3.loc.p,3,gl.FLOAT,false,24,0);
    gl.enableVertexAttribArray(R3.loc.c);gl.vertexAttribPointer(R3.loc.c,3,gl.FLOAT,false,24,12);
    gl.uniform1f(R3.loc.a,alpha);if(depthTest){gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL)}else gl.disable(gl.DEPTH_TEST);
    gl.depthMask(depthWrite);if(alpha<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
    gl.drawArrays(gl.TRIANGLES,0,R3.n[k])};
-  draw('st',state.xr?.25:1,!state.xr,!state.xr);  // In underground mode, at-grade and elevated structures fade
-  if(state.xr)draw('stu',.9,true,false);  // Underground tracks: drawn only in underground mode; normally buried below ground and invisible (so there is no trench-like look behind portals)
-  draw('dy',.22,false,false);   // Trains hidden behind buildings still show a faint outline
+  draw('st',state.xr?.25:1,!state.xr,!state.xr);
+  if(state.xr)draw('stu',.9,true,false);
+  draw('dy',.22,false,false);
   draw('dy',1,true,true);
-  gl.uniform3fv(R3.loc.l,[1,1,1]);  // Emissive parts (windows, lights) and underground (artificially lit) are not affected by sunlight
+  gl.uniform3fv(R3.loc.l,[1,1,1]);
   draw('em',1,true,true);
-  draw('ug',state.xr?1:.6,false,false); // Underground trains are not hidden by the ground, so they stay clearly visible
+  draw('ug',state.xr?1:.6,false,false);
   gl.depthMask(true);gl.disable(gl.BLEND)}};
-// ── Taoyuan Airport: original procedural 3D models of the terminals, piers and control tower ──
-// Outlines from OpenStreetMap (© OpenStreetMap contributors, ODbL); roof shapes, heights and colours are simplified approximations, not survey data.
-// The OpenFreeMap extrusions of the same buildings are hidden (see aptHide) so the models replace them.
+
 const APT={C:[121.232,25.078],KX:111320*Math.cos(25.078*Math.PI/180),KY:110574,buf:null,n:0,key:'',
- // OSM way id → outline as 1e-6 degree offsets from 121.2 E, 25.06 N
+
  RAW:{1307659387:[23968,12345,25638,10570,29118,13168,28288,13971,28119,14156,27361,14980,25944,13880],9847873:[37337,22532,36863,22183,36732,22086,36156,21662,37530,20224,38086,20663,38205,20756,38656,21113],9847872:[32051,18382,31835,18213,31230,17739,31039,17589,31201,17435,31071,17340,31532,16863,31662,16728,32106,16269,32249,16382,32378,16248,33131,16838,33358,17015],256728254:[34172,20887,34088,20976,33940,21131,33915,21111,33226,20564,32754,20188,32221,19764,31619,19286,31102,18875,30977,18775,30311,18246,29731,17785,29158,17343,28679,16963,28244,16610,28468,16374,30619,18023,31438,18629,31520,18540,31684,18671,31537,18818],1366343649:[22661,12271,28141,16529,28244,16610,28468,16374,22883,12036],360536646:[36441,18522,36414,18541,36702,18760,36724,18736,36986,18942,36957,18971,37127,19104,37155,19076,37786,19573,37645,19728,38203,20179,38222,20397,38288,20441,38419,20542,38443,20519,38745,20510,39149,20819,39220,20744,39324,20824,39349,20798,39694,21071,39664,21102,39769,21179,39793,21150,40151,21432,40120,21463,40187,21512,40097,21602,40686,22061,40903,22139,41285,22445,41418,22288,40977,21964,40899,21781,40914,21709,40920,21678,40899,21566,40872,21512,40853,21473,40768,21409,40703,21398,40651,21390,40538,21393,40446,21418,40382,21457,39770,20989,39817,20936,39833,20917,39880,20864,39859,20847,39625,20659,39547,20742,39193,20457,39222,20424,39229,20417,39271,20370,39251,20355,38984,20146,38910,20232,38560,19960,38592,19922,38609,19903,38637,19870,38621,19857,38365,19655,38283,19748,37930,19450,37953,19427,38007,19373,37979,19351,37731,19155,37646,19239,37300,18963,37332,18930,37377,18883,37380,18876,37055,18630,37041,18585,37027,18501,36963,18421,36861,18357,36791,18354,36730,18351,36725,18351,36662,18358,36584,18367],256728255:[36584,18367,36137,18012,35470,17483,35414,17439,34906,17036,34343,16590,33745,16116,33221,15700,32664,15258,32100,14811,31544,14370,30993,13933,30848,13818,30646,14026,33027,15895,32956,15968,32980,15989,32976,16044,33495,16450,33658,16588,33764,16467,33861,16542,33893,16517,34018,16616,33992,16644,34060,16695,34048,16710,34271,16880,34309,16840,35856,18069,35817,18102,35933,18186,35968,18156,36441,18522],256728256:[38782,24494,38743,24536,38702,24581,38452,24388,38401,24422,38335,24447,38236,24475,38132,24464,38060,24430,38036,24419,37968,24358,37937,24274,37944,24201,37664,23985,37605,23939,37625,23914,37672,23858,37334,23590,37244,23677,37010,23494,36961,23456,36995,23416,37035,23370,36683,23099,36606,23180,36364,22987,36326,22957,36364,22915,36403,22873,36049,22602,35975,22686,35749,22498,35701,22457,35730,22423,35765,22382,35414,22106,35337,22181,35122,22010,35063,21963,35095,21926,35183,21824,34576,21352,34487,21408,34382,21436,34335,21433,34289,21430,34176,21383,34108,21324,34077,21269,34052,21174,34060,21082,34088,20976,34172,20887,35540,21953,35656,21830,36262,22317,36536,22298,36662,22394,36696,22881],618029527:[31520,18540,31835,18213,31230,17739,31039,17589,30619,18023,31438,18629],256728260:[33495,16450,33131,16838,32378,16248,32783,15835,32956,15968,32980,15989,32976,16044],758856661:[34086,19338,34128,19347,34246,19452,34259,19481,34240,19512,34153,19591,34127,19589,33900,19406,33737,19584,34034,19825,34149,19863,34170,19863,34223,19796,34211,19785,34224,19772,34237,19781,34533,19472,34535,19453,34533,19431,34239,19199,34198,19179,34162,19176,34069,19177,34098,19199,34117,19228,34124,19262,34119,19295,34101,19325],758856662:[33737,19584,33393,19311,33572,19137,33900,19406],758856659:[34001,19364,34039,19362,34073,19348,34086,19338,34101,19325,34119,19295,34124,19262,34117,19228,34098,19199,34069,19177,34033,19166,33998,19165,33964,19175,33936,19193,33915,19219,33904,19250,33905,19282,33917,19312,33938,19337,33967,19355],256728261:[38086,20663,38205,20756,38419,20542,38288,20441]}};
 APT.HIDE=Object.keys(APT.RAW).map(Number);
 const aptRing=id=>{const a=APT.RAW[id],R=[];for(let i=0;i<a.length;i+=2)R.push([(121.2+a[i]/1e6-APT.C[0])*APT.KX,(25.06+a[i+1]/1e6-APT.C[1])*APT.KY]);
  let s=0;for(let i=0;i<R.length;i++){const p=R[i],q=R[(i+1)%R.length];s+=p[0]*q[1]-q[0]*p[1]}
- if(s<0)R.reverse();  // counter-clockwise
- return R.filter((p,i)=>{const a=R[(i+R.length-1)%R.length],b=R[(i+1)%R.length];  // drop duplicate and collinear points
+ if(s<0)R.reverse();
+ return R.filter((p,i)=>{const a=R[(i+R.length-1)%R.length],b=R[(i+1)%R.length];
   return Math.abs((p[0]-a[0])*(b[1]-a[1])-(p[1]-a[1])*(b[0]-a[0]))>.5})};
-// Ear clipping for flat roofs (the piers have concave outlines with gate bumps)
+
 function aptTri(R){const idx=R.map((_,i)=>i),out=[],cr=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
  for(let guard=0;idx.length>3&&guard<4000;guard++){let cut=false;
   for(let i=0;i<idx.length;i++){const ia=idx[(i+idx.length-1)%idx.length],ib=idx[i],ic=idx[(i+1)%idx.length],a=R[ia],b=R[ib],c=R[ic];
@@ -993,79 +1107,79 @@ function aptTri(R){const idx=R.map((_,i)=>i),out=[],cr=(a,b,c)=>(b[0]-a[0])*(c[1
    if(ok){out.push([ia,ib,ic]);idx.splice(i,1);cut=true;break}}
   if(!cut)break}
  if(idx.length===3)out.push(idx.slice());return out}
-// Offset a ring outward by d metres (mitred corners, capped so sharp corners do not spike)
+
 const aptOff=(R,d)=>R.map((p,i)=>{const a=R[(i+R.length-1)%R.length],b=R[(i+1)%R.length];
  const n=(u,v)=>{const x=v[0]-u[0],y=v[1]-u[1],l=Math.hypot(x,y)||1;return[y/l,-x/l]},n1=n(a,p),n2=n(p,b),k=Math.max(.5,1+n1[0]*n2[0]+n1[1]*n2[1]);
  return[p[0]+(n1[0]+n2[0])/k*d,p[1]+(n1[1]+n2[1])/k*d]});
-// Palette: warm white and pale blue glass by day theme, muted blue-greys in the dark theme
+
 const aptPal=()=>{const d=dark(),h=v=>hex(v);return d?
  {roof:h('#3c4a51'),wall:h('#36444b'),trim:h('#2c383e'),glass:h('#2d5874'),glass2:h('#264b63'),band:h('#2f6a94'),white:h('#4a585f')}:
  {roof:h('#f6f0e9'),wall:h('#eeeae5'),trim:h('#d8d1c8'),glass:h('#93bfdc'),glass2:h('#7aa9cc'),band:h('#7fb2d9'),white:h('#f5f4f1')}};
 function aptBuild(){
- // Ground height under the airport: with terrain on, wait until the terrain answers (models built at 0 m would sit 25 m underground), and rebuild when it changes
+
  let G0=0;if(terrainOn()){let v=null;try{v=map.queryTerrainElevation(APT.C)}catch(e){}if(v==null||!isFinite(v)){APT.n=0;APT.key='';return}G0=v+camElev()}
  const k=Math.round(G0*2)+'|'+terrainOn()+'|'+dark();if(k===APT.key&&APT.buf)return;APT.key=k;
  const P=aptPal(),mb=new MB(1<<17),LL=(x,y)=>[APT.C[0]+x/APT.KX,APT.C[1]+y/APT.KY];
  const V=(p,z)=>{const g=LL(p[0],p[1]);return mb.v(g[0],g[1],G0+z)};
  const quad=(a,b,c,d,col)=>mb.quad(a,b,c,d,col);
- // Walls in horizontal bands [z0, z1, colour]; a band may lean outward (top edge offset by `lean` metres)
+
  const walls=(R,bands)=>{for(const [z0,z1,col,lean] of bands){const T=lean?aptOff(R,lean):R;
    for(let i=0;i<R.length;i++){const j=(i+1)%R.length;quad(V(R[i],z0),V(R[j],z0),V(T[j],z1),V(T[i],z1),col)}}};
  const cap=(R,z,col)=>{for(const [a,b,c] of aptTri(R))quad(V(R[a],z),V(R[b],z),V(R[c],z),V(R[c],z),col)};
- // Rotated local frame: u along the axis at angle t (radians from east), v across it
+
  const frame=(c,t)=>(u,v)=>[c[0]+u*Math.cos(t)-v*Math.sin(t),c[1]+u*Math.sin(t)+v*Math.cos(t)];
  const obb=(R,t)=>{let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;for(const p of R){const u=p[0]*Math.cos(t)+p[1]*Math.sin(t),v=-p[0]*Math.sin(t)+p[1]*Math.cos(t);u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)}
   const uc=(u0+u1)/2,vc=(v0+v1)/2;return{c:[uc*Math.cos(t)-vc*Math.sin(t),uc*Math.sin(t)+vc*Math.cos(t)],Lu:u1-u0,Lv:v1-v0}};
- // A curved roof over a rectangle with glass walls set back underneath it: h(u,v) is the roof height, col(i,j) the colour of each roof panel
+
  const shell=(c,t,Lu,Lv,h,o)=>{const F=frame(c,t),nu=o.nu,nv=o.nv,U=i=>-Lu/2+Lu*i/nu,W=j=>-Lv/2+Lv*j/nv;
   for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const a=[U(i),W(j)],b=[U(i+1),W(j)],cc=[U(i+1),W(j+1)],d=[U(i),W(j+1)];
    quad(V(F(...a),h(...a)),V(F(...b),h(...b)),V(F(...cc),h(...cc)),V(F(...d),h(...d)),o.col(i,j))}
-  // Fascia: the roof's edge, 1.4 m thick, all the way round
+
   const edge=[];for(let i=0;i<nu;i++)edge.push([U(i),-Lv/2]);for(let j=0;j<nv;j++)edge.push([Lu/2,W(j)]);for(let i=nu;i>0;i--)edge.push([U(i),Lv/2]);for(let j=nv;j>0;j--)edge.push([-Lu/2,W(j)]);
   for(let i=0;i<edge.length;i++){const a=edge[i],b=edge[(i+1)%edge.length];quad(V(F(...a),h(...a)-1.4),V(F(...b),h(...b)-1.4),V(F(...b),h(...b)),V(F(...a),h(...a)),P.white)}
-  // Glass walls set back `inset` metres, their top following the roof; a solid plinth at the bottom
+
   const s=o.inset,Lu2=Lu/2-s,Lv2=Lv/2-s,wall=[];const n2=Math.max(nu,nv);
   for(let i=0;i<n2;i++)wall.push([-Lu2+2*Lu2*i/n2,-Lv2]);for(let i=0;i<n2;i++)wall.push([Lu2,-Lv2+2*Lv2*i/n2]);for(let i=n2;i>0;i--)wall.push([-Lu2+2*Lu2*i/n2,Lv2]);for(let i=n2;i>0;i--)wall.push([-Lu2,-Lv2+2*Lv2*i/n2]);
   for(let i=0;i<wall.length;i++){const a=wall[i],b=wall[(i+1)%wall.length],ha=h(...a)-1.4,hb=h(...b)-1.4;
    quad(V(F(...a),0),V(F(...b),0),V(F(...b),o.plinth),V(F(...a),o.plinth),P.wall);
    quad(V(F(...a),o.plinth),V(F(...b),o.plinth),V(F(...b),hb),V(F(...a),ha),i%2?P.glass:P.glass2)}};
- // Surface of revolution for the tower: profile [[radius, height, colour], …] from the ground up
+
  const lathe=(c,prof,seg=32)=>{const pt=(r,a)=>[c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)];
   for(let k=0;k<prof.length-1;k++){const [r0,z0,col]=prof[k],[r1,z1]=prof[k+1];
    for(let s=0;s<seg;s++){const a0=2*Math.PI*s/seg,a1=2*Math.PI*(s+1)/seg;quad(V(pt(r0,a0),z0),V(pt(r0,a1),z0),V(pt(r1,a1),z1),V(pt(r1,a0),z1),col)}}
   const [rt,zt]=prof[prof.length-1];for(let s=0;s<seg;s++){const a0=2*Math.PI*s/seg,a1=2*Math.PI*(s+1)/seg;quad(V(c,zt),V(pt(rt,a0),zt),V(pt(rt,a1),zt),V(pt(rt,a1),zt),P.white)}};
  const deg=Math.PI/180;
- // Piers (concourses): three storeys with two ribbons of glass, a parapet and a skylight along the spine
+
  const pier=(id,H=17)=>{const R=aptRing(id);
   walls(R,[[0,3,P.wall],[3,8,P.glass],[8,10,P.wall],[10,15,P.glass2],[15,H,P.white]]);cap(R,H,P.roof);
   const t=41*deg,b=obb(R,t),F=frame(b.c,t),L=b.Lu*.86,S=[F(-L/2,-3),F(L/2,-3),F(L/2,3),F(-L/2,3)];
   walls(S,[[H,H+1.6,P.band]]);cap(S,H+1.6,P.glass)};
  [360536646,256728256,256728254,256728255].forEach(id=>pier(id));
  pier(1366343649,19);
- // Terminal 1: rectangular hall under a saddle roof that rises towards both ends of its long facades, ribbed front to back
+
  {const t=41*deg,b=obb(aptRing(9847873),t);
   shell(b.c,t,b.Lu,b.Lv,(u,v)=>21+11*Math.pow(2*v/b.Lv,2)+2.5*(1-Math.pow(2*u/b.Lu,2)),{nu:10,nv:26,inset:7,plinth:5,col:(i,j)=>j%2?P.roof:P.trim})}
- // Terminal 2: four-storey hall, upper glass leaning outward, flat roof with a large sloped glass skylight
+
  {const R=aptRing(9847872);walls(R,[[0,5,P.wall],[5,22,P.glass,4],]);const T=aptOff(R,4);walls(T,[[22,25,P.white]]);cap(T,25,P.roof);
   const t=131*deg,b=obb(R,t),F=frame(b.c,t),S=[F(-b.Lu*.3,-b.Lv*.2),F(b.Lu*.3,-b.Lv*.2),F(b.Lu*.3,b.Lv*.2),F(-b.Lu*.3,b.Lv*.2)];
   walls(S,[[25,26,P.white],[26,31,P.glass,-3]]);cap(aptOff(S,-3),31,P.glass)}
  [618029527,256728260].forEach(id=>{const R=aptRing(id);walls(R,[[0,4,P.wall],[4,18,P.glass],[18,20,P.white]]);cap(R,20,P.roof)});
- // Terminal 3: wave roof about 414 × 242 m (crests running across the hall), arched slightly higher in the middle
+
  {const t=40*deg,b=obb(aptRing(1307659387),t),Lu=Math.min(414,b.Lu),Lv=Math.min(242,b.Lv),k=14;
   shell(b.c,t,Lu,Lv,(u,v)=>27+8*(1-Math.pow(2*v/Lv,2))+3.2*(.5-.5*Math.cos(2*Math.PI*k*(u/Lu+.5))),{nu:k*6,nv:14,inset:12,plinth:4,col:(i,j)=>Math.floor(i/3)%2?P.roof:P.trim})}
- // Air traffic control tower (65 m including the antenna) and its operations building
+
  {const R=aptRing(758856661);walls(R,[[0,3,P.wall],[3,7,P.glass],[7,8.5,P.wall],[8.5,12,P.glass2],[12,14,P.white]]);cap(R,14,P.roof);
   const R2=aptRing(758856662);walls(R2,[[0,9,P.wall],[9,10,P.trim]]);cap(R2,10,P.roof);
-  // Link between Terminal 1 and its north pier: an upper-level bridge. OSM tags it building:min_level=100 (a typo for 1), which makes OpenFreeMap draw a box from 11 m up to 366 m
+
   const B=aptRing(256728261);walls(B,[[3.7,6,P.wall],[6,12,P.glass],[12,14.6,P.white]]);cap(B,14.6,P.roof);cap(B,3.7,P.trim);
   const T=aptRing(758856659);let cx=0,cy=0;for(const p of T){cx+=p[0];cy+=p[1]}const c=[cx/T.length,cy/T.length];
   lathe(c,[[7,0,P.white],[5.6,38,P.white],[5.6,40,P.band],[6.2,41.5,P.white],[9.5,45,P.band],[10,46.5,P.white],[10.3,48,P.band],[10.6,49.5,P.white],[10.6,50.5,P.glass2],[11.6,54,P.white],[11.6,55.5,P.band],[11.2,56.5,P.white],[8,58.5,P.white],[3.2,59,P.white],[3.2,61,P.trim],[.5,61,P.trim],[.35,65,P.trim]])}
  const f=mb.f32;APT.n=f.length/6;const gl=R3.gl;if(!gl)return;if(!APT.buf)APT.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,APT.buf);gl.bufferData(gl.ARRAY_BUFFER,f,gl.STATIC_DRAW)}
-// Hide the OpenFreeMap boxes of the modelled buildings (OpenFreeMap feature ids are the OSM id × 10 plus a type digit)
+
 const aptHide=()=>['all',['!=',['get','hide_3d'],true],['!',['in',['floor',['/',['id'],10]],['literal',APT.HIDE]]]];
 const APT3D={id:'apt3d',type:'custom',renderingMode:'3d',
  onAdd(){},
- render(gl,matrix){const z=map.getZoom();if(!state.is3d||z<13.8||!R3.prog)return;
+ render(gl,matrix){const z=map.getZoom();if(isMB()||!state.is3d||z<13.8||!R3.prog)return;
   const b=map.getBounds();if(b.getWest()>121.26||b.getEast()<121.19||b.getSouth()>25.1||b.getNorth()<25.05)return;
   aptBuild();if(!APT.n)return;
   const M=matrix,m=new Float32Array(16);for(let i=0;i<16;i++)m[i]=M[i];
@@ -1077,7 +1191,7 @@ const APT3D={id:'apt3d',type:'custom',renderingMode:'3d',
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(a>=1);
   if(a<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
   gl.drawArrays(gl.TRIANGLES,0,APT.n);gl.depthMask(true);gl.disable(gl.BLEND)}};
-// Shared station direction: at each station take the two segments pointing most nearly opposite and use their average direction as the normal for both ends' edges
+
 function nodeTangents(){const at=new Map();
  for(const s of NET.segs){const g=segGeo(s);if(g.len<.01)continue;for(const [n,end] of[[s.a,0],[s.b,1]]){if(!at.has(n))at.set(n,[]);at.get(n).push({g,end})}}
  for(const list of at.values()){if(list.length<2)continue;
@@ -1086,10 +1200,9 @@ function nodeTangents(){const at=new Map();
    if(best<0||bd>-.85)return;
    let tx=out[i][0]-out[best][0],ty=out[i][1]-out[best][1];const l=Math.hypot(tx,ty)||1;tx/=l;ty/=l;
    if(o.end)o.g.t1=[-tx,-ty];else o.g.t0=[tx,ty]})}}
-// Clicking a 3D train: find the train nearest to the click on screen
+
 let LASTPOS=[],DRAWN=[];
-// Clicking a 3D train: project every visible train's car triangles onto the screen with the same matrix as the 3D layer; the train whose car contains the click (or is within 10 px) is the one;
-// long trains and trains on viaducts can be clicked too (previously only the nose's ground position was compared)
+
 function pick3D(pt){const m=R3.lastM;if(!m||!DRAWN.length)return null;const cv=map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight;let best=null,bd=16*16;
  const P=(a,i)=>{const x=a[i],y=a[i+1],z=a[i+2],w=m[3]*x+m[7]*y+m[11]*z+m[15];if(w<=0)return null;
   return[((m[0]*x+m[4]*y+m[8]*z+m[12])/w+1)/2*W,(1-(m[1]*x+m[5]*y+m[9]*z+m[13])/w)/2*H]};
@@ -1098,57 +1211,80 @@ function pick3D(pt){const m=R3.lastM;if(!m||!DRAWN.length)return null;const cv=m
   if((s1>=0&&s2>=0&&s3>=0)||(s1<=0&&s2<=0&&s3<=0))return id;
   for(const q of[A,B,C]){const e=(q[0]-pt.x)**2+(q[1]-pt.y)**2;if(e<bd){bd=e;best=id}}}
  return best}
-// Fallback: convert car vertices back to lat/lon and project them with the map's own project() (ignoring height); the nearest train within 25 px
+
 function pickFlat(pt){let best=null,bd=25*25;
  for(const [id,M] of DRAWN)for(const a of[M.a,M.u])for(let i=0;i<a.length;i+=6*12){const X=a[i]+ORG[0],Y=a[i+1]+ORG[1],lng=X*360-180,lat=360/Math.PI*Math.atan(Math.exp((180-Y*360)*Math.PI/180))-90;
   const q=map.project([lng,lat]),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}
  return best}
 function pickTrain(pt){let p3=null;try{p3=pick3D(pt)}catch(e){}if(p3!=null)return p3;try{p3=pickFlat(pt)}catch(e){}if(p3!=null)return p3;let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
-// Static structures are built for about 2.6× the visible area at once; when the map moves, nothing is rebuilt as long as the view stays inside the built area at a similar zoom
+
 let staticT,BUILT=null;
 function rebuildStatic(delay=0,fresh=true){clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
  if(!fresh&&BUILT&&map.getZoom()>=13.2){const B=map.getBounds(),z=map.getZoom();
-  if(B.getWest()>=BUILT.bb[0]&&B.getSouth()>=BUILT.bb[1]&&B.getEast()<=BUILT.bb[2]&&B.getNorth()<=BUILT.bb[3]&&Math.abs(z-BUILT.z)<1.2&&BUILT.tiles===TRK.ways.length)return}
+  if(B.getWest()>=BUILT.bb[0]&&B.getSouth()>=BUILT.bb[1]&&B.getEast()<=BUILT.bb[2]&&B.getNorth()<=BUILT.bb[3]&&Math.abs(z-BUILT.z)<1.2&&BUILT.tiles===TRK.ways.length+ROAD.ways.length*1e6&&BUILT.lz===(z>=RD3.laneZoom))return}
  if(fresh){EV++;elevMiss=false}buildStatic()},delay)}
 const hasStruct=()=>NET.segs.some(s=>s.z&&/[euk]/.test(s.z));
 
-// ---------- Map ----------
 const sysFilter=()=>state.sys==='all'?['has','sys']:['==',['get','sys'],state.sys];
-function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','f-mrt');if(state.sys!=='all')el.classList.add('f-'+state.sys);
+function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','f-mrt','f-air');AIR&&AIR.refresh();if(state.sys!=='all')el.classList.add('f-'+state.sys);
  if(!ready)return;
  const sf=sysFilter(),zs=(op,v)=>['all',sf,[op,['get','s'],v]];
  map.setFilter('lines-case',sf);map.setFilter('lines-el',['all',sf,['in',['get','s'],['literal',['e','k']]]]);map.setFilter('lines',zs('!=','u'));map.setFilter('lines-ug',zs('==','u'));rebuildStatic();
- for(const [id,tr] of[['lbl1',1],['lbl2',2],['lbl3',3]])if(map.getLayer(id))map.setFilter(id,state.sys==='all'?['==',['get','tier'],tr]:['all',['==',['get','tier'],tr],['get',state.sys]]);
+ for(const [id,tr] of[['lbl1',1],['lbl2',2],['lbl3',3]])if(map.getLayer(id))map.setFilter(id,state.sys==='all'?['==',['get','tier'],tr]:state.sys==='air'?['==',['get','tier'],-1]:['all',['==',['get','tier'],tr],['get',state.sys]]);
  map.setFilter('stations',['all',['!=',['get','sys'],'mrt'],sysFilter()]);
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
 let had3d=false;
-const TCACHE=new Map();let lastSet=0;
-function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[];LASTPOS=[];
- let bb=null,c=null;if(map.getZoom()>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
+const PERF={ema:16.7,low:false,slowFor:0,fastFor:0,prev:0,dpr:0,
+ track(now,moving){const d=this.prev?now-this.prev:16.7;this.prev=now;if(moving||d>250)return;
+  this.ema+=(d-this.ema)*.05;
+  if(this.ema>25){this.fastFor=0;if((this.slowFor+=d)>2000&&!this.low)this.setLow(true)}
+  else if(this.ema<18.5){this.slowFor=0;if((this.fastFor+=d)>4000&&this.low)this.setLow(false)}},
+ setLow(on){this.low=on;this.slowFor=this.fastFor=0;
+  if(!isMB()&&map.setPixelRatio){if(!this.dpr)this.dpr=map.getPixelRatio?map.getPixelRatio():Math.min(devicePixelRatio||1,1.5);map.setPixelRatio(on?1:this.dpr)}},
+ animIv(z,speed){if(state.follow)return 0;
+  const mpp=40075016.7*Math.cos(map.getCenter().lat*Math.PI/180)/(512*2**z),iv=500*mpp/(83*speed);
+  return Math.max(this.low?33:16,Math.min(100,iv))},
+ budget(moving){return moving?1:this.low?1.5:3}};
+const TCACHE=new Map();
+
+const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:''};
+function update(){if(!ready)return;const t=state.t,n={tra:0,thsr:0,mrt:0},near=[],z=map.getZoom();LASTPOS=[];
+ let bb=null,c=null;if(z>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
   bb=[b.getWest()-dx,b.getSouth()-dy,b.getEast()+dx,b.getNorth()+dy];c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2]}
+ let total=0;
  for(const T of ACT[Math.floor(t)%1440]){if(state.sys!=='all'&&T.sys!==state.sys)continue;
-  const w=where(T,t);if(!w)continue;n[T.sys]++;
-  feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}});
+  const w=where(T,t);if(!w)continue;n[T.sys]++;total++;
   if(bb&&w.p[0]>bb[0]&&w.p[0]<bb[2]&&w.p[1]>bb[1]&&w.p[1]<bb[3]){near.push([T,w,(w.p[0]-c[0])**2+(w.p[1]-c[1])**2]);LASTPOS.push([T.id,w.p])}}
- // Re-tiling the train dots (GeoJSON) is expensive: at 3D zoom levels updating every 0.25 s is enough
- {const now=performance.now();if(map.getZoom()<13.2||now-lastSet>250||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
- // 3D cars are drawn only for trains near the view, at most 40 (closest to the screen centre first)
- DRAWN=[];if(near.length||had3d){const A=new MB(1<<16),U=new MB(1<<12),E=new MB(1<<12);if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+
+
+ DRAWN=[];if(near.length||had3d){const {A,U,E}=MBUF;A.n=U.n=E.n=0;if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+  const now=performance.now(),until=now+PERF.budget(map.isMoving()),stale=[],sfx=(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
   for(const [T,w] of near.slice(0,40)){
-   // Trains stopped at a station (position unchanged) reuse the mesh built last time
-   const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
-   let M=TCACHE.get(T.id);
-   if(!M||M.key!==key){const a=new MB(1<<12),u=new MB(1<<10),e=new MB(1<<10);trainMesh(T,w,a,u,e);M={key,a:a.f32.slice(),u:u.f32.slice(),e:e.f32.slice()};TCACHE.set(T.id,M)}
-   M.used=performance.now();A.add(M.a);U.add(M.u);E.add(M.e);DRAWN.push([T.id,M])}
+   const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+sfx,M=TCACHE.get(T.id);
+   if(M&&M.key===key){M.used=now;DRAWN.push([T.id,M])}else stale.push([T,w,key,M])}
+  stale.sort((x,y)=>(x[0].id===state.sel?-1:0)-(y[0].id===state.sel?-1:0)||(x[3]?x[3].built:-1)-(y[3]?y[3].built:-1));
+  let built=0;
+  for(const [T,w,key,M0] of stale){
+   if(built&&performance.now()>until){if(M0){M0.used=now;DRAWN.push([T.id,M0])}continue}
+   const {a,u,e}=SCR;a.n=u.n=e.n=0;trainMesh(T,w,a,u,e);built++;
+   const keep=(o,b)=>o&&o.length===b.n?(o.set(b.f32),o):b.f32.slice();
+   const M=M0||{};M.key=key;M.a=keep(M0&&M0.a,a);M.u=keep(M0&&M0.u,u);M.e=keep(M0&&M0.e,e);M.built=M.used=now;M.v=(M.v||0)+1;
+   TCACHE.set(T.id,M);DRAWN.push([T.id,M])}
   if(TCACHE.size>120){const now=performance.now();for(const [k,v] of TCACHE)if(now-v.used>20000)TCACHE.delete(k)}
-  R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);had3d=near.length>0}
- $('#cnt').textContent=`運行中 ${feats.length} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`;
+  const sig=DRAWN.map(([id,M])=>id+'.'+M.v).join();
+  if(sig!==MBUF.last){
+   for(const [,M] of DRAWN){A.add(M.a);U.add(M.u);E.add(M.e)}R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);MBUF.last=sig}
+  had3d=near.length>0}
+ setText($('#cnt'),state.sys==='air'?(AIR?`空中 ${AIR.count()} 架`:'載入航班中…'):`運行中 ${total} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`+(AIR&&state.sys==='all'?` · 航空 ${AIR.count()} 架`:''));
 }
+
+function setText(el,t){if(el&&el.textContent!==t)el.textContent=t}
 
 function refresh(){update();tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t)}
 
-function themeMap(){if(!ready)return;const dk=dark(),k=ck();
+function themeMap(){DARKC=null;if(!ready)return;const dk=dark(),k=ck();
+ AIR&&AIR.theme();
  if(map.getLayer('bg')){map.setPaintProperty('bg','background-color',dk?'#0b161b':'#cfe0e4');
   map.setPaintProperty('land','fill-color',dk?'#18242a':'#f6f5f0');map.setPaintProperty('coast','line-color',dk?'#2a3a41':'#b3c7cc')}
  map.setPaintProperty('lines-case','line-color',dk?'#0b161b':'#ffffff');
@@ -1156,18 +1292,16 @@ function themeMap(){if(!ready)return;const dk=dark(),k=ck();
  map.setPaintProperty('lines-el','line-color',dk?'#8fa3ab':'#55636b');rebuildStatic();
  for(const id of['lbl1','lbl2','lbl3'])if(map.getLayer(id)){map.setPaintProperty(id,'text-color',dk?'#e6eef0':'#14232b');map.setPaintProperty(id,'text-halo-color',dk?'#0b161b':'#ffffff')}
  for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
- map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
- map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b');
  if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase();applyLight()}
 new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
 
 function lineFeats(){const out=[];
  for(const s of NET.segs){const L=NET.lines[s.l],pr={sys:L.sys,c:L.c,cd:L.cd};
-  // All tracks this line segment uses (with several tracks all are drawn, in the same colour)
+
   if(s.tk&&s.tk.length){for(const t of s.tk){let st=0;for(let i=1;i<=t.z.length;i++){if(i<t.z.length&&t.z[i]===t.z[st])continue;
     const c=t.c.slice(st,i+1);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:t.z[st]}});st=i}}continue}
-  // With real track paths, draw along the tracks (the main path of the first direction); structure type is decided by rail height above ground
+
   const tk=s.to&&((s.to[0]&&s.to[0][0])||(s.to[1]&&s.to[1][0]));
   if(tk&&tk.c&&tk.c.length>1&&tk.h&&tk.g&&tk.g.length===tk.c.length){const zz=tk.h.map((h,i)=>{const r=h-tk.g[i];return r>3.5?'e':r<-3?'u':'g'});
    let st=0;for(let i=1;i<=tk.c.length;i++){if(i<tk.c.length&&zz[i]===zz[st])continue;
@@ -1176,27 +1310,53 @@ function lineFeats(){const out=[];
   let st=0;for(let i=1;i<=s.co.length;i++){if(i<s.co.length&&s.z[i]===s.z[st])continue;
    const c=s.co.slice(Math.max(0,st-1),i);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:s.z[st]}});st=i}}
  return out}
-function addLayers(){const k=ck(),dk=dark(),fc=f=>({type:'geojson',data:{type:'FeatureCollection',features:f}});
+const DOTS={id:'dots',type:'custom',renderingMode:'3d',n:0,list:[],buf:null,arr:new Float32Array(8192),
+ onAdd(m,gl){const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o};
+  const p=gl.createProgram();
+  gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec3 a_p;attribute vec3 a_c;attribute vec4 a_s;uniform mat4 u_m;uniform float u_dpr;varying vec3 v_c;varying vec4 v_s;void main(){v_c=a_c;v_s=a_s;gl_Position=u_m*vec4(a_p,1.0);gl_PointSize=(a_s.x+a_s.y+1.0)*2.0*u_dpr;}'));
+  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v_c;varying vec4 v_s;uniform vec3 u_sc;uniform vec3 u_rc;void main(){float r=v_s.x,R=r+v_s.y;float d=length(gl_PointCoord-0.5)*2.0*(R+1.0);float o=1.0-smoothstep(R-0.6,R+0.6,d);if(o<=0.0)discard;float n=1.0-smoothstep(r-0.6,r+0.6,d);vec3 c;float a;if(v_s.w<0.5){c=mix(u_sc,v_c,n);a=o;}else{c=u_rc;a=o*(1.0-n);}a*=v_s.z;gl_FragColor=vec4(c*a,a);}'));
+  gl.linkProgram(p);this.prog=p;this.loc={p:gl.getAttribLocation(p,'a_p'),c:gl.getAttribLocation(p,'a_c'),s:gl.getAttribLocation(p,'a_s'),m:gl.getUniformLocation(p,'u_m'),dpr:gl.getUniformLocation(p,'u_dpr'),sc:gl.getUniformLocation(p,'u_sc'),rc:gl.getUniformLocation(p,'u_rc')};
+  this.buf=gl.createBuffer()},
+ build(){this.n=0;this.list=[];if(!ready)return;const t=state.t,z=map.getZoom(),k=ck(),fade=z<13.6?1:z>14.3?0:1-(z-13.6)/.7,L=this.list;
+  const zr=(a,b)=>a+(b-a)*Math.max(0,Math.min(1,(z-6)/7)),ext=terrainOn()&&!!map.queryTerrainElevation;let A=this.arr,i=0;
+  const put=(w,T,r,sw,o,ring,col)=>{if(i+10>A.length){const nb=new Float32Array(A.length*2);nb.set(A);A=this.arr=nb}
+   const xy=MERC(w.p[0],w.p[1]);let h=0;
+   if(ext){if(T._eT===undefined||Math.abs(t-T._eT)>.5||Math.abs(T._eX-xy[0])>2e-6){T._eT=t;T._eX=xy[0];T._eh=map.queryTerrainElevation(w.p)||0}h=T._eh*MPU(w.p[1])}
+   A[i++]=xy[0]-ORG[0];A[i++]=xy[1]-ORG[1];A[i++]=h;A[i++]=col[0];A[i++]=col[1];A[i++]=col[2];A[i++]=r;A[i++]=sw;A[i++]=o;A[i++]=ring};
+  if(state.sel!=null){const T=TRIPS[state.sel],w=T&&where(T,t);if(w){const big=T.big===1;put(w,T,zr(big?9:8,big?16:14),2.5,1,1,[0,0,0])}}
+  if(fade>0)for(const T of ACT[Math.floor(t)%1440]||[]){if(state.sys!=='all'&&T.sys!==state.sys)continue;const w=where(T,t);if(!w)continue;
+   const big=T.big===1,r=zr(big?4.2:3,big?9:7),c=T['_'+k]||(T['_'+k]=hex(T[k]||'#888888'));put(w,T,r,1.6,fade,0,c);L.push([T.id,w.p,r])}
+  this.n=i/10},
+ render(gl,matrix){if(!this.prog)return;this.build();if(!this.n)return;
+  const M=matrix,m=new Float32Array(16);for(let j=0;j<16;j++)m[j]=M[j];
+  const dz=terrainOn()?-camElev()*MPU(map.getCenter().lat):0;for(let r=0;r<4;r++)m[12+r]=M[r]*ORG[0]+M[4+r]*ORG[1]+M[8+r]*dz+M[12+r];
+  const cv=map.getCanvas(),dpr=cv.width/(cv.clientWidth||cv.width),L=this.loc,dk=dark();
+  gl.useProgram(this.prog);gl.uniformMatrix4fv(L.m,false,m);gl.uniform1f(L.dpr,dpr);
+  gl.uniform3fv(L.sc,dk?[11/255,22/255,27/255]:[1,1,1]);gl.uniform3fv(L.rc,dk?[1,1,1]:[20/255,35/255,43/255]);
+  gl.bindBuffer(gl.ARRAY_BUFFER,this.buf);gl.bufferData(gl.ARRAY_BUFFER,this.arr.subarray(0,this.n*10),gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(L.p);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,40,0);
+  gl.enableVertexAttribArray(L.c);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,40,12);
+  gl.enableVertexAttribArray(L.s);gl.vertexAttribPointer(L.s,4,gl.FLOAT,false,40,24);
+  gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.POINTS,0,this.n);
+  gl.disableVertexAttribArray(L.p);gl.disableVertexAttribArray(L.c);gl.disableVertexAttribArray(L.s);gl.depthMask(true)}};
+function pickDot(pt){let best=null,bd=Infinity;for(const [id,p,r] of DOTS.list){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2,R=Math.max(r+4,9);if(d<R*R&&d<bd){bd=d;best=id}}return best}
+function addLayers(){const SLOT={'lines-case':'middle','lines-el':'middle','lines':'middle','lines-ug':'middle','stations':'middle','stations-mrt':'middle'},
+  add=L=>map.addLayer(isMB()?{...L,...(SLOT[L.id]?{slot:SLOT[L.id]}:{}),...(L.type==='line'||L.type==='circle'?{paint:{...L.paint,[L.type+'-emissive-strength']:1}}:{})}:L);
+ const k=ck(),dk=dark(),fc=f=>({type:'geojson',maxzoom:14,buffer:32,data:{type:'FeatureCollection',features:f}});
  map.addSource('lines',fc(lineFeats()));
  map.addSource('stations',fc(NET.stations.map((s,i)=>({type:'Feature',geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))));
- map.addSource('trains',fc([]));
  const lw=(a,b)=>['interpolate',['linear'],['zoom'],6,a,13,b],LO={'line-cap':'round','line-join':'round'};
- // At street level the flat lines of elevated sections fade, so the 3D decks take over
- const elFade=['interpolate',['linear'],['zoom'],14,1,15.5,['case',['in',['get','s'],['literal',['e','k']]],.25,.8],17,['case',['in',['get','s'],['literal',['e','k']]],0,.15]]; // When zoomed in, the 3D tracks take over
- map.addLayer({id:'lines-case',type:'line',source:'lines',layout:LO,paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
- map.addLayer({id:'lines-el',type:'line',source:'lines',layout:LO,filter:['in',['get','s'],['literal',['e','k']]],paint:{'line-color':dk?'#8fa3ab':'#55636b','line-width':lw(3.8,10),'line-opacity':elFade}});
- map.addLayer({id:'lines',type:'line',source:'lines',layout:LO,filter:['!=',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':elFade}});
- map.addLayer({id:'lines-ug',type:'line',source:'lines',layout:{'line-join':'round'},filter:['==',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':.6,'line-dasharray':[1.4,1.1]}});
+
+ const elFade=['interpolate',['linear'],['zoom'],14,1,15.5,['case',['in',['get','s'],['literal',['e','k']]],.25,.8],17,['case',['in',['get','s'],['literal',['e','k']]],0,.15]];
+ add({id:'lines-case',type:'line',source:'lines',layout:LO,paint:{'line-color':dk?'#0b161b':'#fff','line-width':lw(3.5,9)}});
+ add({id:'lines-el',type:'line',source:'lines',layout:LO,filter:['in',['get','s'],['literal',['e','k']]],paint:{'line-color':dk?'#8fa3ab':'#55636b','line-width':lw(3.8,10),'line-opacity':elFade}});
+ add({id:'lines',type:'line',source:'lines',layout:LO,filter:['!=',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':elFade}});
+ add({id:'lines-ug',type:'line',source:'lines',layout:{'line-join':'round'},filter:['==',['get','s'],'u'],paint:{'line-color':['get',k],'line-width':lw(1.6,5),'line-opacity':.6,'line-dasharray':[1.4,1.1]}});
  const stp={'circle-color':dk?'#18242a':'#fff','circle-stroke-color':['get',k],'circle-stroke-width':1.5,'circle-radius':lw(1.6,5)};
- map.addLayer({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
- map.addLayer({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
- const big=(a,b)=>['case',['==',['get','big'],1],a,b],fade=['interpolate',['linear'],['zoom'],13.6,1,14.3,0];
- map.addLayer({id:'sel',type:'circle',source:'trains',filter:['==',['get','id'],-1],paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(9,8),13,big(16,14)],
-  'circle-color':'rgba(0,0,0,0)','circle-stroke-width':2.5,'circle-stroke-color':dk?'#fff':'#14232b'}});
- map.addLayer({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
-  'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6,'circle-opacity':fade,'circle-stroke-opacity':fade}});
- // 3D viaducts, tunnel portals and trains (WebGL meshes)
- map.addLayer(RAIL3D);map.addLayer(APT3D)}  // then the Taoyuan Airport models
+ add({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
+ add({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
+ map.addLayer(RAIL3D);map.addLayer(APT3D);map.addLayer(DOTS)}
 
 function labelList(){const labs=[],ord={tra:0,thsr:1,mrt:2};
  const list=NET.stations.map((s,i)=>i).sort((a,b)=>ord[NET.stations[a].sys]-ord[NET.stations[b].sys]);
@@ -1205,23 +1365,23 @@ function labelList(){const labs=[],ord={tra:0,thsr:1,mrt:2};
   if(hit){hit.sys.add(s.sys);hit.tier=Math.min(hit.tier,s.tier);continue}
   labs.push({name:s.name,text:s.sys==='thsr'?'高鐵'+s.name:s.name,p,tier:s.tier,sys:new Set([s.sys])})}
  return labs}
-// When tiles are reachable use the map's built-in text layer: it avoids overlaps automatically and is much cheaper than hundreds of page elements
+
 function addLabels(){const labs=labelList();
  if(online){const dk=dark();
-  map.addSource('lbl',{type:'geojson',data:{type:'FeatureCollection',features:labs.map(l=>({type:'Feature',geometry:{type:'Point',coordinates:l.p},
+  map.addSource('lbl',{type:'geojson',maxzoom:14,data:{type:'FeatureCollection',features:labs.map(l=>({type:'Feature',geometry:{type:'Point',coordinates:l.p},
    properties:{t:l.text,tier:l.tier,tra:l.sys.has('tra'),thsr:l.sys.has('thsr'),mrt:l.sys.has('mrt')}}))}});
   for(const [id,tier,minzoom] of[['lbl1',1,0],['lbl2',2,8.2],['lbl3',3,11.5]])
-   map.addLayer({id,type:'symbol',source:'lbl',minzoom,filter:['==',['get','tier'],tier],
-    layout:{'text-field':['get','t'],'text-font':[tier===1?'Noto Sans Bold':'Noto Sans Regular'],'text-size':tier===1?13:12,
+   map.addLayer({id,type:'symbol',source:'lbl',minzoom,...(isMB()?{slot:'top'}:{}),filter:['==',['get','tier'],tier],
+    layout:{'text-field':['get','t'],'text-font':isMB()?[tier===1?'DIN Pro Bold':'DIN Pro Medium','Arial Unicode MS Regular']:[tier===1?'Noto Sans Bold':'Noto Sans Regular'],'text-size':tier===1?13:12,
      'text-anchor':'left','text-offset':[.7,0],'text-padding':3,'symbol-sort-key':tier},
     paint:{'text-color':dk?'#e6eef0':'#14232b','text-halo-color':dk?'#0b161b':'#ffffff','text-halo-width':1.6}});
   return}
  for(const l of labs){const el=document.createElement('div');el.className=`lbl t${l.tier} `+[...l.sys].map(x=>'s-'+x).join(' ');
-  el.textContent=l.text;new maplibregl.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
+  el.textContent=l.text;new GL.Marker({element:el,anchor:'left',offset:[7,0]}).setLngLat(l.p).addTo(map)}}
 
-function setZ(){const z=map.getZoom();$('#map').dataset.z=z<8.2?1:z<11.5?2:3}
+function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow}; // Developer hook: add #debug to the URL
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1231,19 +1391,50 @@ function init(){addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||locat
  setTimeout(applyLight,0);
 
  map.on('moveend',()=>{if(!state.play)update()});
- // With terrain on, terrain tiles load gradually, so structure heights must be recomputed
+
  map.on('idle',()=>{if(terrainOn()&&elevMiss)rebuildStatic(200)});
  map.on('moveend',()=>rebuildStatic(120,false));
  $('#msg').hidden=true;
- map.on('click',e=>{const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
-  const tr=map.queryRenderedFeatures(b,{layers:['trains']});if(tr.length&&map.getZoom()<13.6)return openTrip(tr[0].properties.id);
+ map.on('click',e=>{if(AIR&&AIR.click(e.point))return;const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
+  if(map.getZoom()<13.6){const id=pickDot(e.point);if(id!=null)return openTrip(id)}
   if(map.getZoom()>=13.2){const id=pickTrain(e.point);if(id!=null)return openTrip(id)}
   const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
- for(const id of['trains','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
+ for(const id of['stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
+ {let lastHover=0,over=false;map.on('mousemove',e=>{const now=performance.now();if(now-lastHover<60)return;lastHover=now;
+  const hit=map.getZoom()<13.6&&pickDot(e.point)!=null;if(hit!==over){over=hit;map.getCanvas().style.cursor=hit?'pointer':''}})}
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
+ loadAirspace();
  refresh()}
 
+function loadAirspace(){
+ import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,
+   visible:()=>state.sys==='all'||state.sys==='air',
+   onOpen:()=>{state.sel=null;state.st=null;state.follow=false},
+   close:closeCard,toast,is3d:()=>state.is3d});update()})
+  .catch(e=>console.warn('Airspace layer unavailable:',e))}
+
+const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
+const twDay=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
+
+async function tryMapbox(opts){const q=new URLSearchParams(location.search).get('engine');
+ if(!MAPBOX_TOKEN||q==='maplibre')return false;
+ if(q!=='mapbox'&&store.get('mbfail')===twDay())return false;
+ const base=`https://api.mapbox.com/mapbox-gl-js/v${MAPBOX_VER}/mapbox-gl`;
+ try{await Promise.all([loadScript(base+'.js'),loadCss(base+'.css')])}catch(e){return false}
+ const mb=window.mapboxgl;if(!mb||(mb.supported&&!mb.supported()))return false;
+ mb.accessToken=MAPBOX_TOKEN;
+ return new Promise(done=>{let m=null,fin=false,to=0;
+  const fail=(why,remember)=>{if(fin)return;fin=true;clearTimeout(to);console.warn('Mapbox unavailable, falling back to MapLibre:',why);
+   if(remember)store.set('mbfail',twDay());try{m&&m.remove()}catch(e){}map=null;done(false)};
+  to=setTimeout(()=>fail('timeout',false),12000);
+  try{m=map=new mb.Map({...opts,style:'mapbox://styles/mapbox/standard',projection:'mercator',language:'zh-Hant',
+   config:{basemap:{show3dObjects:false,showPointOfInterestLabels:false,showTransitLabels:false,lightPreset:dark()?'night':'day'}}})}
+  catch(e){fail(e,false);return}
+  m.on('error',e=>{if(fin)return;const st=e&&e.error&&e.error.status;
+   if([401,402,403,429].includes(st))fail('HTTP '+st,true);else if(!m.isStyleLoaded())fail(e&&e.error&&e.error.message||e,false)});
+  m.once('load',()=>{if(fin)return;fin=true;clearTimeout(to);done(true)})})}
 const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[TW]}}}},
  layers:[{id:'bg',type:'background',paint:{'background-color':dark()?'#0b161b':'#cfe0e4'}},
   {id:'land',type:'fill',source:'land',paint:{'fill-color':dark()?'#18242a':'#f6f5f0'}},
@@ -1251,30 +1442,44 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
 
 (async()=>{
  const real=await loadReal();
- if(real&&real.trips.length){finalize(real);SRC='tdx';SRC_DATE=real.date;loadTrackIndex()}else finalize(buildDemo());
+ if(real&&real.trips.length){finalize(real);SRC='tdx';SRC_DATE=real.date;loadTrackIndex();loadRoadIndex()}else finalize(buildDemo());
  const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
  $('#src').textContent=SRC==='tdx'?`資料來源：交通部 TDX · 時刻表 ${SRC_DATE}${SRC_DATE&&SRC_DATE!==today?'（不是今天的時刻表）':''} · 捷運班次依班距推算`
   :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
  if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）';
- if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
- const URL='https://tiles.openfreemap.org/styles/positron';
- try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
- if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
  const narrow=innerWidth<700;
- try{map=new maplibregl.Map({container:'map',style:online?URL:offlineStyle(),center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // Defaults: Taipei City, 2D, terrain off
-  pixelRatio:Math.min(devicePixelRatio||1,1.5),  // Cap high-DPI screens at 1.5×, more than halving the drawing work
-  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[118.5,20.8],[123.5,26.5]]})}
- catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
- map.on('load',init);
- let last=performance.now(),lastUp=0,lastUi=0;
+
+ const TW_ALL=[[118.13,21.86],[122.12,26.42]];
+ const opts={container:'map',center:[120.1,24.15],zoom:6.6,pitch:0,bearing:0,bounds:TW_ALL,
+  fitBoundsOptions:{padding:narrow?{top:64,bottom:110,left:12,right:12}:{top:72,bottom:96,left:40,right:72}},
+
+  minZoom:4.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[113.5,17],[126.5,30]]};
+ if(await tryMapbox(opts)){ENGINE='mapbox';GL=window.mapboxgl;online=true;
+  $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
+  init()}
+ else{
+  try{await loadScript(`https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.js`)}catch(e){}
+  if(!window.maplibregl){$('#msg').textContent='地圖函式庫載入失敗，請檢查網路後重新整理。';return}
+  GL=window.maplibregl;
+  const URL='https://tiles.openfreemap.org/styles/positron';
+  try{const ac=new AbortController();const to=setTimeout(()=>ac.abort(),2500);const r=await fetch(URL,{signal:ac.signal});clearTimeout(to);online=r.ok}catch(e){}
+  if(online)$('#attr').textContent='底圖：OpenFreeMap © OpenStreetMap contributors · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
+  try{map=new maplibregl.Map({...opts,style:online?URL:offlineStyle(),
+   pixelRatio:Math.min(devicePixelRatio||1,1.5)})}
+  catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
+  map.on('load',init)}
+ let last=performance.now(),lastUp=0,lastUi=0,lastAnim=0;
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
-  // Update rate depends on zoom and playback speed: at island-wide zoom trains move less than a pixel, so there is no need to redraw every 50 ms
-  const z=ready?map.getZoom():7;let iv=z<9?220:z<12?110:50;if(state.speed>=30)iv=Math.min(iv,70);if(!state.play)iv=1000;
-  if(now-lastUp>iv){update();lastUp=now}
+
+  const moving=ready&&map.isMoving();PERF.track(now,moving);
+  if(ready&&state.play){const z=map.getZoom(),near=z>=13.2,iv=PERF.animIv(z,state.speed);
+   if(now-lastAnim>=iv){lastAnim=now;if(near){update();lastUp=now}if(!moving&&(DOTS.n||near))map.triggerRepaint()}
+   if(!near&&now-lastUp>=250){update();lastUp=now}}
+  else if(now-lastUp>=1000){update();lastUp=now}
   if(state.follow)followCam(now,dt);
   if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
-  if(now-lastUi>250){tickCard();$('#clk').textContent=fmtS(state.t);if(!state.drag)tl.value=Math.floor(state.t);lastUi=now}
+  if(now-lastUi>250){tickCard();setText($('#clk'),fmtS(state.t));if(!state.drag){const v=String(Math.floor(state.t));if(tl.value!==v)tl.value=v}lastUi=now}
   requestAnimationFrame(frame)};
  requestAnimationFrame(frame);
 })();

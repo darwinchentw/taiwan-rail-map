@@ -2,8 +2,13 @@ name: Update train data
 
 on:
   schedule:
-    - cron: '20 20 * * *'   # Daily at 04:20 Taiwan time (20:20 UTC)
-  workflow_dispatch:         # Can also be run manually from the Actions page
+    - cron: '20 20 * * *'
+  workflow_dispatch:
+    inputs:
+      roads_only:
+        description: 'Only rebuild the 3D road data (skip the TDX timetable)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -23,30 +28,27 @@ jobs:
         with:
           node-version: 20
 
-      # Keep the last raw downloads; static data is not refetched within 7 days, to save calls
       - uses: actions/cache@v4
         with:
           path: data/raw
           key: tdx-raw-${{ github.run_id }}
           restore-keys: tdx-raw-
 
-      # Dispatch solver (Google OR-Tools CP-SAT, Apache 2.0 open source)
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install OR-Tools
         run: pip install ortools
 
-      # sharp, for decoding terrain tiles
       - name: Install packages
         run: npm install --no-audit --no-fund
 
-      # Terrain tiles (Mapterhorn z0–12, Taiwan area) are downloaded only once and then kept in the repo; shared by the web page and the track heights
       - name: Download terrain tiles (first run only)
         run: |
           if [ ! -f docs/terrain/meta.json ]; then node scripts/fetch-terrain.mjs; fi
 
       - name: Fetch and convert TDX data
+        if: ${{ !inputs.roads_only }}
         run: node scripts/build-data.mjs
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
@@ -54,6 +56,10 @@ jobs:
           METRO_OPERATORS: ${{ vars.METRO_OPERATORS || 'TRTC,KRTC,NTMC,NTDLRT,NTALRT,TYMC,TMRT,KLRT' }}
           CPSAT_MINUTES: '25'
           NODE_OPTIONS: '--max-old-space-size=6144'
+
+      - name: Build road data
+        continue-on-error: true
+        run: node scripts/build-roads.mjs
 
       - name: Commit updated data
         run: |

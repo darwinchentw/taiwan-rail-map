@@ -15,14 +15,13 @@ import sys
 
 from ortools.sat.python import cp_model
 
-
 def main():
     d = json.load(open(sys.argv[1], encoding='utf-8'))
     m = cp_model.CpModel()
     P, H, obj = [], [], []
     for ti, tr in enumerate(d['trains']):
         pv, hv = [], []
-        fixed = tr.get('fixed')  # Trips not involved in any conflict: tracks and holds are fixed to the current arrangement, making the model much smaller (following RailIsland's focus)
+        fixed = tr.get('fixed')
         for j, n in enumerate(tr['n']):
             v = m.new_int_var(tr['hint'][j], tr['hint'][j], f'p{ti}_{j}') if fixed else m.new_int_var(0, max(0, n - 1), f'p{ti}_{j}')
             pv.append(v)
@@ -39,7 +38,6 @@ def main():
             if True:
                 m.add_hint(v, tr['hint'][j])
                 if n > 1:
-                    # Changing away from the current track has a cost: each round only moves what needs moving, instead of switching tracks everywhere for preference points and creating new overlaps (following RailIsland, which keeps the previous round's tracks)
                     ch = m.new_bool_var(f'ch{ti}_{j}')
                     m.add(v == tr['hint'][j]).only_enforce_if(ch.Not())
                     obj.append(ch * 2000)
@@ -82,8 +80,6 @@ def main():
     m.minimize(cp_model.LinearExpr.sum(obj))
     s = cp_model.CpSolver()
     s.parameters.max_time_in_seconds = d.get('seconds', 60)
-    # GitHub's runner has only 4 cores and 16 GB, and Node is still holding several GB:
-    # threads follow the core count and memory is capped (CP-SAT may use up to 10 GB by default, which together with Node brings the runner down and loses the connection)
     s.parameters.num_workers = max(1, min(8, os.cpu_count() or 4))
     s.parameters.max_memory_in_mb = int(d.get('memoryMB', 4000))
     s.parameters.repair_hint = True
@@ -95,6 +91,5 @@ def main():
     print(json.dumps({'status': name, 'objective': s.objective_value,
                       'p': [[s.value(v) for v in pv] for pv in P],
                       'h': [[s.value(h) for h in hv] for hv in H]}, separators=(',', ':')))
-
 
 main()

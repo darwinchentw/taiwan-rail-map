@@ -1,8 +1,3 @@
-// Read Mapterhorn terrain tiles in docs/terrain (z12, 512 px, terrarium WebP), sampled the same way MapLibre samples displayed terrain:
-// in-tile coordinate ×512 rounded to an integer pixel, then bilinear interpolation with the right and lower neighbours (reading the adjacent tile across tile edges).
-// The ground elevation computed this way is exactly the ground shown on the web page with terrain on.
-// Decoding WebP needs the sharp package (npm install)
-
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -18,12 +13,12 @@ export class TerrainDEM {
     for (const [lng, lat] of points) {
       const [x, y] = this.px(lng, lat), tx = Math.floor(x / this.size), ty = Math.floor(y / this.size);
       k.add(tx + '_' + ty);
-      // Near a tile's right or bottom edge, interpolation uses the adjacent tile
+
       k.add((tx + 1) + '_' + ty); k.add(tx + '_' + (ty + 1)); k.add((tx + 1) + '_' + (ty + 1));
     }
     return k;
   }
-  // Pre-decode the tiles needed (sharp only has an async interface)
+
   async fetchAll(keys, log = console.log) {
     let sharp;
     try { sharp = (await import('sharp')).default; } catch { throw new Error('The sharp package is needed to decode terrain tiles; run npm install in the project folder first'); }
@@ -45,7 +40,7 @@ export class TerrainDEM {
     if (!t) return null;
     return t.el[(gy - Math.floor(gy / S) * S) * t.w + (gx - Math.floor(gx / S) * S)];
   }
-  // Elevation (m); returns null when there is no tile
+
   elev(lng, lat) {
     const [x, y] = this.px(lng, lat), x0 = Math.floor(x), y0 = Math.floor(y), u = x - x0, v = y - y0;
     const a = this.pixel(x0, y0), b = this.pixel(x0 + 1, y0), c = this.pixel(x0, y0 + 1), d = this.pixel(x0 + 1, y0 + 1);

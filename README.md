@@ -14,10 +14,10 @@
 
 | 位置 | 內容 |
 |---|---|
-| **左上角** | 標題、系統分頁（全部／台鐵／高鐵／捷運）、時鐘，以及目前各系統運行中的列車數（運行中 N 列） |
-| **右側邊緣** | 地圖按鈕：放大 **+**、縮小 **−**、**3D**、**透**（地下透視）、**光**（日照），以及指北針 |
-| **右側**（手機上為底部抽屜） | 點選列車或車站後出現的資訊卡 |
-| **底部** | 時間控制列：播放／暫停、24 小時時間軸、速度按鈕和 **現在**。下方顯示資料來源與時刻表日期。 |
+| **左上角** | 標題、系統分頁（圖示：全部、台鐵、捷運、高鐵；滑鼠停在圖示上會顯示名稱）、時鐘，以及目前各系統運行中的列車數（運行中 N 列） |
+| **右側邊緣** | 地圖按鈕（由上到下）：放大（＋）、縮小（－）、3D（立方體）、地下透視（隧道）、日照（太陽），以及指北針。滑鼠停在按鈕上會顯示名稱。 |
+| **左側**，標題列下方（手機上為底部抽屜，不會蓋住地圖按鈕） | 點選列車或車站後出現的資訊卡 |
+| **底部** | 時間控制列：播放／暫停、24 小時時間軸、速度按鈕和「回到現在」（時鐘圖示）。下方顯示資料來源與時刻表日期。 |
 
 ### 地圖上的圖示
 
@@ -43,12 +43,13 @@
 
 使用左上角的分頁：
 
-- **全部**：所有系統
-- **台鐵**：只顯示台灣鐵路
-- **高鐵**：只顯示台灣高鐵
-- **捷運**：只顯示捷運與輕軌
+- **全部**（疊層圖示）：所有系統
+- **台鐵**（深藍色列車正面）：只顯示台灣鐵路
+- **捷運**（藍色捷運車頭，雙片擋風玻璃）：只顯示捷運與輕軌
+- **高鐵**（橘色子彈列車側面）：只顯示台灣高鐵
+- **航空**（紫色飛機圖示）：只顯示航班與機場
 
-時鐘旁的列車數一律顯示三個系統各自的總數。
+時鐘旁的列車數一律顯示三個系統各自的總數；在「全部」分頁還會加上空中的航班數。
 
 ---
 
@@ -61,7 +62,7 @@
 | ▶／⏸（播放／暫停） | 讓時間開始或停止。也可以按**空白鍵**。 |
 | 時間軸（0–24） | 拖曳到一天中的任何時刻，例如看早上 8 點的尖峰，或午夜後的末班車。 |
 | **1× 10× 30× 60×** | 播放速度。60× 時，每秒經過一分鐘的列車時間。選擇速度也會同時開始播放。 |
-| **現在** | 回到目前時間。 |
+| **時鐘圖示** | 回到目前時間。 |
 
 ---
 
@@ -101,6 +102,26 @@
 
 ---
 
+## 航班
+
+地圖上的 3D 飛機是**即時**航班：位置來自 ADS-B 接收網（adsb.lol），每 8 秒更新一次，畫面上以每秒 60 次的速度平滑推算。航班資訊（航空公司、起訖機場、登機門、表定與預計時間、狀態）來自交通部 TDX 的航班動態資料，涵蓋台灣全部 17 座民用機場。因 TDX 免費方案每天約 50 次呼叫，機場看板每小時更新一次（07:05–21:05），訪客的請求不會呼叫 TDX。
+
+- 飛機依機型分為廣體、窄體、螺旋槳、小型通勤機、直升機等不同模型，尾翼顏色是航空公司的代表色。
+- 飛機後方的線條是最近 2 分鐘的軌跡，顏色代表高度（資訊卡下方有色階說明）。
+- 航班是即時資料，不會跟著時間軸回放；拖曳時間軸時，飛機仍顯示目前的位置。
+- 往蘭嶼、綠島、七美、望安等離島的小飛機，常在低空進場時失去 ADS-B 訊號。這時地圖會依航向推算它飛向跑道的路徑（最多 3 分鐘），資訊卡會註明「推算進場」。
+
+| 想要… | 做法 |
+|---|---|
+| 看一架飛機的資訊 | 點選飛機 |
+| 看機場的出發／抵達看板 | 點選紫色的機場圖示；點看板上的航班即可跳到那架飛機 |
+| 找航班或機場 | 按右側的放大鏡，輸入航班號、呼號、機型或機場代碼（例如 CI101、D228、KYD） |
+| 跟著飛機飛 | 在飛機資訊卡選擇跟機鏡頭：跟機（自由視角）、機尾追蹤、正上方俯視、環繞。追蹤時可用滾輪調整距離 |
+
+如果頁面底部顯示「航班：示範資料」，表示航班 API 尚未設定或暫時連不上，地圖正以示範航班運作。
+
+---
+
 ## 查詢車站
 
 點選車站，會顯示「即將發車」：往後 90 分鐘內的接下來 14 班列車，包含車名、目的地與發車時間。點其中一班即可開啟該列車的資訊卡。
@@ -111,19 +132,19 @@
 
 ## 3D 與顯示選項
 
-### 3D（3D 視角）
+### 3D 視角（立方體圖示）
 
 將地圖傾斜，並加上地形、3D 建築、高架橋與橋樑，以及精細的列車模型。建築在放大到街道層級時才會出現。這個功能需要能連上地圖圖磚服務的網路；連不上時會出現提示，說明看不到 3D 建築。
 
-### 透（地下透視）
+### 地下透視（隧道圖示）
 
-地下列車預設為半透明。開啟「透」後，地面、建築與地面上的路線會變淡，地下的軌道與列車改為實色，方便追蹤在市區地底下行駛的捷運。再按一次即回到地面模式。
+地下列車預設為半透明。開啟地下透視後，地面、建築與地面上的路線會變淡，地下的軌道與列車改為實色，方便追蹤在市區地底下行駛的捷運。再按一次即回到地面模式。
 
-### 光（日照）
+### 日照（太陽圖示）
 
-依時鐘上的時刻，為建築、高架和列車打光：中午明亮、傍晚是低角度的暖光、夜晚則變暗。搭配較快的播放速度，可以看完一整天的光影變化。
+依時鐘上的時刻，為地圖和建築打光：中午明亮、傍晚是低角度的暖光、夜晚則變暗。鐵道（路線、車站、高架和列車）一律維持日間顏色，夜裡也容易看清楚。搭配較快的播放速度，可以看完一整天的光影變化。
 
-3D、透、光三個設定都會記在你的瀏覽器裡，下次開啟時沿用。
+3D、地下透視、日照三個設定都會記在你的瀏覽器裡，下次開啟時沿用。
 
 ---
 
@@ -142,6 +163,7 @@
 ## 資料來源
 
 - 運輸資料：交通部 TDX（政府資料開放授權條款）
+- 航班位置：adsb.lol（ODbL）
 - 底圖、實際軌道、隧道／橋樑：OpenFreeMap、OpenStreetMap © OpenStreetMap contributors（ODbL）
 - 橋樑與隧道結構：內政部國土測繪中心（政府資料開放授權條款－第 1 版）
 - 地形：Mapterhorn
@@ -168,10 +190,10 @@ The map runs in a web browser, so there's nothing to install. It works on comput
 
 | Where | What's there |
 |---|---|
-| **Top left** | The title, the system tabs (全部 / 台鐵 / 高鐵 / 捷運), the clock, and a count of trains running right now (運行中 N 列) for each system |
-| **Right edge** | Map buttons: zoom in **+**, zoom out **−**, **3D**, **透** (underground view), **光** (sunlight), and the compass |
-| **Right side** (a drawer at the bottom on phones) | The info card for the train or station you click |
-| **Bottom** | The time controls: play/pause, the 24-hour timeline, the speed buttons and **現在** (Now). The data source and timetable date are shown below them. |
+| **Top left** | The title, the system tabs (icons for all, 台鐵, 捷運 and 高鐵; hover to see the name), the clock, and a count of trains running right now (運行中 N 列) for each system |
+| **Right edge** | Map buttons, top to bottom: zoom in (plus), zoom out (minus), 3D view (cube), underground view (tunnel), sunlight (sun), and the compass. Hover over a button to see its name. |
+| **Left side**, below the title bar (a drawer at the bottom on phones, clear of the map buttons) | The info card for the train or station you click |
+| **Bottom** | The time controls: play/pause, the 24-hour timeline, the speed buttons and Now (clock icon). The data source and timetable date are shown below them. |
 
 ### What the map shows
 
@@ -197,12 +219,13 @@ The map runs in a web browser, so there's nothing to install. It works on comput
 
 Use the tabs at the top left:
 
-- **全部** (All): every system
-- **台鐵** (TRA): Taiwan Railway only
-- **高鐵** (HSR): High Speed Rail only
-- **捷運** (Metro): metro and light rail only
+- **全部** (All, stacked layers icon): every system
+- **台鐵** (TRA, navy train front view): Taiwan Railway only
+- **捷運** (Metro, blue metro front with a split windscreen): metro and light rail only
+- **高鐵** (HSR, orange bullet train side view): High Speed Rail only
+- **航空** (Aviation, purple aeroplane icon): flights and airports only
 
-The train count next to the clock always shows the totals for all three systems.
+The train count next to the clock always shows the totals for all three systems; on the All tab it also shows how many aircraft are in the air.
 
 ---
 
@@ -215,7 +238,7 @@ When the map opens, it starts at the **current time in Taiwan** and runs in real
 | ▶ / ⏸ (play/pause) | Starts or stops the clock. You can also press the **Space bar**. |
 | Timeline (0–24) | Drag it to jump to any time of day, for example to see the morning rush hour at 08:00 or the last trains after midnight. |
 | **1× 10× 30× 60×** | Playback speed. At 60×, one minute of train time passes every second. Choosing a speed also starts playback. |
-| **現在** (Now) | Returns to the current time. |
+| **Clock icon** (Now) | Returns to the current time. |
 
 ---
 
@@ -255,6 +278,26 @@ Every option except the free view switches the map to 3D. Drag the map at any ti
 
 ---
 
+## Flights
+
+The 3D aircraft are **live**. Positions come from the adsb.lol ADS-B network every 8 seconds and are smoothed on screen at 60 frames per second. Flight details (airline, route, gate, scheduled and estimated times, status) come from the MOTC TDX flight information feed, which covers all 17 civil airports in Taiwan. Because the free TDX plan allows about 50 calls a day, the boards refresh hourly (07:05–21:05 Taipei time) and visitors' requests never call TDX.
+
+- Aircraft are drawn as widebody, narrowbody, turboprop, commuter, helicopter and other models, with tails in the airline's colour.
+- The line behind each aircraft is its last 2 minutes of track, coloured by altitude (the key is at the bottom of the aircraft card).
+- Flights are live and are not replayed with the timeline; while you drag the timeline, aircraft stay at their current positions.
+- Small aircraft flying to Lanyu, Green Island, Cimei and Wang-an often lose ADS-B coverage on a low approach. The map then estimates the path to the runway for up to 3 minutes, and the card says so.
+
+| To… | Do this |
+|---|---|
+| See an aircraft's details | Click the aircraft |
+| See an airport's departures and arrivals | Click the purple airport marker; click a flight on the board to jump to that aircraft |
+| Find a flight or airport | Press the magnifier on the right and type a flight number, callsign, aircraft type or airport code (e.g. CI101, D228, KYD) |
+| Follow an aircraft | Pick a camera on the aircraft card: free view, chase, top-down or orbit. Use the mouse wheel to change the distance |
+
+If the footer says "航班：示範資料", the flight API is not set up or not reachable, and the map is showing demo flights.
+
+---
+
 ## Looking up a station
 
 Click a station to see its departure board (即將發車): the next 14 departures in the coming 90 minutes, each with its train name, destination and time. Click a departure to open that train's card.
@@ -265,19 +308,19 @@ If nothing leaves in that window, the card says 接下來 90 分鐘沒有班次 
 
 ## 3D and display options
 
-### 3D (3D view)
+### 3D view (cube icon)
 
 Tilts the map and adds terrain, 3D buildings, viaducts and bridges, and detailed train models. Buildings appear when you're zoomed in to street level. This needs an internet connection that can reach the map tile service. If it can't, a message says 3D buildings aren't available.
 
-### 透 (Underground view)
+### Underground view (tunnel icon)
 
-Underground trains are semi-transparent by default. Turn on 透 to fade the ground, buildings and above-ground lines, and show underground tracks and trains in solid colour. This makes it easy to follow the metro under the city. Turn it off to return to the ground view.
+Underground trains are semi-transparent by default. Turn on the underground view to fade the ground, buildings and above-ground lines, and show underground tracks and trains in solid colour. This makes it easy to follow the metro under the city. Turn it off to return to the ground view.
 
-### 光 (Sunlight)
+### Sunlight (sun icon)
 
-Lights buildings, viaducts and trains according to the time on the clock: bright at noon, low warm light in the evening, dark at night. Try it together with a fast playback speed to watch a full day pass.
+Lights the map and buildings according to the time on the clock: bright at noon, low warm light in the evening, dark at night. The railways (lines, stations, viaducts and trains) always keep their daytime colours, so they stay easy to see at night. Try it together with a fast playback speed to watch a full day pass.
 
-The 3D, 透 and 光 settings are remembered in your browser for next time.
+The 3D, underground view and sunlight settings are remembered in your browser for next time.
 
 ---
 
@@ -296,6 +339,7 @@ The 3D, 透 and 光 settings are remembered in your browser for next time.
 ## Data sources
 
 - Transport data: Ministry of Transportation and Communications TDX (Open Government Data License)
+- Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn

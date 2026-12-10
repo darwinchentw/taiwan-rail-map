@@ -114,11 +114,90 @@ When you're done, go back to the terminal and press `Ctrl + C` to stop the previ
 | `Conversion produced no stations or trips` | The field names TDX returned don't match what the script expects. Paste the terminal output to Claude together with the relevant files from `data/raw/`. After it's fixed, run `npm run data:offline` to reconvert without calling TDX again. |
 | Lines on the map are straight instead of following the tracks | The line shape data didn't match. Paste the start of `data/raw/tra-shape.json` to Claude. |
 
+## Optional: Mapbox 3D city (with automatic fallback)
+
+The map can use Mapbox GL JS with the Mapbox Standard style, which has Mapbox's 3D buildings and landmarks. If Mapbox can't start, the page falls back to MapLibre + OpenFreeMap, which is the setup used before this option existed. Mapbox can fail to start when there's no token, Mapbox refuses the token, the free allowance is used up, or the network is down.
+
+1. Copy your public token from the [Mapbox Access Tokens page](https://console.mapbox.com/account/access-tokens/). It starts with `pk.`. Never use a token that starts with `sk.`.
+2. In `docs/index.html`, find `const MAPBOX_TOKEN='';` and paste the token between the quotes.
+3. Commit and push. GitHub Pages picks up the change.
+
+Things to know:
+
+- **The token is visible to anyone who opens the page source.** On a card-free trial account it can't be limited to your site's URL, so someone could copy it and use up your allowance. You won't be charged, because trial accounts have no payment method. The site switches to the fallback map instead.
+- **Trial allowance:** 5,000 Mapbox map loads a month. Every page visit counts, including 2D-only visits.
+- **When Mapbox refuses the token or the allowance is used up** (HTTP 401/402/403/429), each visitor's browser remembers this until midnight Taiwan time. Later visits that day go straight to the fallback, so they don't spend another map load.
+- **Test the fallback:** open the map with `?engine=maplibre` added to the address.
+- **Force a Mapbox retry today:** open it with `?engine=mapbox`.
+- **In Mapbox mode, the Taoyuan Airport models are switched off.** Mapbox draws its own buildings there, and those can't be hidden one by one. The models still appear in the fallback mode.
+
+---
+
+## Live flights (optional): deploy the airspace Worker
+
+Without this step the map shows **demo flights**. The Worker in `worker/` fetches live aircraft positions from adsb.lol (no key needed). TDX keys are optional: they add departure/arrival boards and each aircraft's route.
+
+1. Create a free Cloudflare account at https://dash.cloudflare.com/sign-up.
+2. In a terminal, open the `worker` folder and install its tools (wrangler needs Node 22.12 or newer):
+   ```
+   cd worker
+   npm ci
+   npx wrangler login
+   ```
+3. Deploy:
+   ```
+   npm run deploy
+   ```
+   It prints the Worker's address, for example `https://taiwan-rail-map-airspace.<your-name>.workers.dev`. Open `<address>/api/health` to check it answers.
+4. Open `docs/index.html`, find `const AIRSPACE_API='';` and put that address between the quotes. Commit and push.
+
+Live aircraft now work. The boards stay demo data until you add TDX keys.
+
+### Adding TDX flight boards (optional)
+
+The free TDX plan allows about **50 API calls a day per key**. The Worker is built for that:
+
+- Visitors never cause TDX calls. A scheduled job (Cron Trigger) fetches all 17 airports' boards in 2 calls, every hour from 07:05 to 21:05 Taipei time: 30 calls a day, plus 2 calls once a week for airline and airport names.
+- A daily counter refuses any call past `TDX_DAILY_LIMIT` (32, in `wrangler.toml`). The Worker uses the same TDX key as the daily train-data update (up to about 18 calls), so together they stay within 50.
+- Boards can therefore be up to an hour old. Live aircraft positions are not affected (adsb.lol, every 8 seconds).
+
+The Worker can use the same TDX key as the train-data update (the `TDX_CLIENT_ID` / `TDX_CLIENT_SECRET` GitHub secrets). Cloudflare cannot read GitHub secrets, so paste the same values again in step 2. If you later use a separate key, you can raise `TDX_DAILY_LIMIT` back to 50.
+
+1. Create the KV store that holds the boards and the counter:
+   ```
+   npx wrangler kv namespace create EDGE_KV
+   ```
+   It prints an `id`. In `worker/wrangler.toml`, uncomment the `[[env.production.kv_namespaces]]` block and paste that id. The id is not a secret.
+2. Store the keys as Worker secrets (paste each value when asked; nothing is shown as you paste):
+   ```
+   npx wrangler secret put TDX_CLIENT_ID --env production
+   npx wrangler secret put TDX_CLIENT_SECRET --env production
+   ```
+3. Deploy again: `npm run deploy`.
+4. The first boards appear after the next run at :05 past the hour (07:05–21:05 Taipei time). `<address>/api/health` shows `"fids":"tdx"`, when the boards were updated, and how many TDX calls were used today.
+
+The deployed Worker only answers the GitHub Pages site (`https://darwinchentw.github.io`) and limits each visitor to 60 requests a minute.
+
+**Live flights on your own computer (no Cloudflare account needed):** open two terminals. In the first, run `npm run dev` inside `worker/` and leave it running. In the second, run `npm run serve` in the project folder and open http://localhost:8000. When the page is opened from localhost it connects to the local Worker by itself; if that isn't running, it shows demo flights.
+
+### Rebuilding the aircraft layer
+
+The aircraft code lives in `airspace/` (TypeScript) and is built into `docs/airspace/airspace.js`, which the page loads. After changing anything in `airspace/`:
+```
+cd airspace
+npm install
+npm test
+npm run build
+```
+Then commit `docs/airspace/airspace.js` together with your changes. CI checks that the committed file is up to date.
+
 ---
 
 ## Data sources
 
 - Transport data: Ministry of Transportation and Communications TDX (Open Government Data License)
+- Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn
+- Optional 3D city: Mapbox (© Mapbox, © OpenStreetMap)
