@@ -1235,6 +1235,17 @@ function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
 let had3d=false;
+const PERF={ema:16.7,low:false,slowFor:0,fastFor:0,prev:0,dpr:0,
+ track(now,moving){const d=this.prev?now-this.prev:16.7;this.prev=now;if(moving||d>250)return;
+  this.ema+=(d-this.ema)*.05;
+  if(this.ema>25){this.fastFor=0;if((this.slowFor+=d)>2000&&!this.low)this.setLow(true)}
+  else if(this.ema<18.5){this.slowFor=0;if((this.fastFor+=d)>4000&&this.low)this.setLow(false)}},
+ setLow(on){this.low=on;this.slowFor=this.fastFor=0;
+  if(!isMB()&&map.setPixelRatio){if(!this.dpr)this.dpr=map.getPixelRatio?map.getPixelRatio():Math.min(devicePixelRatio||1,1.5);map.setPixelRatio(on?1:this.dpr)}},
+ animIv(z,speed){if(state.follow)return 0;
+  const mpp=40075016.7*Math.cos(map.getCenter().lat*Math.PI/180)/(512*2**z),iv=500*mpp/(83*speed);
+  return Math.max(this.low?33:16,Math.min(100,iv))},
+ budget(moving){return moving?1:this.low?1.5:3}};
 const TCACHE=new Map();
 
 const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:''};
@@ -1248,7 +1259,7 @@ function update(){if(!ready)return;const t=state.t,n={tra:0,thsr:0,mrt:0},near=[
 
 
  DRAWN=[];if(near.length||had3d){const {A,U,E}=MBUF;A.n=U.n=E.n=0;if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
-  const now=performance.now(),until=now+(map.isMoving()?2:3),stale=[],sfx=(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
+  const now=performance.now(),until=now+PERF.budget(map.isMoving()),stale=[],sfx=(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
   for(const [T,w] of near.slice(0,40)){
    const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+sfx,M=TCACHE.get(T.id);
    if(M&&M.key===key){M.used=now;DRAWN.push([T.id,M])}else stale.push([T,w,key,M])}
@@ -1370,7 +1381,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot};
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1457,13 +1468,15 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
    pixelRatio:Math.min(devicePixelRatio||1,1.5)})}
   catch(e){$('#msg').textContent='這個瀏覽器無法啟用 WebGL，地圖無法顯示。';return}
   map.on('load',init)}
- let last=performance.now(),lastUp=0,lastUi=0;
+ let last=performance.now(),lastUp=0,lastUi=0,lastAnim=0;
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
 
-  const iv=ready&&state.play?(map.getZoom()>=13.2?0:250):1000;
-  if(now-lastUp>=iv){update();lastUp=now}
-  if(ready&&state.play&&DOTS.n)map.triggerRepaint();
+  const moving=ready&&map.isMoving();PERF.track(now,moving);
+  if(ready&&state.play){const z=map.getZoom(),near=z>=13.2,iv=PERF.animIv(z,state.speed);
+   if(now-lastAnim>=iv){lastAnim=now;if(near){update();lastUp=now}if(!moving&&(DOTS.n||near))map.triggerRepaint()}
+   if(!near&&now-lastUp>=250){update();lastUp=now}}
+  else if(now-lastUp>=1000){update();lastUp=now}
   if(state.follow)followCam(now,dt);
   if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
   if(now-lastUi>250){tickCard();setText($('#clk'),fmtS(state.t));if(!state.drag){const v=String(Math.floor(state.t));if(tl.value!==v)tl.value=v}lastUi=now}

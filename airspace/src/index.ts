@@ -219,12 +219,12 @@ export function attachAirspace(host: AirspaceHost): Airspace {
       lastUi = now;
     }
 
-    // Each repaint redraws the whole map: 30 fps far out, every frame once aircraft move a pixel per frame.
+    // Each repaint redraws the whole map: repaint about once per half pixel of aircraft movement (10-60 fps).
     let iv = 0;
     if (follow.mode === 'off') {
       const z = map.getZoom();
       const mpp = (40075016.7 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** z);
-      iv = Math.min(33, (mpp * 1000) / 250);
+      iv = Math.max(16, Math.min(100, (mpp * 500) / 250));
     }
     const moving = typeof map.isMoving === 'function' && map.isMoving();
     if ((shown || sel) && !moving && now - lastPaint >= iv) {
