@@ -390,7 +390,7 @@ const MAPBOX_VER='3.36.1',MAPLIBRE_VER='4.7.1';
 let ENGINE='maplibre',GL=null;const isMB=()=>ENGINE==='mapbox';
 const AIRSPACE_API='https://taiwan-rail-map-airspace.taiwantransport.workers.dev';
 const AIRSPACE_BASE=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'http://127.0.0.1:8787':AIRSPACE_API;
-let AIR=null;
+let AIR=null,ROADMARKS=null;
 const mbCfg=(k,v)=>{try{map.setConfigProperty('basemap',k,v)}catch(e){}};
 let MBP='';const mbPreset=p=>{if(p!==MBP){MBP=p;mbCfg('lightPreset',p);if(isMB()&&state.is3d)applyRoads3d(true)}};
 
@@ -473,7 +473,7 @@ function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))con
  for(const id of['lines','lines-el','lines-case','stations','stations-mrt'])if(map.getLayer(id)){const k=map.getLayer(id).type==='circle'?'circle-opacity':'line-opacity';
   if(on){if(!XRSAVE.has(id+'|'+k))XRSAVE.set(id+'|'+k,map.getPaintProperty(id,k)??1);map.setPaintProperty(id,k,.3)}else if(XRSAVE.has(id+'|'+k)){map.setPaintProperty(id,k,XRSAVE.get(id+'|'+k));XRSAVE.delete(id+'|'+k)}}}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
- if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d);applyRoads3d(state.is3d)}map.triggerRepaint()}
+ if(!ready)return;map.setPaintProperty('lines-ug','line-opacity',on?.95:.6);try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d);applyRoads3d(state.is3d)}if(ROADMARKS)ROADMARKS.refresh();map.triggerRepaint()}
 
 $('#xr').onclick=()=>{setXray(!state.xr);toast(state.xr?'地下模式：地面變淡，地下的軌道與列車改為實色':'回到地面模式')};
 $('#north').onclick=()=>map&&map.easeTo({bearing:0,duration:500});
@@ -993,7 +993,7 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}})}
 
- if(state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>markMesh(mb,W,dk))}
+ if(!isMB()&&state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>markMesh(mb,W,dk))}
 
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
 
@@ -1232,7 +1232,7 @@ function pickFlat(pt){let best=null,bd=25*25;
 function pickTrain(pt){let p3=null;try{p3=pick3D(pt)}catch(e){}if(p3!=null)return p3;try{p3=pickFlat(pt)}catch(e){}if(p3!=null)return p3;let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
 
 let staticT,BUILT=null;
-function rebuildStatic(delay=0,fresh=true){clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
+function rebuildStatic(delay=0,fresh=true){if(ROADMARKS)ROADMARKS.refresh();clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
  if(!fresh&&BUILT&&map.getZoom()>=13.2){const B=map.getBounds(),z=map.getZoom();
   if(B.getWest()>=BUILT.bb[0]&&B.getSouth()>=BUILT.bb[1]&&B.getEast()<=BUILT.bb[2]&&B.getNorth()<=BUILT.bb[3]&&Math.abs(z-BUILT.z)<1.2&&BUILT.tiles===TRK.ways.length+ROAD.ways.length*1e6&&BUILT.lz===(z>=RD3.laneZoom))return}
  if(fresh){EV++;elevMiss=false}buildStatic()},delay)}
@@ -1394,7 +1394,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(isMB())loadRoadMarks();if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1426,6 +1426,8 @@ function loadAirspace(){
    onOpen:()=>{state.sel=null;state.st=null;state.follow=false},
    close:closeCard,toast,is3d:()=>state.is3d});update()})
   .catch(e=>console.warn('Airspace layer unavailable:',e))}
+
+function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>state.is3d&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass})),debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
 
 const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
 const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
