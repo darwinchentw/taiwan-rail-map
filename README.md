@@ -170,6 +170,12 @@
 
 ---
 
+## 授權
+
+本專案的程式碼採用 [MIT 授權](LICENSE)釋出。地圖上顯示的交通、航班、地圖與地形資料屬於各資料提供者，依上方「資料來源」所列的各自授權條款使用。
+
+---
+
 **維護者：**若要抓取資料並在自己的電腦上執行地圖，請參閱 [SETUP.md](SETUP.md)。
 
 ---
@@ -343,6 +349,12 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn
+
+---
+
+## License
+
+The code in this project is released under the [MIT License](LICENSE). The transport, flight, map and terrain data shown on the map belong to their providers and are used under the licenses listed in Data sources above.
 
 ---
 
