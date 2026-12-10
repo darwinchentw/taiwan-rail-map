@@ -157,11 +157,11 @@ Live aircraft now work. The boards stay demo data until you add TDX keys.
 
 The free TDX plan allows about **50 API calls a day per key**. The Worker is built for that:
 
-- Visitors never cause TDX calls. A scheduled job (Cron Trigger) fetches all 17 airports' boards in 2 calls, every hour from 06:05 to 23:05 Taipei time: 36 calls a day, plus 2 calls once a week for airline and airport names.
-- A daily counter refuses any call past `TDX_DAILY_LIMIT` (50, in `wrangler.toml`), so the quota is never exceeded.
+- Visitors never cause TDX calls. A scheduled job (Cron Trigger) fetches all 17 airports' boards in 2 calls, every hour from 07:05 to 21:05 Taipei time: 30 calls a day, plus 2 calls once a week for airline and airport names.
+- A daily counter refuses any call past `TDX_DAILY_LIMIT` (32, in `wrangler.toml`). The Worker uses the same TDX key as the daily train-data update (up to about 18 calls), so together they stay within 50.
 - Boards can therefore be up to an hour old. Live aircraft positions are not affected (adsb.lol, every 8 seconds).
 
-Use a **separate TDX key** for the Worker (TDX allows up to 3 per account), so it doesn't share the daily quota with the train-data update.
+The Worker can use the same TDX key as the train-data update (the `TDX_CLIENT_ID` / `TDX_CLIENT_SECRET` GitHub secrets). Cloudflare cannot read GitHub secrets, so paste the same values again in step 2. If you later use a separate key, you can raise `TDX_DAILY_LIMIT` back to 50.
 
 1. Create the KV store that holds the boards and the counter:
    ```
@@ -174,7 +174,7 @@ Use a **separate TDX key** for the Worker (TDX allows up to 3 per account), so i
    npx wrangler secret put TDX_CLIENT_SECRET --env production
    ```
 3. Deploy again: `npm run deploy`.
-4. The first boards appear after the next run at :05 past the hour (06:05–23:05 Taipei time). `<address>/api/health` shows `"fids":"tdx"`, when the boards were updated, and how many TDX calls were used today.
+4. The first boards appear after the next run at :05 past the hour (07:05–21:05 Taipei time). `<address>/api/health` shows `"fids":"tdx"`, when the boards were updated, and how many TDX calls were used today.
 
 The deployed Worker only answers the GitHub Pages site (`https://darwinchentw.github.io`) and limits each visitor to 60 requests a minute.
 
