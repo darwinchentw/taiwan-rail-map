@@ -35,6 +35,7 @@ export interface MapLike {
   queryRenderedFeatures(geometry: unknown, options?: { layers?: string[] }): { properties?: Record<string, unknown> | null }[];
   queryTerrainElevation?(lngLat: [number, number]): number | null | undefined;
   getTerrain?(): unknown;
+  transform?: { elevation?: number };
   on(type: string, listener: (e: { originalEvent?: unknown; point?: { x: number; y: number } }) => void): unknown;
 }
 

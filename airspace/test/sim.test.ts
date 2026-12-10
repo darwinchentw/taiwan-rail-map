@@ -127,3 +127,47 @@ test('follow-camera geometry: aircraft stays on the line of sight', async () => 
   const camDist = 1.5 * 900 * mpp;
   assert.ok(camDist > 10_000 / Math.cos(pitch * DEG), 'camera is behind and above the aircraft');
 });
+
+test('aircraft never go below the terrain', () => {
+  const t0 = Date.parse('2026-12-09T13:00:00+08:00');
+  const rmq = TW_AIRPORT_BY_IATA.RMQ;
+  const resp = (over: object): FlightsResponse => ({
+    generatedAt: t0,
+    adsbSource: 'live',
+    fidsSource: 'tdx',
+    aircraft: [{ ...mockFlights(t0).aircraft[0], hex: 'abc001', lat: rmq.lat, lon: rmq.lon, positionAgeSec: 0, speedMps: 60, altMeters: 230, onGround: false, verticalRateFpm: -800, ...over }],
+  });
+  const sim = new FlightSim();
+  sim.ground = () => 203;
+  sim.ingest(resp({}), t0);
+  const s = sim.aircraft.get('abc001')!;
+  const run = (from: number, sec: number) => {
+    for (let i = 1; i <= sec * 60; i++) {
+      sim.update(from + (i * 1000) / 60, 1 / 60);
+      assert.ok(s.dAlt >= 203, `underground at ${s.dAlt} m`);
+    }
+  };
+  run(t0, 1);
+  assert.ok(s.dAlt > 203 && s.dAlt < 230, 'still descending above the runway');
+  run(t0 + 1000, 14); // late poll: the descent is extrapolated past the runway
+  sim.ingest(resp({ altMeters: 0, onGround: true, speedMps: 20, verticalRateFpm: 0 }), t0 + 15_000);
+  run(t0 + 15_000, 10);
+  assert.equal(s.dAlt, 203, 'on the runway after landing');
+
+  sim.ground = () => null; // terrain tile not loaded: keep the last height
+  sim.update(t0 + 26_000, 1 / 60);
+  assert.equal(s.dAlt, 203);
+
+  sim.ground = () => 0; // terrain off
+  sim.update(t0 + 27_000, 1 / 60);
+  assert.ok(s.dAlt < 1);
+});
+
+test('high aircraft are not moved by the terrain', () => {
+  const t0 = Date.parse('2026-12-09T13:00:00+08:00');
+  const sim = new FlightSim();
+  sim.ground = () => 3900;
+  sim.ingest({ generatedAt: t0, adsbSource: 'live', fidsSource: 'tdx', aircraft: [{ ...mockFlights(t0).aircraft[0], altMeters: 9000, verticalRateFpm: 0, positionAgeSec: 0 }] }, t0);
+  sim.update(t0 + 16, 0.016);
+  assert.equal([...sim.aircraft.values()][0].dAlt, 9000);
+});

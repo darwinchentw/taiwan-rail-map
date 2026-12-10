@@ -12,6 +12,9 @@ export interface LayerHooks {
   selectedAircraft(): string | null;
 
   groundElevation(lat: number, lon: number): number;
+
+  /** Height the map's matrix is measured from (m): terrain at the map centre on MapLibre, 0 on Mapbox. */
+  centerElevation(): number;
   dark(): boolean;
 }
 
@@ -173,6 +176,8 @@ export class ThreeLayer {
         : (a as RenderArgsLike).defaultProjectionData?.mainMatrix ?? (a as RenderArgsLike).modelViewProjectionMatrix;
     if (!main) return;
     this.fullMatrix.fromArray(main as ArrayLike<number> as number[]).multiply(this.localToMerc);
+    const centerElev = this.hooks.centerElevation();
+    if (centerElev) this.fullMatrix.multiply(tmpMat.makeTranslation(0, 0, -centerElev * this.frame.k(this.map.getCenter().lat)));
     this.camera.projectionMatrix.copy(this.fullMatrix);
     this.camera.projectionMatrixInverse.copy(this.fullMatrix).invert();
 
@@ -217,6 +222,8 @@ export class ThreeLayer {
       const k = this.frame.k(s.dLat);
       const isSel = s.data.hex === sel;
       const sc = Math.max(1, (MIN_AIRCRAFT_PX * upp) / (cat.model.size * k)) * k * (isSel ? 1.3 : 1);
+      // The model's origin is mid-fuselage: rest its belly, not its centre line, on the terrain.
+      tmpV.z = Math.max(tmpV.z, s.groundAlt * k + cat.model.belly * sc);
       tmpPos.set(tmpV.x, tmpV.y, tmpV.z);
       tmpEuler.set(s.pitch, s.roll, -s.heading * DEG, 'ZXY');
       tmpQuat.setFromEuler(tmpEuler);

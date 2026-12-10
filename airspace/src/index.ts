@@ -44,18 +44,16 @@ export function attachAirspace(host: AirspaceHost): Airspace {
   const airportCard: AirportCardState = { tab: 'departures', data: null };
   let fidsTimer = 0;
 
-  const elev = new Map<string, number>();
-  const ground = (lat: number, lon: number): number => {
+  // MapLibre measures heights from the terrain at the map centre; Mapbox from sea level.
+  const centerElevation = (): number => (host.isMapbox || !map.getTerrain?.() ? 0 : (map.transform?.elevation ?? 0));
+  // Not cached: the answer gets finer as terrain tiles load.
+  const ground = (lat: number, lon: number): number | null => {
     if (!map.getTerrain?.() || !map.queryTerrainElevation) return 0;
-    const key = `${Math.round(lat * 200)},${Math.round(lon * 200)}`;
-    const hit = elev.get(key);
-    if (hit !== undefined) return hit;
     const v = map.queryTerrainElevation([lon, lat]);
-    if (v === null || v === undefined) return 0;
-    if (elev.size > 40_000) elev.clear();
-    elev.set(key, Math.max(0, v));
-    return Math.max(0, v);
+    if (v === null || v === undefined || !Number.isFinite(v)) return null;
+    return Math.max(0, v + centerElevation());
   };
+  sim.ground = ground;
 
   const selectedHex = () => (sel?.kind === 'aircraft' ? sel.id : null);
   const layer = new ThreeLayer(
@@ -63,7 +61,8 @@ export function attachAirspace(host: AirspaceHost): Airspace {
     {
       aircraftVisible: (s) => s.data.hex === selectedHex() || shown,
       selectedAircraft: selectedHex,
-      groundElevation: ground,
+      groundElevation: (lat, lon) => ground(lat, lon) ?? 0,
+      centerElevation,
       dark: () => host.dark(),
     },
     ORIGIN_LNG,
@@ -206,7 +205,7 @@ export function attachAirspace(host: AirspaceHost): Airspace {
         {
           lat: target.dLat,
           lon: target.dLon,
-          height: target.dAlt - ground(target.dLat, target.dLon),
+          height: target.dAlt - target.groundAlt,
           heading: target.heading,
           sizeM: SIZE_M[target.data.category] ?? 30,
         },

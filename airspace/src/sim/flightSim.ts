@@ -40,6 +40,7 @@ export interface SimAircraft {
   dLat: number;
   dLon: number;
   dAlt: number;
+  groundAlt: number; // last known terrain height below the aircraft (m)
   heading: number;
   pitch: number;
   roll: number;
@@ -57,6 +58,8 @@ const MISSING_TIMEOUT_MS = 25_000;
 const GHOST_MAX_MS = 180_000;
 const GHOST_ALT_M = 1500 * FT_TO_M;
 const GHOST_RADIUS_M = 15 * NM_TO_M;
+/** Above Taiwan's highest peak (3,952 m) no terrain lookup is needed. */
+const TERRAIN_MAX_M = 4200;
 const G = 9.81;
 
 function landed(status: string | null): boolean {
@@ -79,6 +82,9 @@ export class FlightSim {
   readonly aircraft = new Map<string, SimAircraft>();
 
   meta: Pick<FlightsResponse, 'adsbSource' | 'fidsSource' | 'generatedAt'> | null = null;
+
+  /** Terrain height (m above sea level; 0 with terrain off), or null while it is still loading. */
+  ground: (lat: number, lon: number) => number | null = () => 0;
 
   ingest(resp: FlightsResponse, now: number): void {
     this.meta = { adsbSource: resp.adsbSource, fidsSource: resp.fidsSource, generatedAt: resp.generatedAt };
@@ -107,6 +113,7 @@ export class FlightSim {
           dLat: pLat,
           dLon: pLon,
           dAlt: pAlt,
+          groundAlt: 0,
           heading: ac.trackDeg,
           pitch: Math.atan2(vs, Math.max(ac.speedMps, 30)),
           roll: 0,
@@ -209,7 +216,10 @@ export class FlightSim {
       s.offAlt *= decay;
       s.dLat = s.lat + s.offLat;
       s.dLon = s.lon + s.offLon;
-      s.dAlt = Math.max(0, s.alt + s.offAlt);
+      // Grounded aircraft report altitude 0 and a descent can be extrapolated too far: never go below the terrain.
+      const alt = s.alt + s.offAlt;
+      if (alt < TERRAIN_MAX_M) s.groundAlt = this.ground(s.dLat, s.dLon) ?? s.groundAlt;
+      s.dAlt = Math.max(0, s.groundAlt, alt);
 
       const kH = 1 - Math.exp(-dt / 0.5);
       s.heading = wrap360(s.heading + angleDiff(s.heading, s.track) * kH);

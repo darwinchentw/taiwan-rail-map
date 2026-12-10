@@ -7,6 +7,9 @@ export interface AircraftModel {
   lights: THREE.BufferGeometry;
 
   size: number;
+
+  /** Distance from the model origin down to its lowest point. */
+  belly: number;
 }
 
 const C_BODY = new THREE.Color('#E6E8EB');
@@ -55,6 +58,12 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeBoundingSphere();
   return g;
+}
+
+function finish(body: THREE.BufferGeometry[], accent: THREE.BufferGeometry[], lights: THREE.BufferGeometry[], size: number): AircraftModel {
+  const m = { body: merge(body), accent: merge(accent), lights: merge(lights) };
+  m.body.computeBoundingBox();
+  return { ...m, size, belly: -m.body.boundingBox!.min.z };
 }
 
 function flipWinding(g: THREE.BufferGeometry): void {
@@ -165,7 +174,7 @@ function jet(s: JetSpec): AircraftModel {
     accent.push(part(box(0.06, fusLen * 0.9, s.radius * 0.18).translate(side * s.radius * 1.0, fusY, -s.radius * 0.05), C_WHITE));
   }
   lights.push(part(box(s.radius * 0.4, s.radius * 0.4, s.radius * 0.4).translate(0, fusY - fusLen / 2 - tailLen, s.radius * 0.4), C_WHITE));
-  return { body: merge(body), accent: merge(accent), lights: merge(lights), size: Math.max(L, s.span) };
+  return finish(body, accent, lights, Math.max(L, s.span));
 }
 
 interface PropSpec {
@@ -206,7 +215,7 @@ function prop(s: PropSpec): AircraftModel {
   accent.push(part(fin(s.finH, s.chord * 1.1, s.chord * 0.7, 0.3, 30).translate(0, tailY + s.chord * 0.2, s.radius * 0.5), C_WHITE));
   for (const side of [1, -1]) accent.push(part(box(0.05, fusLen * 0.85, s.radius * 0.18).translate(side * s.radius, fusY, 0), C_WHITE));
   lights.push(part(box(0.4, 0.4, 0.4).translate(0, tailY - L * 0.04, s.radius * 0.4), C_WHITE));
-  return { body: merge(body), accent: merge(accent), lights: merge(lights), size: Math.max(L, s.span) };
+  return finish(body, accent, lights, Math.max(L, s.span));
 }
 
 function helicopter(): AircraftModel {
@@ -224,7 +233,7 @@ function helicopter(): AircraftModel {
   accent.push(part(box(3.3, 0.5, 0.15).translate(0, 2, 0.2), C_WHITE));
   lights.push(part(box(0.3, 0.3, 0.3).translate(1.6, 2, 0), C_GREEN));
   lights.push(part(box(0.3, 0.3, 0.3).translate(-1.6, 2, 0), C_RED));
-  return { body: merge(body), accent: merge(accent), lights: merge(lights), size: 14 };
+  return finish(body, accent, lights, 14);
 }
 
 function fighter(): AircraftModel {
@@ -240,7 +249,7 @@ function fighter(): AircraftModel {
     lights.push(part(box(0.3, 0.3, 0.3).translate(side * 5.3, -3.4, -0.1), side === 1 ? C_GREEN : C_RED));
   }
   accent.push(part(fin(3, 3.2, 1.2, 0.2, 45).translate(0, -4.2, 0.8), C_WHITE));
-  return { body: merge(body), accent: merge(accent), lights: merge(lights), size: 15 };
+  return finish(body, accent, lights, 15);
 }
 
 export function buildModels(): Record<AircraftCategory, AircraftModel> {
