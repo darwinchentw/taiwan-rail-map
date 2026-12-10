@@ -32,9 +32,9 @@ TDX_DAILY_LIMIT = "32"
 [env.production.triggers]
 crons = ["5 23,0-13 * * *"]
 
-# [[env.production.kv_namespaces]]
-# binding = "EDGE_KV"
-# id = "<your-namespace-id>"
+[[env.production.kv_namespaces]]
+binding = "EDGE_KV"
+id = "193e0145f4254524b1d198f45a65dbd0"
 
 [[env.production.ratelimits]]
 name = "API_LIMITER"
