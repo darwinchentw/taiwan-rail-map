@@ -487,7 +487,7 @@ function apply3d(on){
 function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('#d3').setAttribute('aria-pressed',on);
  if(!ready)return;
  if(on){apply3d(true);
-  const z=map.getZoom(),o={pitch:68,bearing:map.getBearing()||-15,zoom:z<14?14.6:z};animate?map.easeTo({...o,duration:900}):map.jumpTo(o);
+  const z=map.getZoom(),o={pitch:68,bearing:map.getBearing()||-15,zoom:z<14?14.6:z};if(z<10)o.center=[121.5170,25.0478];/* from the island-wide view the centre is in the Strait: go to Taipei Main Station */animate?map.easeTo({...o,duration:900}):map.jumpTo(o);
   if(!online)toast('目前無法載入街道圖磚，3D 建築要在可連上 OpenFreeMap 的網站上才看得到')}
  else{apply3d(false);map.easeTo({pitch:0,bearing:0,duration:700})}}
 $('#d3').onclick=()=>set3d(!state.is3d);
@@ -1478,8 +1478,13 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
   :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
  if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）';
  const narrow=innerWidth<700;
- const opts={container:'map',center:[121.5170,25.0478],zoom:narrow?12.6:13.2,pitch:0,  // Defaults: Taipei City, 2D, terrain off
-  minZoom:5.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[117.9,20.6],[123.8,26.6]]};
+ // Start: all of Taiwan in 2D, including Kinmen, Matsu (Dongyin), Penghu, Green Island and Orchid Island.
+ // Padding keeps the islands clear of the tabs at the top and the time bar at the bottom.
+ const TW_ALL=[[118.13,21.86],[122.12,26.42]];
+ const opts={container:'map',center:[120.1,24.15],zoom:6.6,pitch:0,bearing:0,bounds:TW_ALL,
+  fitBoundsOptions:{padding:narrow?{top:64,bottom:110,left:12,right:12}:{top:72,bottom:96,left:40,right:72}},
+  // Loose limits so the whole island group fits on any screen shape (a tight box would stop zooming out on phones)
+  minZoom:4.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[113.5,17],[126.5,30]]};
  if(await tryMapbox(opts)){ENGINE='mapbox';GL=window.mapboxgl;online=true;
   $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
   init()}
