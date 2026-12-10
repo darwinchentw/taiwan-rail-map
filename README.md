@@ -348,6 +348,7 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 - Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
+- Taipei City roads, crosswalks and red/yellow lines: Taipei City Government (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn
 
 ---

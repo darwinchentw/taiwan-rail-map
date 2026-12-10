@@ -76,6 +76,8 @@ function parse(e) {
   if (one) { lf = L ?? lf ?? cnt(tf); lb = 0; }
   else if (lf == null || lb == null) { if (L) { lf = lf ?? cnt(tf) ?? Math.ceil(L / 2); lb = lb ?? Math.max(0, L - lf); } else if (tf && tb) { lf = cnt(tf); lb = cnt(tb); } else lf = lb = null; }
   if (tf && cnt(tf) !== lf) tf = null; if (tb && cnt(tb) !== lb) tb = null;
+  // A two-way road with an odd total doesn't say which side has the extra lane: treat it as unknown instead of guessing
+  if (!one && L > 1 && L % 2 && !num(t['lanes:forward']) && !num(t['lanes:backward']) && !tf && !tb) lf = lb = null;
   const layer = Math.max(0, parseInt(t.layer, 10) || 0), bridge = !!t.bridge && t.bridge !== 'no';
   return { cls: CLS.indexOf(m[1]), link: !!m[2], one: !!one, rev: one === -1, lf, lb, tf, tb, nopass: t.overtaking === 'no', co, nodes, H: layer * LEVEL, bridge };
 }
@@ -134,6 +136,39 @@ function marks(R, minor, nodes) {
   console.log(`  Marks: ${nj} intersection points, ${ns} signals/stop signs, ${nc} marked crossings`);
 }
 
+// Lane counts for the rest of Taiwan: only ways that carry lane tags, position and counts only
+const TW = [[21.85, 119.95, 23.0, 121.65], [23.0, 119.95, 24.0, 121.75], [24.0, 120.3, 25.35, 122.05], [23.15, 119.3, 23.85, 119.75], [24.38, 118.2, 24.52, 118.5], [25.93, 119.9, 26.26, 120.02]];
+async function fetchTaiwan() {
+  const meta = await readJSON(META) || {}, K = 'osm-lanes-tw-v1', rawFile = path.join(RAW, K + '.json');
+  if (process.env.LANES_INPUT) return readJSON(process.env.LANES_INPUT);
+  if (process.env.ROADS_INPUT) return null;
+  if (!process.env.ROADS_FULL && meta[K] && Date.now() - meta[K] < MAX_AGE) { const c = await readJSON(rawFile); if (c) return c; }
+  console.log('Fetching OpenStreetMap lane counts (all Taiwan)…');
+  const out = new Map();
+  try {
+    for (const [i, b] of TW.entries()) {
+      const f = `["highway"~"^(${CLS.join('|')})(_link)?$"]`, q = `[out:json][timeout:300][maxsize:536870912];(` + ['lanes', 'lanes:forward', 'turn:lanes'].map(k => `way${f}["${k}"](${b.join(',')});`).join('') + ');out tags geom;';
+      let ok = false;
+      for (let n = 0; n < URLS.length * 2 && !ok; n++) {
+        const url = URLS[n % URLS.length], ac = new AbortController(), to = setTimeout(() => ac.abort(), 6 * 60e3);
+        try {
+          const r = await fetch(url, { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'taiwan-rail-map build script' }, body: 'data=' + encodeURIComponent(q) });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const j = await r.json(); if (j.remark) throw new Error(j.remark.slice(0, 100));
+          if (i < 3 && j.elements.length < 200) throw new Error(`only ${j.elements.length} ways`);
+          for (const e of j.elements) if (e.geometry) out.set(e.id, { type: 'way', geometry: e.geometry.map(g => ({ lat: R5(g.lat), lon: R5(g.lon) })), tags: Object.fromEntries(Object.entries(e.tags).filter(([k]) => /^(highway|oneway|junction|lanes|lanes:forward|lanes:backward|turn:lanes.*|overtaking|tunnel|covered|layer|bridge)$/.test(k))) });
+          ok = true;
+        } catch (e) { console.warn(`  ✗ part ${i + 1}, ${new URL(url).host}: ${e.name === 'AbortError' ? 'timed out' : e.message}`); await new Promise(r => setTimeout(r, 5000)); }
+        finally { clearTimeout(to); }
+      }
+      if (!ok) throw new Error(`part ${i + 1} failed on every server`);
+    }
+  } catch (e) { const c = await readJSON(rawFile); console.warn('  ⚠ All-Taiwan lane counts: ' + e.message + (c ? '; using the cached copy' : '')); return c; }
+  const els = [...out.values()]; await writeJSON(rawFile, els); meta[K] = Date.now(); await writeJSON(META, meta);
+  console.log(`  ✓ ${els.length} ways with lane counts`);
+  return els;
+}
+
 async function main() {
   const { ways, minor, nodes } = await fetchWays();
   const R = ways.map(parse).filter(Boolean);
@@ -160,7 +195,16 @@ async function main() {
       else push(cur, i);
     }
   }
+  // Rest of Taiwan (flag 32). If it can't be fetched, carry over what the last build had.
+  const extra = new Map(), tw = await fetchTaiwan(), inBox = ([x, y]) => y >= BBOX[0] && y <= BBOX[2] && x >= BBOX[1] && x <= BBOX[3];
+  let nTw = 0;
+  if (tw) for (const el of tw) {
+    const r = parse(el); if (!r || r.lf == null || r.lf + (r.lb || 0) < 2 || r.co.some(inBox)) continue;
+    nTw++; let cur = null, ck = null;
+    for (let i = 0; i < r.co.length; i++) { const k = key(r.co[i]); if (k !== ck) { if (cur) cur.push(r.co[i]); cur = [r.co[i]]; ck = k; if (!extra.has(k)) extra.set(k, []); extra.get(k).push({ r, co: cur }); } else cur.push(r.co[i]); }
+  } else for (const f of await fs.readdir(OUT).catch(() => [])) { const j = f !== 'index.json' && await readJSON(path.join(OUT, f)), old = j && j.w.filter(w => w[1] & 32); if (old && old.length) extra.set(f.slice(0, -5), old); }
   await fs.rm(OUT, { recursive: true, force: true });
+  for (const k of extra.keys()) if (!tiles.has(k)) tiles.set(k, []);
   let bytes = 0;
   for (const [k, list] of tiles) {
     const w = list.filter(p => p.co.length > 1).map(p => {
@@ -168,10 +212,16 @@ async function main() {
       const r = p.r, flags = (r.one ? 1 : 0) | (r.link ? 2 : 0) | (r.bridge ? 4 : 0) | (r.nopass ? 8 : 0);
       return [r.cls, flags, r.lf ?? -1, r.lb ?? -1, e, p.h.some(v => v) ? p.h : 0, p.g, r.tf || 0, r.tb || 0, p.m.length ? p.m : 0];
     });
+    for (const p of extra.get(k) || []) {
+      if (Array.isArray(p)) { w.push(p); continue; } if (p.co.length < 2) continue;
+      const e = []; let x = 0, y = 0; for (const [lng, lat] of p.co) { const X = Math.round(lng * 1e5), Y = Math.round(lat * 1e5); e.push(X - x, Y - y); x = X; y = Y; }
+      const r = p.r; w.push([r.cls, (r.one ? 1 : 0) | (r.link ? 2 : 0) | (r.bridge ? 4 : 0) | (r.nopass ? 8 : 0) | 32, r.lf, r.lb ?? 0, e, 0, 0, r.tf || 0, r.tb || 0, 0]);
+    }
     if (!w.length) { tiles.delete(k); continue; }
     const s = JSON.stringify({ w }); bytes += s.length; await fs.mkdir(OUT, { recursive: true }); await fs.writeFile(path.join(OUT, k + '.json'), s);
   }
   await writeJSON(path.join(OUT, 'index.json'), { tile: TILE, keys: [...tiles.keys()].sort(), bbox: BBOX });
+  if (nTw) console.log(`Rest of Taiwan: ${nTw} ways with lane counts`);
   console.log(`Roads: ${keep.length} of ${R.length} ways kept (${decks} elevated, ${laned} with lane counts, ${km.toFixed(0)} km), ${tiles.size} tiles, ${(bytes / 1e6).toFixed(1)} MB${dem ? '' : ', ground 0 m (no terrain)'}`);
 }
 main().catch(e => { console.error('Road data failed:', e.message); process.exit(1); });

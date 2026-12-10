@@ -406,7 +406,7 @@ function rdMbRead(){mbCfg('showHdRoads',false);RD_MB_2D={};for(const k of RD_MB_
 
 function applyRoads3d(on){if(!isMB()||!RD_MB_2D)return;const use=on&&!state.xr,key=use?(RD_MB[MBP]?MBP:'day'):'';
  if(key===RD_MB_ON)return;RD_MB_ON=key;const P=use?{...RD_MB_SHOW,...RD_MB[key]}:{};
- for(const k in RD_MB_2D)mbCfg(k,P[k]!==undefined?P[k]:RD_MB_2D[k])}
+ for(const k in RD_MB_2D)mbCfg(k,P[k]!==undefined?P[k]:RD_MB_2D[k]);if(ROADMARKS)ROADMARKS.refresh()}
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let toastT;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)};
 
@@ -1427,7 +1427,7 @@ function loadAirspace(){
    close:closeCard,toast,is3d:()=>state.is3d});update()})
   .catch(e=>console.warn('Airspace layer unavailable:',e))}
 
-function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>state.is3d&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass})),debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
+function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>state.is3d&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass})),cityUrl:'data/taipei/',color:()=>RD_MB[RD_MB[MBP]?MBP:'day'].colorRoads,debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
 
 const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
 const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
@@ -1470,7 +1470,7 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
 
   minZoom:4.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[113.5,17],[126.5,30]]};
  if(await tryMapbox(opts)){ENGINE='mapbox';GL=window.mapboxgl;online=true;
-  $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心';
+  $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心 · 臺北市道路與標線：臺北市政府';
   init()}
  else{
   try{await loadScript(`https://unpkg.com/maplibre-gl@${MAPLIBRE_VER}/dist/maplibre-gl.js`)}catch(e){}
