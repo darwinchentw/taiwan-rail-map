@@ -463,7 +463,7 @@ function set3d(on,animate=true){state.is3d=on;store.set('rail3d',on?'1':'0');$('
  else{apply3d(false);map.easeTo({pitch:0,bearing:0,duration:700})}}
 $('#d3').onclick=()=>set3d(!state.is3d);
 
-const OWN=new Set(['night','lines-case','lines-el','lines','lines-ug','stations','stations-mrt','sel','trains','lbl1','lbl2','lbl3','rail3d']);
+const OWN=new Set(['night','lines-case','lines-el','lines','lines-ug','stations','stations-mrt','dots','lbl1','lbl2','lbl3','rail3d']);
 const OPK={fill:['fill-opacity'],line:['line-opacity'],'fill-extrusion':['fill-extrusion-opacity'],symbol:['text-opacity','icon-opacity'],raster:['raster-opacity'],hillshade:[],circle:['circle-opacity']};
 const XRSAVE=new Map();
 function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))continue;for(const k of OPK[L.type]||[]){
@@ -528,7 +528,7 @@ function followCam(now,dt){if(!state.follow||state.sel==null||!ready)return;cons
  else{CAM.bird||={z:{},b:{},p:{}};o={zoom:wander(CAM.bird.z,now,15.5,19,30000,10000),bearing:wander(CAM.bird.b,now,-180,180,40000,10000),pitch:wander(CAM.bird.p,now,45,78,20000,10000)}}
  const z=map.getZoom(),pz=map.getPitch(),k=1-Math.pow(1-.06,dt*60);
  map.jumpTo({center:c,zoom:z+(o.zoom-z)*k,pitch:pz+(o.pitch-pz)*k,bearing:angLerp(map.getBearing(),o.bearing,m==='heli'||m==='drone'||m==='bird'?1:.5)})}
-function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;if(ready)map.setFilter('sel',['==',['get','id'],-1]);AIR&&AIR.deselect()}
+function closeCard(){state.sel=null;state.st=null;state.follow=false;card.hidden=true;AIR&&AIR.deselect()}
 
 function openTrip(id){AIR&&AIR.deselect();const T=TRIPS[id];state.sel=id;state.st=null;state.follow=false;state.lastNext=-1;
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(T.c)}"></span>
@@ -539,9 +539,9 @@ function openTrip(id){AIR&&AIR.deselect();const T=TRIPS[id];state.sel=id;state.s
   <ol class="list" style="--c:${esc(T.c)}">${T.stops.map((s,k)=>`<li data-k="${k}"><i></i><span>${esc(NET.stations[s.i].name)}</span><time>${fmt(k===0?s.d:s.a)}</time></li>`).join('')}</ol>`;
  card.hidden=false;card.querySelector('.x').onclick=closeCard;
  const f=$('#fm');f.value=state.follow?state.fm:'off';f.onchange=()=>setFollow(f.value);
- map.setFilter('sel',['==',['get','id'],id]);tickCard()}
+ tickCard()}
 
-function openStation(si){AIR&&AIR.deselect();const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;map.setFilter('sel',['==',['get','id'],-1]);
+function openStation(si){AIR&&AIR.deselect();const S=NET.stations[si];state.st={name:S.name,sys:S.sys};state.sel=null;
  card.innerHTML=`<div class="ch"><span class="band" style="background:${esc(S.c)}"></span>
   <h2>${esc(S.name)}${S.sys==='mrt'?'':'站'}</h2><p>${SYSN[S.sys]}</p><button class="x" aria-label="關閉">×</button></div>
   <div class="st"><span>即將發車</span><span style="color:var(--mute);font-size:13px">往後 90 分鐘</span></div><ol class="list" id="brd"></ol>`;
@@ -1235,30 +1235,35 @@ function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
 let had3d=false;
-const TCACHE=new Map();let lastSet=0;
+const TCACHE=new Map();
 
-const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:[]};
-function update(){if(!ready)return;const t=state.t,feats=[],n={tra:0,thsr:0,mrt:0},near=[],z=map.getZoom(),dots=z<14.3;LASTPOS=[];
+const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:''};
+function update(){if(!ready)return;const t=state.t,n={tra:0,thsr:0,mrt:0},near=[],z=map.getZoom();LASTPOS=[];
  let bb=null,c=null;if(z>=13.2){const b=map.getBounds(),dx=(b.getEast()-b.getWest())*.25,dy=(b.getNorth()-b.getSouth())*.25;
   bb=[b.getWest()-dx,b.getSouth()-dy,b.getEast()+dx,b.getNorth()+dy];c=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2]}
  let total=0;
  for(const T of ACT[Math.floor(t)%1440]){if(state.sys!=='all'&&T.sys!==state.sys)continue;
   const w=where(T,t);if(!w)continue;n[T.sys]++;total++;
-  if(dots||T.id===state.sel)feats.push({type:'Feature',geometry:{type:'Point',coordinates:w.p},properties:{id:T.id,c:T.c,cd:T.cd,big:T.big}});
   if(bb&&w.p[0]>bb[0]&&w.p[0]<bb[2]&&w.p[1]>bb[1]&&w.p[1]<bb[3]){near.push([T,w,(w.p[0]-c[0])**2+(w.p[1]-c[1])**2]);LASTPOS.push([T.id,w.p])}}
 
- {const now=performance.now(),gap=map.isMoving()?350:z>=13.2?250:0;if(now-lastSet>=gap||!state.play){map.getSource('trains').setData({type:'FeatureCollection',features:feats});lastSet=now}}
 
  DRAWN=[];if(near.length||had3d){const {A,U,E}=MBUF;A.n=U.n=E.n=0;if(near.length>40)near.sort((a,b)=>a[2]-b[2]);
+  const now=performance.now(),until=now+(map.isMoving()?2:3),stale=[],sfx=(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
   for(const [T,w] of near.slice(0,40)){
-
-   const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+(SUNL.night>.45?'n':'d')+(dark()?'k':'l')+EV+':'+TRK.ways.length;
-   let M=TCACHE.get(T.id);
-   if(!M||M.key!==key){const {a,u,e}=SCR;a.n=u.n=e.n=0;trainMesh(T,w,a,u,e);M={key,a:a.f32.slice(),u:u.f32.slice(),e:e.f32.slice()};TCACHE.set(T.id,M)}
-   M.used=performance.now();DRAWN.push([T.id,M])}
+   const key=(w.at>=0?'a'+w.at:'r'+w.next+':'+Math.round(w.f*4000))+sfx,M=TCACHE.get(T.id);
+   if(M&&M.key===key){M.used=now;DRAWN.push([T.id,M])}else stale.push([T,w,key,M])}
+  stale.sort((x,y)=>(x[0].id===state.sel?-1:0)-(y[0].id===state.sel?-1:0)||(x[3]?x[3].built:-1)-(y[3]?y[3].built:-1));
+  let built=0;
+  for(const [T,w,key,M0] of stale){
+   if(built&&performance.now()>until){if(M0){M0.used=now;DRAWN.push([T.id,M0])}continue}
+   const {a,u,e}=SCR;a.n=u.n=e.n=0;trainMesh(T,w,a,u,e);built++;
+   const keep=(o,b)=>o&&o.length===b.n?(o.set(b.f32),o):b.f32.slice();
+   const M=M0||{};M.key=key;M.a=keep(M0&&M0.a,a);M.u=keep(M0&&M0.u,u);M.e=keep(M0&&M0.e,e);M.built=M.used=now;M.v=(M.v||0)+1;
+   TCACHE.set(T.id,M);DRAWN.push([T.id,M])}
   if(TCACHE.size>120){const now=performance.now();for(const [k,v] of TCACHE)if(now-v.used>20000)TCACHE.delete(k)}
-  if(DRAWN.length!==MBUF.last.length||DRAWN.some((d,i)=>d[1]!==MBUF.last[i])){
-   for(const [,M] of DRAWN){A.add(M.a);U.add(M.u);E.add(M.e)}R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);MBUF.last=DRAWN.map(d=>d[1])}
+  const sig=DRAWN.map(([id,M])=>id+'.'+M.v).join();
+  if(sig!==MBUF.last){
+   for(const [,M] of DRAWN){A.add(M.a);U.add(M.u);E.add(M.e)}R3.upload('dy',A.f32);R3.upload('ug',U.f32);R3.upload('em',E.f32);MBUF.last=sig}
   had3d=near.length>0}
  setText($('#cnt'),state.sys==='air'?(AIR?`空中 ${AIR.count()} 架`:'載入航班中…'):`運行中 ${total} 列 · 台鐵 ${n.tra} · 高鐵 ${n.thsr} · 捷運 ${n.mrt}`+(AIR&&state.sys==='all'?` · 航空 ${AIR.count()} 架`:''));
 }
@@ -1276,8 +1281,6 @@ function themeMap(){DARKC=null;if(!ready)return;const dk=dark(),k=ck();
  map.setPaintProperty('lines-el','line-color',dk?'#8fa3ab':'#55636b');rebuildStatic();
  for(const id of['lbl1','lbl2','lbl3'])if(map.getLayer(id)){map.setPaintProperty(id,'text-color',dk?'#e6eef0':'#14232b');map.setPaintProperty(id,'text-halo-color',dk?'#0b161b':'#ffffff')}
  for(const id of['stations','stations-mrt']){map.setPaintProperty(id,'circle-stroke-color',['get',k]);map.setPaintProperty(id,'circle-color',dk?'#18242a':'#ffffff')}
- map.setPaintProperty('trains','circle-color',['get',k]);map.setPaintProperty('trains','circle-stroke-color',dk?'#0b161b':'#ffffff');
- map.setPaintProperty('sel','circle-stroke-color',dk?'#ffffff':'#14232b');
  if(map.getLayer('bld'))map.setPaintProperty('bld','fill-extrusion-color',bldColor());styleBase();applyLight()}
 new MutationObserver(themeMap).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeMap);
@@ -1296,12 +1299,42 @@ function lineFeats(){const out=[];
   let st=0;for(let i=1;i<=s.co.length;i++){if(i<s.co.length&&s.z[i]===s.z[st])continue;
    const c=s.co.slice(Math.max(0,st-1),i);if(c.length>1)out.push({type:'Feature',geometry:{type:'LineString',coordinates:c},properties:{...pr,s:s.z[st]}});st=i}}
  return out}
-function addLayers(){const SLOT={'lines-case':'middle','lines-el':'middle','lines':'middle','lines-ug':'middle','stations':'middle','stations-mrt':'middle','sel':'top','trains':'top'},
+const DOTS={id:'dots',type:'custom',renderingMode:'3d',n:0,list:[],buf:null,arr:new Float32Array(8192),
+ onAdd(m,gl){const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o};
+  const p=gl.createProgram();
+  gl.attachShader(p,sh(gl.VERTEX_SHADER,'attribute vec3 a_p;attribute vec3 a_c;attribute vec4 a_s;uniform mat4 u_m;uniform float u_dpr;varying vec3 v_c;varying vec4 v_s;void main(){v_c=a_c;v_s=a_s;gl_Position=u_m*vec4(a_p,1.0);gl_PointSize=(a_s.x+a_s.y+1.0)*2.0*u_dpr;}'));
+  gl.attachShader(p,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v_c;varying vec4 v_s;uniform vec3 u_sc;uniform vec3 u_rc;void main(){float r=v_s.x,R=r+v_s.y;float d=length(gl_PointCoord-0.5)*2.0*(R+1.0);float o=1.0-smoothstep(R-0.6,R+0.6,d);if(o<=0.0)discard;float n=1.0-smoothstep(r-0.6,r+0.6,d);vec3 c;float a;if(v_s.w<0.5){c=mix(u_sc,v_c,n);a=o;}else{c=u_rc;a=o*(1.0-n);}a*=v_s.z;gl_FragColor=vec4(c*a,a);}'));
+  gl.linkProgram(p);this.prog=p;this.loc={p:gl.getAttribLocation(p,'a_p'),c:gl.getAttribLocation(p,'a_c'),s:gl.getAttribLocation(p,'a_s'),m:gl.getUniformLocation(p,'u_m'),dpr:gl.getUniformLocation(p,'u_dpr'),sc:gl.getUniformLocation(p,'u_sc'),rc:gl.getUniformLocation(p,'u_rc')};
+  this.buf=gl.createBuffer()},
+ build(){this.n=0;this.list=[];if(!ready)return;const t=state.t,z=map.getZoom(),k=ck(),fade=z<13.6?1:z>14.3?0:1-(z-13.6)/.7,L=this.list;
+  const zr=(a,b)=>a+(b-a)*Math.max(0,Math.min(1,(z-6)/7)),ext=terrainOn()&&!!map.queryTerrainElevation;let A=this.arr,i=0;
+  const put=(w,T,r,sw,o,ring,col)=>{if(i+10>A.length){const nb=new Float32Array(A.length*2);nb.set(A);A=this.arr=nb}
+   const xy=MERC(w.p[0],w.p[1]);let h=0;
+   if(ext){if(T._eT===undefined||Math.abs(t-T._eT)>.5||Math.abs(T._eX-xy[0])>2e-6){T._eT=t;T._eX=xy[0];T._eh=map.queryTerrainElevation(w.p)||0}h=T._eh*MPU(w.p[1])}
+   A[i++]=xy[0]-ORG[0];A[i++]=xy[1]-ORG[1];A[i++]=h;A[i++]=col[0];A[i++]=col[1];A[i++]=col[2];A[i++]=r;A[i++]=sw;A[i++]=o;A[i++]=ring};
+  if(state.sel!=null){const T=TRIPS[state.sel],w=T&&where(T,t);if(w){const big=T.big===1;put(w,T,zr(big?9:8,big?16:14),2.5,1,1,[0,0,0])}}
+  if(fade>0)for(const T of ACT[Math.floor(t)%1440]||[]){if(state.sys!=='all'&&T.sys!==state.sys)continue;const w=where(T,t);if(!w)continue;
+   const big=T.big===1,r=zr(big?4.2:3,big?9:7),c=T['_'+k]||(T['_'+k]=hex(T[k]||'#888888'));put(w,T,r,1.6,fade,0,c);L.push([T.id,w.p,r])}
+  this.n=i/10},
+ render(gl,matrix){if(!this.prog)return;this.build();if(!this.n)return;
+  const M=matrix,m=new Float32Array(16);for(let j=0;j<16;j++)m[j]=M[j];
+  const dz=terrainOn()?-camElev()*MPU(map.getCenter().lat):0;for(let r=0;r<4;r++)m[12+r]=M[r]*ORG[0]+M[4+r]*ORG[1]+M[8+r]*dz+M[12+r];
+  const cv=map.getCanvas(),dpr=cv.width/(cv.clientWidth||cv.width),L=this.loc,dk=dark();
+  gl.useProgram(this.prog);gl.uniformMatrix4fv(L.m,false,m);gl.uniform1f(L.dpr,dpr);
+  gl.uniform3fv(L.sc,dk?[11/255,22/255,27/255]:[1,1,1]);gl.uniform3fv(L.rc,dk?[1,1,1]:[20/255,35/255,43/255]);
+  gl.bindBuffer(gl.ARRAY_BUFFER,this.buf);gl.bufferData(gl.ARRAY_BUFFER,this.arr.subarray(0,this.n*10),gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(L.p);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,40,0);
+  gl.enableVertexAttribArray(L.c);gl.vertexAttribPointer(L.c,3,gl.FLOAT,false,40,12);
+  gl.enableVertexAttribArray(L.s);gl.vertexAttribPointer(L.s,4,gl.FLOAT,false,40,24);
+  gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.POINTS,0,this.n);
+  gl.disableVertexAttribArray(L.p);gl.disableVertexAttribArray(L.c);gl.disableVertexAttribArray(L.s);gl.depthMask(true)}};
+function pickDot(pt){let best=null,bd=Infinity;for(const [id,p,r] of DOTS.list){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2,R=Math.max(r+4,9);if(d<R*R&&d<bd){bd=d;best=id}}return best}
+function addLayers(){const SLOT={'lines-case':'middle','lines-el':'middle','lines':'middle','lines-ug':'middle','stations':'middle','stations-mrt':'middle'},
   add=L=>map.addLayer(isMB()?{...L,...(SLOT[L.id]?{slot:SLOT[L.id]}:{}),...(L.type==='line'||L.type==='circle'?{paint:{...L.paint,[L.type+'-emissive-strength']:1}}:{})}:L);
  const k=ck(),dk=dark(),fc=f=>({type:'geojson',maxzoom:14,buffer:32,data:{type:'FeatureCollection',features:f}});
  map.addSource('lines',fc(lineFeats()));
  map.addSource('stations',fc(NET.stations.map((s,i)=>({type:'Feature',geometry:{type:'Point',coordinates:[s.lng,s.lat]},properties:{i,sys:s.sys,c:s.c,cd:s.cd}}))));
- map.addSource('trains',fc([]));
  const lw=(a,b)=>['interpolate',['linear'],['zoom'],6,a,13,b],LO={'line-cap':'round','line-join':'round'};
 
  const elFade=['interpolate',['linear'],['zoom'],14,1,15.5,['case',['in',['get','s'],['literal',['e','k']]],.25,.8],17,['case',['in',['get','s'],['literal',['e','k']]],0,.15]];
@@ -1312,13 +1345,7 @@ function addLayers(){const SLOT={'lines-case':'middle','lines-el':'middle','line
  const stp={'circle-color':dk?'#18242a':'#fff','circle-stroke-color':['get',k],'circle-stroke-width':1.5,'circle-radius':lw(1.6,5)};
  add({id:'stations',type:'circle',source:'stations',filter:['!=',['get','sys'],'mrt'],paint:stp});
  add({id:'stations-mrt',type:'circle',source:'stations',minzoom:10,filter:['==',['get','sys'],'mrt'],paint:stp});
- const big=(a,b)=>['case',['==',['get','big'],1],a,b],fade=['interpolate',['linear'],['zoom'],13.6,1,14.3,0];
- add({id:'sel',type:'circle',source:'trains',filter:['==',['get','id'],-1],paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(9,8),13,big(16,14)],
-  'circle-color':'rgba(0,0,0,0)','circle-stroke-width':2.5,'circle-stroke-color':dk?'#fff':'#14232b'}});
- add({id:'trains',type:'circle',source:'trains',paint:{'circle-radius':['interpolate',['linear'],['zoom'],6,big(4.2,3),13,big(9,7)],
-  'circle-color':['get',k],'circle-stroke-color':dk?'#0b161b':'#fff','circle-stroke-width':1.6,'circle-opacity':fade,'circle-stroke-opacity':fade}});
-
- map.addLayer(RAIL3D);map.addLayer(APT3D)}
+ map.addLayer(RAIL3D);map.addLayer(APT3D);map.addLayer(DOTS)}
 
 function labelList(){const labs=[],ord={tra:0,thsr:1,mrt:2};
  const list=NET.stations.map((s,i)=>i).sort((a,b)=>ord[NET.stations[a].sys]-ord[NET.stations[b].sys]);
@@ -1343,7 +1370,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow};
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1358,11 +1385,13 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(windo
  map.on('moveend',()=>rebuildStatic(120,false));
  $('#msg').hidden=true;
  map.on('click',e=>{if(AIR&&AIR.click(e.point))return;const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
-  const tr=map.queryRenderedFeatures(b,{layers:['trains']});if(tr.length&&map.getZoom()<13.6)return openTrip(tr[0].properties.id);
+  if(map.getZoom()<13.6){const id=pickDot(e.point);if(id!=null)return openTrip(id)}
   if(map.getZoom()>=13.2){const id=pickTrain(e.point);if(id!=null)return openTrip(id)}
   const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
- for(const id of['trains','stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
+ for(const id of['stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
+ {let lastHover=0,over=false;map.on('mousemove',e=>{const now=performance.now();if(now-lastHover<60)return;lastHover=now;
+  const hit=map.getZoom()<13.6&&pickDot(e.point)!=null;if(hit!==over){over=hit;map.getCanvas().style.cursor=hit?'pointer':''}})}
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
  loadAirspace();
  refresh()}
@@ -1370,7 +1399,7 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(windo
 function loadAirspace(){
  import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,
    visible:()=>state.sys==='all'||state.sys==='air',
-   onOpen:()=>{state.sel=null;state.st=null;state.follow=false;if(ready)map.setFilter('sel',['==',['get','id'],-1])},
+   onOpen:()=>{state.sel=null;state.st=null;state.follow=false},
    close:closeCard,toast,is3d:()=>state.is3d});update()})
   .catch(e=>console.warn('Airspace layer unavailable:',e))}
 
@@ -1432,9 +1461,9 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
 
-  let iv=1000;if(ready&&state.play){const z=map.getZoom(),mpp=40075016.7*Math.cos(map.getCenter().lat*Math.PI/180)/(512*2**z);
-   iv=Math.max(z>=13.2?33:60,Math.min(1000,mpp*1000/(83*state.speed)));if(map.isMoving())iv=Math.max(100,iv*2)}
-  if(now-lastUp>iv){update();lastUp=now}
+  const iv=ready&&state.play?(map.getZoom()>=13.2?0:250):1000;
+  if(now-lastUp>=iv){update();lastUp=now}
+  if(ready&&state.play&&DOTS.n)map.triggerRepaint();
   if(state.follow)followCam(now,dt);
   if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
   if(now-lastUi>250){tickCard();setText($('#clk'),fmtS(state.t));if(!state.drag){const v=String(Math.floor(state.t));if(tl.value!==v)tl.value=v}lastUi=now}
