@@ -1,11 +1,3 @@
-// Aircraft follow cameras that work on both engines without "centre elevation" support.
-//
-// The map camera always looks at a point on the ground (the centre). An aircraft at height h
-// sits on the line of sight to the centre when the centre is moved h·tan(pitch) *ahead* of
-// the aircraft along the view bearing. The zoom then sets the camera distance D so that the
-// camera stays behind/above the aircraft: D = h / cos(pitch) + distance-to-aircraft.
-// Camera distance in MapLibre / Mapbox (default fov 36.87°) is 1.5 × viewport height in pixels.
-
 import { DEG, angleDiff, clamp, offset, wrap360 } from '../../shared/geo';
 import type { MapLike } from '../host';
 
@@ -22,7 +14,7 @@ export const AIR_FMODES: [AirFollowMode, string][] = [
 export interface FollowTarget {
   lat: number;
   lon: number;
-  /** height above the ground under the aircraft, meters */
+
   height: number;
   heading: number;
   sizeM: number;
@@ -46,7 +38,7 @@ export class AirFollow {
   private bearing = 0;
   private t0 = 0;
   private b0 = 0;
-  /** Mouse wheel scales the follow distance in chase / top / orbit. */
+
   private distScale = 1;
 
   constructor(private map: MapLike) {
@@ -82,7 +74,7 @@ export class AirFollow {
     let zoom = z0;
 
     if (this.mode === 'position') {
-      // Keep the user's view, but never let the camera drop below / in front of the aircraft.
+
       const minD = h / Math.cos(pitch * DEG) + t.sizeM * 6;
       zoom = Math.min(z0, zoomForDistance(map, t.lat, minD));
     } else {
@@ -108,8 +100,7 @@ export class AirFollow {
       bearing = this.mode === 'orbit' ? bearing : wrap360(map.getBearing() + angleDiff(map.getBearing(), bearing) * 0.5);
     }
 
-    // Shift the ground centre ahead so the aircraft (at height h) sits in the middle of the view.
-    // Cap the shift to the camera distance so extreme pitch never throws the centre away.
+    // No centre elevation in MapLibre 4: centre on the ground point the camera looks through the aircraft at.
     const shift = Math.min(h * Math.tan(pitch * DEG), distanceForZoom(map, t.lat, zoom) * 0.95);
     const [cLat, cLon] = offset(t.lat, t.lon, bearing, shift);
     map.jumpTo({ center: [cLon, cLat], zoom, pitch, bearing });

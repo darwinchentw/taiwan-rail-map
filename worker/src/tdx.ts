@@ -1,5 +1,3 @@
-// TDX (Transport Data eXchange, 交通部運輸資料流通服務) OAuth2 client with token caching.
-
 import { cached, type CacheEnv } from './cache';
 import { LIMITS, readJsonCapped } from './limits';
 
@@ -36,7 +34,7 @@ async function fetchToken(env: TdxEnv): Promise<{ token: string; expires: number
 
 export async function tdxToken(env: TdxEnv, ctx: ExecutionContext | null): Promise<string> {
   if (memToken && memToken.expires > Date.now()) return memToken.token;
-  // TDX tokens live ~24 h; cache in the edge layers just under their lifetime.
+
   const t = await cached(env, ctx, 'tdx:token', 6 * 3600, () => fetchToken(env));
   if (t.expires <= Date.now()) {
     memToken = await fetchToken(env);

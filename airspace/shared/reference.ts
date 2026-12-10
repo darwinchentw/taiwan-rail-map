@@ -1,6 +1,3 @@
-// Reference tables: airlines, airports outside Taiwan, aircraft type categories,
-// flight-number normalisation and FIDS status translation.
-
 import type { AircraftCategory, AirportInfo } from './types';
 import airportsJson from './airports-tw.json';
 
@@ -19,7 +16,7 @@ export interface AirlineRef {
 
 // prettier-ignore
 const AIRLINES: AirlineRef[] = [
-  // Taiwan carriers
+
   { iata: 'CI', icao: 'CAL', zh: '中華航空', en: 'China Airlines', color: '#D9488F' },
   { iata: 'BR', icao: 'EVA', zh: '長榮航空', en: 'EVA Air', color: '#2E9E5B' },
   { iata: 'JX', icao: 'SJX', zh: '星宇航空', en: 'STARLUX Airlines', color: '#C9A86A' },
@@ -27,7 +24,7 @@ const AIRLINES: AirlineRef[] = [
   { iata: 'B7', icao: 'UIA', zh: '立榮航空', en: 'UNI Air', color: '#36B37E' },
   { iata: 'IT', icao: 'TTW', zh: '台灣虎航', en: 'Tigerair Taiwan', color: '#F5A623' },
   { iata: 'DA', icao: 'DAC', zh: '德安航空', en: 'Daily Air', color: '#4FA3E0' },
-  // Regional / international
+
   { iata: 'CX', icao: 'CPA', zh: '國泰航空', en: 'Cathay Pacific', color: '#1E8C80' },
   { iata: 'UO', icao: 'HKE', zh: '香港快運', en: 'HK Express', color: '#B05FC9' },
   { iata: 'HX', icao: 'CRK', zh: '香港航空', en: 'Hong Kong Airlines', color: '#D8413A' },
@@ -88,7 +85,6 @@ const AIRLINES: AirlineRef[] = [
 export const AIRLINE_BY_IATA: Record<string, AirlineRef> = Object.fromEntries(AIRLINES.map((a) => [a.iata, a]));
 export const AIRLINE_BY_ICAO: Record<string, AirlineRef> = Object.fromEntries(AIRLINES.map((a) => [a.icao, a]));
 
-// Airports outside Taiwan that commonly appear on TDX FIDS boards.
 // prettier-ignore
 const FOREIGN_AIRPORTS: [string, string, string][] = [
   ['NRT', '東京成田', 'Tokyo Narita'], ['HND', '東京羽田', 'Tokyo Haneda'], ['KIX', '大阪關西', 'Osaka Kansai'],
@@ -123,19 +119,12 @@ export const CITY_BY_IATA: Record<string, { zh: string; en: string }> = {
   ...Object.fromEntries(TW_AIRPORTS.map((a) => [a.iata, { zh: a.cityZh, en: a.cityEn }])),
 };
 
-// ---------------------------------------------------------------- flight numbers
-
-/** Strip leading zeros from the numeric part, keep an optional trailing letter suffix. */
 export function normalizeNumber(num: string): string {
   const m = /^0*(\d+)([A-Z]?)$/.exec(num.trim().toUpperCase());
   if (!m) return num.trim().toUpperCase();
   return m[1] + m[2];
 }
 
-/**
- * ADS-B callsign ("CAL101", "DAC7511", "EVA0198") → IATA-style flight number ("CI101", "DA7511", "BR198").
- * Returns null for registrations / unknown formats.
- */
 export function callsignToFlightNo(callsign: string): { flightNo: string; icao: string; iata: string | null } | null {
   const cs = callsign.trim().toUpperCase();
   const m = /^([A-Z]{3})(\d{1,4}[A-Z]?)$/.exec(cs);
@@ -147,15 +136,12 @@ export function callsignToFlightNo(callsign: string): { flightNo: string; icao: 
   return { flightNo: airline.iata + num, icao, iata: airline.iata };
 }
 
-/** TDX FIDS AirlineID + FlightNumber ("CI", "0101" or "CI0101") → "CI101". */
 export function fidsFlightNo(airlineId: string, flightNumber: string): string {
   const al = airlineId.trim().toUpperCase();
   let fn = String(flightNumber).trim().toUpperCase().replace(/\s+/g, '');
   if (fn.startsWith(al)) fn = fn.slice(al.length);
   return al + normalizeNumber(fn);
 }
-
-// ---------------------------------------------------------------- aircraft categories
 
 const WIDE = /^(B74|B76|B77|B78|A30|A31[0]|A33|A34|A35|A38|MD11|IL96|B77W|A359|A35K)/;
 const NARROW = /^(A31[89]|A32|A2[01]N|A19N|B73|B3[789]M|BCS|A22|E1[79]|E2|E75|C919|MD8|MD9|B71|B752|B753)/;
@@ -177,8 +163,6 @@ export function categorize(type: string | null | undefined, adsbCategory?: strin
   if (adsbCategory === 'A1' || adsbCategory === 'A2') return 'commuter';
   return 'other';
 }
-
-// ---------------------------------------------------------------- FIDS status translation
 
 const STATUS: [RegExp, string][] = [
   [/取消|CANCEL/i, 'Cancelled'],

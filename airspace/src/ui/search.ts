@@ -1,5 +1,3 @@
-// Flight / airport search: a magnifier button in the map's button column opens a small panel.
-
 import { TW_AIRPORTS } from '../../shared/reference';
 import type { FlightSim } from '../sim/flightSim';
 import { esc } from './format';
@@ -84,7 +82,7 @@ export class AirSearch {
     const out: typeof this.results = [];
     const fuzzyAirports: typeof this.results = [];
     if (q) {
-      // Exact airport codes first, then aircraft, then other airport name matches.
+
       for (const a of TW_AIRPORTS) {
         const item = { pick: { kind: 'airport' as const, id: a.iata }, title: `${a.nameZh}`, sub: `${a.iata} · 出發／抵達看板` };
         if (a.iata === q || a.icao === q) out.push(item);

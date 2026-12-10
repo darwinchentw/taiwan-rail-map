@@ -1,7 +1,3 @@
-// Digital elevation model (terrain height): AWS Terrain Tiles (terrarium PNG, free and public, about 30 m resolution in Taiwan)
-// Only tiles the railways pass through are downloaded, stored in data/raw/dem/, and not refetched afterwards
-// Includes a tiny built-in PNG decoder, so no extra packages are needed
-
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import zlib from 'node:zlib';
@@ -76,7 +72,7 @@ export class DEM {
     try { t = decodePNG(readFileSync(path.join(this.dir, k + '.png'))); } catch { this.missing.add(k); }
     this.tiles.set(k, t); return t;
   }
-  // Bilinear interpolation; returns null when there is no tile
+
   elev(lng, lat) {
     const [x, y] = this.px(lng, lat), fx = x - 0.5, fy = y - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
     const at = (gx, gy) => { const t = this.tile(Math.floor(gx / 256) + '_' + Math.floor(gy / 256)); if (!t) return null; return t.el[((gy % 256) + 256) % 256 * 256 + ((gx % 256) + 256) % 256]; };

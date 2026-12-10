@@ -1,9 +1,3 @@
-// Three-tier edge cache: isolate memory → Cache API (caches.default) → optional KV.
-// - Memory dedupes concurrent requests inside one isolate (stampede protection).
-// - Cache API shares results across isolates in the same colo (no-op on *.workers.dev).
-// - KV (optional binding EDGE_KV) shares long-lived entries (TTL ≥ 60 s) globally.
-// On upstream failure the last good value is served (stale-if-error).
-
 export interface CacheEnv {
   EDGE_KV?: KVNamespace;
 }
@@ -33,7 +27,7 @@ export async function cached<T>(
   if (running) return running as Promise<T>;
 
   const p = (async () => {
-    // Cache API
+
     const req = new Request(CACHE_ORIGIN + encodeURIComponent(key));
     try {
       const res = await caches.default.match(req);
@@ -46,9 +40,9 @@ export async function cached<T>(
         }
       }
     } catch {
-      /* Cache API unavailable (local dev / workers.dev) */
+
     }
-    // KV for long TTLs
+
     if (env.EDGE_KV && ttlSec >= 60) {
       try {
         const kv = await env.EDGE_KV.get<{ v: T; e: number }>(key, 'json');
@@ -57,7 +51,7 @@ export async function cached<T>(
           return kv.v;
         }
       } catch {
-        /* ignore */
+
       }
     }
 
@@ -79,13 +73,13 @@ export async function cached<T>(
             }),
           );
         } catch {
-          /* ignore */
+
         }
         if (env.EDGE_KV && ttlSec >= 60) {
           try {
             await env.EDGE_KV.put(key, JSON.stringify({ v: value, e: expires }), { expirationTtl: Math.max(60, ttlSec) });
           } catch {
-            /* ignore */
+
           }
         }
       };
@@ -93,7 +87,7 @@ export async function cached<T>(
       else await store();
       return value;
     } catch (err) {
-      if (hit) return hit.value as T; // stale-if-error
+      if (hit) return hit.value as T;
       throw err;
     }
   })();

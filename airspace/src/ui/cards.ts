@@ -1,6 +1,3 @@
-// Aircraft and airport cards rendered into the rail map's #card, using its own classes
-// (.ch header with colour band, .veh facts list, .st status row, .list rows).
-
 import type { AirportInfo, FidsEntry, FidsResponse } from '../../shared/types';
 import { AIRLINE_BY_IATA, CITY_BY_IATA } from '../../shared/reference';
 import { AIR_COLOR, ALT_BANDS } from '../config';
@@ -15,8 +12,6 @@ function header(color: string, title: string, sub: string): string {
   return `<div class="ch"><span class="band" style="background:${esc(color)}"></span>
   <h2>${title}</h2><p>${sub}</p><button class="x" aria-label="關閉">×</button></div>`;
 }
-
-// ------------------------------------------------------------------ aircraft
 
 export function renderAircraftCard(host: Host, s: SimAircraft, demo: boolean, mode: AirFollowMode, onMode: (m: AirFollowMode) => void): void {
   const d = s.data;
@@ -70,7 +65,7 @@ export function tickAircraftCard(host: Host, s: SimAircraft): void {
   }
   if (d.terminal || d.gate) rows.push(['航廈／登機門', `${esc(d.terminal ? `第${d.terminal}航廈` : '—')} · ${esc(d.gate ?? '—')}`]);
   const html = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-  // Compare with the last string written (reading innerHTML back re-serialises and can differ in escaping).
+
   const el = dl as HTMLElement;
   if (el.dataset.h !== html) {
     el.dataset.h = html;
@@ -85,8 +80,6 @@ export function tickAircraftCard(host: Host, s: SimAircraft): void {
         : '飛行中';
   if (st.textContent !== stat) st.textContent = stat;
 }
-
-// ------------------------------------------------------------------ airport
 
 export interface AirportCardState {
   tab: 'departures' | 'arrivals';
@@ -126,7 +119,7 @@ export function renderAirportCard(host: Host, ap: AirportInfo, st: AirportCardSt
       }
     }),
   );
-  // Scroll to the first flight that hasn't left / landed yet.
+
   const list = host.card.querySelector<HTMLElement>('.air-fids');
   const cur = list?.querySelector<HTMLElement>('li.cur');
   if (list && cur) list.scrollTop = cur.offsetTop - list.offsetTop - 40;

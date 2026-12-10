@@ -1,15 +1,9 @@
-// Deterministic, time-driven mock data. Used by the Worker when TDX secrets / ADS-B are
-// unavailable, and by the frontend when no Worker is reachable (pure static demo mode).
-// Everything is a pure function of `now`, so repeated polls produce continuous motion.
-
 import type { Aircraft, FidsEntry, FidsResponse, FlightsResponse } from './types';
 import { FT_TO_M, bearing, epochToTaipeiIso, haversine, taipeiDate, taipeiTimeToEpoch } from './geo';
 import { AIRLINE_BY_IATA, CITY_BY_IATA, TW_AIRPORT_BY_IATA, categorize } from './reference';
 
-// ---------------------------------------------------------------- flights
-
 interface MockRoute {
-  airline: string; // IATA
+  airline: string;
   icao: string;
   num: string;
   type: string;
@@ -17,13 +11,12 @@ interface MockRoute {
   to: string;
   cruiseFt: number;
   speedKt: number;
-  /** minutes between successive departures on this route */
+
   everyMin: number;
-  /** staggers routes so they are not all synchronised */
+
   phaseMin: number;
 }
 
-// Off-map endpoints are real airport coordinates; the 250 NM ADS-B radius clips them anyway.
 const FOREIGN_POS: Record<string, [number, number]> = {
   NRT: [35.772, 140.393], HKG: [22.308, 113.918], ICN: [37.46, 126.44], MNL: [14.508, 121.02],
   PVG: [31.144, 121.808], OKA: [26.196, 127.646], BKK: [13.69, 100.75], SIN: [1.364, 103.991],
@@ -45,7 +38,7 @@ const ROUTES: MockRoute[] = [
   { airline: 'MU', icao: 'CES', num: '5005', type: 'A320', from: 'PVG', to: 'TSA', cruiseFt: 33000, speedKt: 440, everyMin: 160, phaseMin: 60 },
   { airline: 'JX', icao: 'SJX', num: '820', type: 'A339', from: 'TPE', to: 'KIX', cruiseFt: 38000, speedKt: 470, everyMin: 180, phaseMin: 100 },
   { airline: 'SQ', icao: 'SIA', num: '878', type: 'B78X', from: 'SIN', to: 'TPE', cruiseFt: 39000, speedKt: 480, everyMin: 240, phaseMin: 130 },
-  // Domestic
+
   { airline: 'B7', icao: 'UIA', num: '8603', type: 'AT76', from: 'TSA', to: 'MZG', cruiseFt: 15000, speedKt: 260, everyMin: 50, phaseMin: 10 },
   { airline: 'AE', icao: 'MDA', num: '1271', type: 'AT76', from: 'TSA', to: 'KNH', cruiseFt: 17000, speedKt: 270, everyMin: 60, phaseMin: 30 },
   { airline: 'B7', icao: 'UIA', num: '9091', type: 'AT76', from: 'TSA', to: 'LZN', cruiseFt: 13000, speedKt: 250, everyMin: 120, phaseMin: 45 },
@@ -56,7 +49,7 @@ const ROUTES: MockRoute[] = [
   { airline: 'AE', icao: 'MDA', num: '369', type: 'AT76', from: 'TNN', to: 'KNH', cruiseFt: 16000, speedKt: 260, everyMin: 180, phaseMin: 35 },
   { airline: 'AE', icao: 'MDA', num: '7911', type: 'AT76', from: 'CYI', to: 'MZG', cruiseFt: 9000, speedKt: 230, everyMin: 180, phaseMin: 80 },
   { airline: 'B7', icao: 'UIA', num: '9051', type: 'AT76', from: 'TSA', to: 'MFK', cruiseFt: 13000, speedKt: 250, everyMin: 200, phaseMin: 15 },
-  // Daily Air Dornier 228 island hops (the offshore blind-spot case)
+
   { airline: 'DA', icao: 'DAC', num: '7511', type: 'D228', from: 'TTT', to: 'KYD', cruiseFt: 5000, speedKt: 170, everyMin: 70, phaseMin: 0 },
   { airline: 'DA', icao: 'DAC', num: '7512', type: 'D228', from: 'KYD', to: 'TTT', cruiseFt: 5000, speedKt: 170, everyMin: 70, phaseMin: 35 },
   { airline: 'DA', icao: 'DAC', num: '7301', type: 'D228', from: 'TTT', to: 'GNI', cruiseFt: 3500, speedKt: 160, everyMin: 60, phaseMin: 20 },
@@ -82,8 +75,8 @@ function hex6(s: string): string {
 
 interface MockLeg {
   route: MockRoute;
-  depart: number; // epoch ms (wheels-up)
-  arrive: number; // epoch ms (touchdown)
+  depart: number;
+  arrive: number;
   lengthM: number;
 }
 
@@ -136,15 +129,15 @@ export function mockFlights(now: number): FlightsResponse {
       const dTo = (1 - frac) * leg.lengthM;
       const cruise = route.cruiseFt * FT_TO_M;
       const climb = a.elev + dFrom * 0.08;
-      const descent = b.elev + dTo * 0.0524; // 3° glide path
+      const descent = b.elev + dTo * 0.0524;
       const alt = Math.max(0, Math.min(cruise, climb, descent));
       const gs = route.speedKt * 0.514444 * (alt < 1000 ? 0.6 : 1);
       let vr = 0;
       if (alt === climb && climb < cruise) vr = gs * 0.08;
       else if (alt === descent && descent < cruise) vr = -gs * 0.0524;
-      // Simulated offshore blind spot: low-level island approaches drop out of ADS-B coverage.
+
       if (ISLAND_STRIPS.has(route.to) && alt < 1000 * FT_TO_M && dTo < 15 * 1852) continue;
-      // Outside the 250 NM receiver radius → not reported.
+
       if (haversine(lat, lon, 23.75, 120.95) > 250 * 1852) continue;
       const al = AIRLINE_BY_IATA[route.airline];
       const twDest = !!TW_AIRPORT_BY_IATA[route.to];

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Minimal Workers runtime shims: no Cache API storage, upstream always fails.
 (globalThis as Record<string, unknown>).caches = { default: { match: async () => undefined, put: async () => {} } };
 globalThis.fetch = async () => {
   throw new Error('secret-upstream-detail https://tdx.transportdata.tw/...');

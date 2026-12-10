@@ -1,5 +1,3 @@
-// Shared API contracts between the Cloudflare Worker and the frontend (aircraft + airports).
-
 export type AircraftCategory =
   | 'widebody'
   | 'narrowbody'
@@ -12,7 +10,7 @@ export type AircraftCategory =
 export interface Aircraft {
   hex: string;
   callsign: string;
-  /** IATA-style flight number used for TDX matching, e.g. "CI101" (null when unknown). */
+
   flightNo: string | null;
   registration: string | null;
   lat: number;
@@ -24,7 +22,7 @@ export interface Aircraft {
   verticalRateFpm: number;
   aircraftType: string | null;
   category: AircraftCategory;
-  /** Seconds since the position was last reported by ADS-B (for forward extrapolation). */
+
   positionAgeSec: number;
   airlineIcao: string | null;
   airlineIata: string | null;
@@ -43,7 +41,7 @@ export interface Aircraft {
   estimatedTime: string | null;
   statusZh: string | null;
   statusEn: string | null;
-  /** Which leg the times / gate refer to. */
+
   timeKind: 'departure' | 'arrival' | null;
 }
 
@@ -62,9 +60,9 @@ export interface FidsEntry {
   airlineZh: string | null;
   airlineEn: string | null;
   direction: 'departure' | 'arrival';
-  /** The Taiwan airport this board row belongs to. */
+
   airport: string;
-  /** The other end of the route. */
+
   otherIata: string;
   otherCityZh: string | null;
   otherCityEn: string | null;
@@ -85,8 +83,6 @@ export interface FidsResponse {
   departures: FidsEntry[];
   arrivals: FidsEntry[];
 }
-
-// ---------------------------------------------------------------- static data
 
 export interface Runway {
   ident: string;

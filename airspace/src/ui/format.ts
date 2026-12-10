@@ -15,7 +15,6 @@ export function esc(s: string | null | undefined): string {
 const fmtInt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const n0 = (v: number) => fmtInt.format(Math.round(v));
 
-/** "13:25" (Taiwan time) from an ISO string. */
 export function hhmm(v: string | null | undefined): string {
   if (!v) return '—';
   const ms = Date.parse(v);
@@ -29,7 +28,6 @@ export function minutesBetween(a: string | null, b: string | null): number | nul
   return Number.isNaN(d) ? null : Math.round(d);
 }
 
-/** Chinese status label; TDX remarks are already Chinese, the demo / fallback ones are mapped. */
 export function statusZh(zh: string | null, en: string | null): string {
   if (zh) return zh;
   const m: Record<string, string> = {

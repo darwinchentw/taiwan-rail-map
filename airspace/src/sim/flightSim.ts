@@ -1,14 +1,3 @@
-// 60 fps aircraft dead reckoning between 8 s polls.
-//
-// Each aircraft keeps a dead-reckoned "base" state (position, track, turn rate, vertical rate).
-// When a poll arrives, the base jumps to the authoritative position (extrapolated forward by
-// the ADS-B position age) and the visual discrepancy is stored as an offset that decays
-// exponentially — so the drawn aircraft glides onto the new track without snapping.
-//
-// Offshore blind spots: an aircraft that drops out of ADS-B coverage below 1,500 ft within
-// 15 NM of its (TDX) destination while still en route keeps flying a synthetic approach to the
-// runway threshold for up to 3 minutes, then despawns.
-
 import type { Aircraft, AirportInfo, FlightsResponse } from '../../shared/types';
 import { DEG, FT_TO_M, NM_TO_M, angleDiff, bearing, clamp, haversine, offset, wrap360 } from '../../shared/geo';
 import { TW_AIRPORT_BY_IATA } from '../../shared/reference';
@@ -28,33 +17,33 @@ export interface Ghost {
   targetLon: number;
   targetAlt: number;
   runwayHeading: number;
-  glideSlope: number; // meters of altitude per meter of distance
+  glideSlope: number;
   landedAt: number | null;
   prevDist: number;
 }
 
 export interface SimAircraft {
   data: Aircraft;
-  // dead-reckoned base state
+
   lat: number;
   lon: number;
   alt: number;
   track: number;
-  turnRate: number; // deg/s
-  gs: number; // m/s
-  vs: number; // m/s
-  // decaying correction offsets
+  turnRate: number;
+  gs: number;
+  vs: number;
+
   offLat: number;
   offLon: number;
   offAlt: number;
-  // displayed state
+
   dLat: number;
   dLon: number;
   dAlt: number;
-  heading: number; // deg
-  pitch: number; // rad
-  roll: number; // rad
-  // bookkeeping
+  heading: number;
+  pitch: number;
+  roll: number;
+
   lastPollAt: number;
   lastPollTrack: number;
   missingSince: number | null;
@@ -63,7 +52,7 @@ export interface SimAircraft {
   lastTrailAt: number;
 }
 
-const OFFSET_TAU = 1.4; // s — time constant of the snap-free correction
+const OFFSET_TAU = 1.4;
 const MISSING_TIMEOUT_MS = 25_000;
 const GHOST_MAX_MS = 180_000;
 const GHOST_ALT_M = 1500 * FT_TO_M;
@@ -81,14 +70,14 @@ export function landingThreshold(ap: AirportInfo, fromLat: number, fromLon: numb
   const h2 = wrap360(h1 + 180);
   const heading = Math.abs(angleDiff(brgIn, h1)) <= Math.abs(angleDiff(brgIn, h2)) ? h1 : h2;
   const half = (rwy?.lengthM ?? 1000) / 2;
-  // Threshold is half a runway length *before* the centre, along the landing direction.
+
   const [lat, lon] = offset(ap.lat, ap.lon, heading + 180, half * 0.85);
   return { lat, lon, heading };
 }
 
 export class FlightSim {
   readonly aircraft = new Map<string, SimAircraft>();
-  /** Last response metadata, for the status bar. */
+
   meta: Pick<FlightsResponse, 'adsbSource' | 'fidsSource' | 'generatedAt'> | null = null;
 
   ingest(resp: FlightsResponse, now: number): void {
@@ -96,7 +85,7 @@ export class FlightSim {
     const seen = new Set<string>();
     for (const ac of resp.aircraft) {
       seen.add(ac.hex);
-      // Extrapolate the reported position forward by its age.
+
       const age = clamp(ac.positionAgeSec, 0, 20);
       const [pLat, pLon] = age > 0 ? offset(ac.lat, ac.lon, ac.trackDeg, ac.speedMps * age) : [ac.lat, ac.lon];
       const vs = (ac.verticalRateFpm * FT_TO_M) / 60;
@@ -131,16 +120,16 @@ export class FlightSim {
         continue;
       }
       const dtPoll = (now - s.lastPollAt) / 1000;
-      // Turn rate from successive polls (only meaningful while moving at flying speeds).
+
       if (dtPoll > 2 && dtPoll < 40 && ac.speedMps > 30 && !ac.onGround) {
         s.turnRate = clamp(angleDiff(s.lastPollTrack, ac.trackDeg) / dtPoll, -6, 6);
       } else {
         s.turnRate = 0;
       }
-      // Convert the visual position into an offset relative to the new authoritative base.
+
       const jump = haversine(s.dLat, s.dLon, pLat, pLon);
       if (jump > 30_000) {
-        s.offLat = s.offLon = s.offAlt = 0; // bad data / teleport → accept the jump
+        s.offLat = s.offLon = s.offAlt = 0;
       } else {
         s.offLat = s.dLat - pLat;
         s.offLon = s.dLon - pLon;
@@ -171,6 +160,7 @@ export class FlightSim {
     if (!d.destIata || landed(d.statusEn)) return;
     const ap = TW_AIRPORT_BY_IATA[d.destIata];
     if (!ap) return;
+    // ADS-B coverage often ends low over the sea near outlying islands; finish the approach from the last fix.
     if (s.dAlt - ap.elevationM > GHOST_ALT_M) return;
     const dist = haversine(s.dLat, s.dLon, ap.lat, ap.lon);
     if (dist > GHOST_RADIUS_M) return;
@@ -211,7 +201,7 @@ export class FlightSim {
           s.lon = lo;
           s.alt = Math.max(0, s.alt + s.vs * dt);
         }
-        // Without fresh data, let the turn straighten out gradually.
+
         if (now - s.lastPollAt > 12_000) s.turnRate *= Math.exp(-dt / 6);
       }
       s.offLat *= decay;
@@ -221,7 +211,6 @@ export class FlightSim {
       s.dLon = s.lon + s.offLon;
       s.dAlt = Math.max(0, s.alt + s.offAlt);
 
-      // Attitude: heading eases onto track, pitch from flight-path angle, bank from turn rate.
       const kH = 1 - Math.exp(-dt / 0.5);
       s.heading = wrap360(s.heading + angleDiff(s.heading, s.track) * kH);
       const pitchT = s.data.onGround ? 0 : Math.atan2(s.vs, Math.max(s.gs, 30));
@@ -239,12 +228,11 @@ export class FlightSim {
     }
   }
 
-  /** Returns true when the ghost should be removed. */
   private stepGhost(s: SimAircraft, now: number, dt: number): boolean {
     const g = s.ghost!;
     if (now - g.startedAt > GHOST_MAX_MS) return true;
     if (g.landedAt !== null) {
-      // Roll-out along the runway, decelerating, then despawn.
+
       s.gs = Math.max(0, s.gs - 4 * dt);
       s.track = wrap360(s.track + angleDiff(s.track, g.runwayHeading) * (1 - Math.exp(-dt / 2)));
       const [la, lo] = offset(s.lat, s.lon, s.track, s.gs * dt);
@@ -256,21 +244,20 @@ export class FlightSim {
       return now - g.landedAt > 25_000;
     }
     const dist = haversine(s.lat, s.lon, g.targetLat, g.targetLon);
-    // Touchdown: close enough, or passing the threshold (distance starts growing again).
+
     if (dist < Math.max(120, s.gs * dt * 1.5) || (dist < 600 && dist > g.prevDist)) {
       g.landedAt = now;
       return false;
     }
     g.prevDist = dist;
-    // Line up on the extended runway centreline: aim at a point back along the approach path
-    // that slides onto the threshold as we close in.
+
     const back = dist > 1500 ? Math.min(dist * 0.45, 3000) : 0;
     const [aimLat, aimLon] = back > 0 ? offset(g.targetLat, g.targetLon, g.runwayHeading + 180, back) : [g.targetLat, g.targetLon];
     const desired = bearing(s.lat, s.lon, aimLat, aimLon);
     const err = angleDiff(s.track, desired);
     s.turnRate = clamp(err * 1.0, -5, 5);
     s.track = wrap360(s.track + s.turnRate * dt);
-    // Decelerate gently toward approach speed.
+
     const vApp = s.data.category === 'commuter' ? 46 : s.data.category === 'turboprop' ? 58 : 72;
     s.gs += (vApp - s.gs) * (1 - Math.exp(-dt / 20));
     const [la, lo] = offset(s.lat, s.lon, s.track, s.gs * dt);

@@ -1,5 +1,3 @@
-// Airport pins + labels, styled like the rail map's station circles (white dot, coloured ring).
-
 import type { AirportInfo } from '../../shared/types';
 import { AIR_COLOR } from '../config';
 import type { Host } from '../host';

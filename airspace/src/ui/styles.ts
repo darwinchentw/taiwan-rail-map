@@ -1,6 +1,3 @@
-// Extra CSS for the airspace parts. Uses the rail map's own variables (--panel, --ink, --mute,
-// --line, --chip, --acc) so it follows its light/dark theme automatically.
-
 const CSS = `
 :root{--air:light-dark(#5b4fc4,#a89cff)}
 .tabs button.s-air{color:var(--air)}

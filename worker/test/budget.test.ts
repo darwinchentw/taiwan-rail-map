@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadFids, refreshFidsSnapshot, taipeiDay, tdxCallsToday, _resetSnapshotMemo } from '../src/flights';
 
-// Minimal in-memory KV.
 function fakeKV() {
   const m = new Map<string, string>();
   return {
@@ -30,7 +29,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   if (url.includes('FIDS/Airport/Arrival')) return new Response(JSON.stringify([arr]), { status: 200 });
   return new Response('[]', { status: 200 });
 }) as typeof fetch;
-// Cache API isn't available under node; the code treats that as a miss.
+
 (globalThis as { caches?: unknown }).caches = { default: { match: async () => undefined, put: async () => undefined } };
 
 const keys = { TDX_CLIENT_ID: 'id', TDX_CLIENT_SECRET: 'secret' };
@@ -54,7 +53,7 @@ test('cron stores a snapshot that requests read without calling TDX', async () =
   const env = { ...keys, EDGE_KV: kv as unknown as KVNamespace, TDX_DAILY_LIMIT: '50' };
   tdxApiCalls = 0;
   assert.equal(await refreshFidsSnapshot(env), 'ok');
-  assert.equal(tdxApiCalls, 4); // 2 name tables (first run) + 2 boards
+  assert.equal(tdxApiCalls, 4);
   assert.equal(await tdxCallsToday(env), 4);
   _resetSnapshotMemo();
   for (let i = 0; i < 100; i++) {
@@ -75,7 +74,7 @@ test('the daily limit is never exceeded', async () => {
   for (let i = 0; i < 40; i++) results.push(await refreshFidsSnapshot(env));
   assert.ok(tdxApiCalls <= 50, `used ${tdxApiCalls}`);
   assert.equal(await tdxCallsToday(env), tdxApiCalls);
-  assert.equal(results.filter((r) => r === 'ok').length, 24); // (50 − 2 for names) / 2
+  assert.equal(results.filter((r) => r === 'ok').length, 24);
   assert.equal(results.at(-1), 'over-budget');
 });
 

@@ -1,6 +1,3 @@
-// Custom style layer (works on Mapbox GL JS v3 and MapLibre GL JS v4) that renders aircraft,
-// trails and altitude drop-lines with Three.js, sharing the map's WebGL context and depth buffer.
-
 import * as THREE from 'three';
 import type { MapLike } from '../host';
 import type { AircraftCategory } from '../../shared/types';
@@ -13,7 +10,7 @@ import { LocalFrame } from './frame';
 export interface LayerHooks {
   aircraftVisible(s: SimAircraft): boolean;
   selectedAircraft(): string | null;
-  /** Ground elevation in meters (terrain-aware), used for drop-lines. */
+
   groundElevation(lat: number, lon: number): number;
   dark(): boolean;
 }
@@ -40,7 +37,7 @@ const tmpScale = new THREE.Vector3();
 const tmpMat = new THREE.Matrix4();
 const tmpColor = new THREE.Color();
 const COLOR_CACHE = new Map<string, THREE.Color>();
-/** Parsed colour for a CSS string (cached: THREE.Color.set(string) parses with regexes every call). */
+
 function cssColor(css: string): THREE.Color {
   let c = COLOR_CACHE.get(css);
   if (!c) {
@@ -75,7 +72,7 @@ export class ThreeLayer {
   private ring!: THREE.Mesh;
   private lastTrailBuild = 0;
   private lastTrailZoom = -1;
-  /** Screen-space pick candidates captured during the last render. */
+
   private pickAircraft: { id: string; x: number; y: number; z: number }[] = [];
 
   constructor(
@@ -88,7 +85,6 @@ export class ThreeLayer {
     this.localToMerc = new THREE.Matrix4().fromArray(this.frame.localToMercator());
   }
 
-  /** Set when Three.js could not start (e.g. a WebGL1-only browser); the layer then draws nothing. */
   failed = false;
 
   onAdd(map: MapLike, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
@@ -103,7 +99,7 @@ export class ThreeLayer {
 
   private setup(gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     const map = this.map;
-    // three r163+ is WebGL2-only; MapLibre v5 creates a WebGL2 context.
+
     this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl as WebGL2RenderingContext, antialias: true });
     this.renderer.autoClear = false;
 
@@ -135,7 +131,6 @@ export class ThreeLayer {
       this.cats.set(c, { model, body: mk(model.body, bodyMat), accent, lights: mk(model.lights, lightMat), ids: [] });
     }
 
-    // Altitude drop-lines
     const dl = new THREE.BufferGeometry();
     dl.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_AIRCRAFT_PER_CATEGORY * 7 * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
     dl.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_AIRCRAFT_PER_CATEGORY * 7 * 2 * 4), 4).setUsage(THREE.DynamicDrawUsage));
@@ -143,7 +138,6 @@ export class ThreeLayer {
     this.dropLines.frustumCulled = false;
     this.scene.add(this.dropLines);
 
-    // Trail ribbons (indexed triangle strips per aircraft, RGBA vertex colours).
     const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_VERTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
     tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_VERTS * 4), 4).setUsage(THREE.DynamicDrawUsage));
@@ -155,7 +149,6 @@ export class ThreeLayer {
     this.trailMesh.frustumCulled = false;
     this.scene.add(this.trailMesh);
 
-    // Selection ring
     this.ring = new THREE.Mesh(
       new THREE.RingGeometry(0.82, 1, 48),
       new THREE.MeshBasicMaterial({ color: 0x5b4fc4, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }),
@@ -173,6 +166,7 @@ export class ThreeLayer {
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: unknown): void {
     if (this.failed || !this.renderer) return;
     const a = args as RenderArgsLike | ArrayLike<number>;
+    // MapLibre 4 / Mapbox pass the matrix; MapLibre 5 passes projection data.
     const main =
       'length' in (a as ArrayLike<number>)
         ? (a as ArrayLike<number>)
@@ -187,8 +181,8 @@ export class ThreeLayer {
     const now = performance.now();
 
     this.updateAircraft(upp);
-    // Trails keep a constant on-screen width, so a zoom change needs a rebuild, but at most every 100 ms:
-    // rebuilding every frame of a pinch or wheel zoom was the biggest cost of this layer.
+
+    // Trails have a constant screen width, so zoom needs a rebuild; throttled during gestures.
     const sinceBuild = now - this.lastTrailBuild;
     if (sinceBuild > TRAIL_REBUILD_MS || (Math.abs(zoom - this.lastTrailZoom) > 0.05 && sinceBuild > 100)) {
       this.rebuildTrails(upp);
@@ -199,8 +193,6 @@ export class ThreeLayer {
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
   }
-
-  // ------------------------------------------------------------------ aircraft
 
   private updateAircraft(upp: number): void {
     const sel = this.hooks.selectedAircraft();
@@ -238,7 +230,6 @@ export class ThreeLayer {
       cat.accent.setColorAt(i, tmpColor);
       this.pickAircraft.push({ id: s.data.hex, ...this.project(tmpV.x, tmpV.y, tmpV.z) });
 
-      // Drop-line to the ground
       if (SHOW_DROP_LINES && s.dAlt > 30 && nDl < dp.length / 6) {
         const ground = this.hooks.groundElevation(s.dLat, s.dLon);
         const o = nDl * 6;
@@ -283,8 +274,6 @@ export class ThreeLayer {
     this.dropLines.geometry.setDrawRange(0, nDl * 2);
   }
 
-  // ------------------------------------------------------------------ trails
-
   private rebuildTrails(upp: number): void {
     const geom = this.trailMesh.geometry;
     const pos = geom.getAttribute('position') as THREE.BufferAttribute;
@@ -295,7 +284,7 @@ export class ThreeLayer {
     const I = idx.array as Uint32Array;
     const sel = this.hooks.selectedAircraft();
     const dk = this.hooks.dark();
-    const now = Date.now(); // trail timestamps are wall-clock
+    const now = Date.now();
     let v = 0;
     let n = 0;
     const a = { x: 0, y: 0, z: 0 };
@@ -307,7 +296,7 @@ export class ThreeLayer {
       if (pts.length < 1) continue;
       const isSel = s.data.hex === sel;
       const halfW = (isSel ? 2.2 : 1.1) * upp;
-      const count = pts.length + 1; // + live head
+      const count = pts.length + 1;
       if (v + count * 2 > MAX_TRAIL_VERTS) break;
       const base = v;
       for (let j = 0; j < count; j++) {
@@ -315,7 +304,7 @@ export class ThreeLayer {
         const q = j < pts.length - 1 ? pts[j + 1] : j === pts.length - 1 ? { lat: s.dLat, lon: s.dLon, alt: s.dAlt } : null;
         const prev = j > 0 ? pts[j - 1] : null;
         this.frame.toLocal(p.lat, p.lon, p.alt, a);
-        // Direction of travel at this vertex
+
         if (q) this.frame.toLocal(q.lat, q.lon, q.alt, b);
         else if (prev) {
           this.frame.toLocal(prev.lat, prev.lon, prev.alt, b);
@@ -365,8 +354,6 @@ export class ThreeLayer {
     geom.setDrawRange(0, n);
   }
 
-  // ------------------------------------------------------------------ picking
-
   private project(x: number, y: number, z: number): { x: number; y: number; z: number } {
     tmpVec4.set(x, y, z, 1).applyMatrix4(this.fullMatrix);
     const canvas = this.map.getCanvas();
@@ -380,7 +367,6 @@ export class ThreeLayer {
     };
   }
 
-  /** Screen-space pick (CSS px relative to the map canvas). Nearest object within `radius`. */
   pick(px: number, py: number, radius = 18): PickResult {
     let best: PickResult = null;
     let bestD = radius;

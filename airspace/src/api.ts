@@ -1,7 +1,3 @@
-// Flight data client. With an apiBase it calls the airspace Worker (live ADS-B + TDX FIDS);
-// without one, or when the Worker is unreachable, it uses the built-in demo flights so the
-// page still works as a pure static site.
-
 import type { FidsResponse, FlightsResponse } from '../shared/types';
 import { fidsForAirport, mockFidsAll, mockFlights } from '../shared/mock';
 
@@ -34,7 +30,7 @@ export class AirApi {
 
   private async withFallback<T>(path: string, demo: () => T): Promise<T> {
     if (!this.base) return demo();
-    // After repeated failures keep using demo data, but retry the Worker every few polls.
+
     if (this.failures >= 3 && this.failures % 6 !== 0) {
       this.failures++;
       return demo();

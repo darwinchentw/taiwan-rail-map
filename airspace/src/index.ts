@@ -1,10 +1,3 @@
-// Airspace layer for the Taiwan train map: live aircraft over Taiwan's 17 civil airports,
-// drawn in 3D on the page's own map (Mapbox GL JS v3 or MapLibre GL JS v4).
-//
-// Usage from docs/index.html:
-//   const m = await import('./airspace/airspace.js');
-//   const AIR = m.attachAirspace({ map, card, apiBase, isMapbox, online, dark, visible, onOpen, close, toast, is3d });
-
 import type { AirportInfo } from '../shared/types';
 import { TW_AIRPORTS, TW_AIRPORT_BY_IATA } from '../shared/reference';
 import { AirApi } from './api';
@@ -19,20 +12,20 @@ import { AirSearch, type SearchPick } from './ui/search';
 import { injectStyles } from './ui/styles';
 
 export interface AirspaceHost extends Host {
-  /** true when online base-map tiles (and glyphs for labels) are available */
+
   online: boolean;
 }
 
 export interface Airspace {
-  /** Handle a map click; returns true when an aircraft or airport was picked. */
+
   click(point: { x: number; y: number }): boolean;
-  /** Clear the airspace selection (the page calls this when it closes or reuses the card). */
+
   deselect(): void;
-  /** Aircraft currently shown. */
+
   count(): number;
-  /** Re-apply colours after the page's theme changes. */
+
   theme(): void;
-  /** Re-apply visibility after the page's system tab changes. */
+
   refresh(): void;
 }
 
@@ -51,7 +44,6 @@ export function attachAirspace(host: AirspaceHost): Airspace {
   const airportCard: AirportCardState = { tab: 'departures', data: null };
   let fidsTimer = 0;
 
-  // ---- terrain-aware ground height (cached on a ~500 m grid)
   const elev = new Map<string, number>();
   const ground = (lat: number, lon: number): number => {
     if (!map.getTerrain?.() || !map.queryTerrainElevation) return 0;
@@ -82,7 +74,6 @@ export function attachAirspace(host: AirspaceHost): Airspace {
   map.addLayer(layer);
   setAirportsVisible(host, shown);
 
-  // ---- footer note: data source
   const note = document.querySelector('.bar .note');
   const srcEl = document.createElement('span');
   srcEl.id = 'asrc';
@@ -99,7 +90,6 @@ export function attachAirspace(host: AirspaceHost): Airspace {
             : '航班：ADS-B（adsb.lol, ODbL）';
   };
 
-  // ---- selection
   function deselect(): void {
     sel = null;
     follow.set('off');
@@ -162,7 +152,6 @@ export function attachAirspace(host: AirspaceHost): Airspace {
     () => shown,
   );
 
-  // ---- interaction
   map.on('dragstart', (e) => {
     if (follow.mode !== 'off' && e.originalEvent) setMode('off');
   });
@@ -180,7 +169,6 @@ export function attachAirspace(host: AirspaceHost): Airspace {
     pointer = hit;
   });
 
-  // ---- data polling
   async function poll(): Promise<void> {
     try {
       sim.ingest(await api.flights(), Date.now());
@@ -193,7 +181,6 @@ export function attachAirspace(host: AirspaceHost): Airspace {
   }
   void poll();
 
-  // ---- frame loop: dead reckoning every frame; repaint rate depends on zoom (like the trains)
   let last = performance.now();
   let lastPaint = 0;
   let lastUi = 0;
@@ -231,9 +218,8 @@ export function attachAirspace(host: AirspaceHost): Airspace {
       tickAircraftCard(host, target);
       lastUi = now;
     }
-    // Repaint only as often as the fastest aircraft (~250 m/s) moves about one screen pixel: island-wide that is
-    // about once a second, close up every frame. Every repaint redraws the whole map (terrain, buildings, rail),
-    // so this is what keeps an idle map cool. While the map is moving it repaints anyway, so nothing is added.
+
+    // Each repaint redraws the whole map: repaint about once per pixel of aircraft movement.
     let iv = 0;
     if (follow.mode === 'off') {
       const z = map.getZoom();

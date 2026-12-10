@@ -3,12 +3,9 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Default (local dev: `npx wrangler dev` in worker/) — the local preview (`npm run serve`, port 8000) may call it.
 [vars]
 ALLOWED_ORIGINS = "http://localhost:8000,http://127.0.0.1:8000"
 
-# Per-IP rate limit (Workers Rate Limiting API). The app polls ~8 req/min per open tab.
-# namespace_id is any integer unique within your account.
 [[ratelimits]]
 name = "API_LIMITER"
 namespace_id = "1001"
@@ -16,43 +13,25 @@ namespace_id = "1001"
   limit = 60
   period = 60
 
-# Logs & metrics in the Cloudflare dashboard (Workers → Observability).
 [observability]
 enabled = true
 
-# KV is needed only for the TDX boards (it holds the snapshot and the daily call counter).
-# Without TDX keys, leave it out: live aircraft work without it.
-#   npx wrangler kv namespace create EDGE_KV
-# then uncomment and paste the id (here for local dev, and again under [env.production]):
 # [[kv_namespaces]]
 # binding = "EDGE_KV"
 # id = "<your-namespace-id>"
 
-# Secrets (never commit these, never put them in [vars]):
-#   npx wrangler secret put TDX_CLIENT_ID --env production
-#   npx wrangler secret put TDX_CLIENT_SECRET --env production
-# For local dev, put them in worker/.dev.vars (git-ignored).
-
-# ---------------------------------------------------------------- production
-# Deploy with:  npx wrangler deploy --env production
-# Only the GitHub Pages site may call the API — no localhost.
-# (Bindings are not inherited by environments, so they are repeated here.)
 [env.production]
 name = "taiwan-rail-map-airspace"
 
 [env.production.vars]
 ALLOWED_ORIGINS = "https://darwinchentw.github.io"
-# Hard cap on TDX API calls per Taipei day. The Worker refuses calls past it.
-# The free plan allows 50 a day per key, and this key is shared with the daily train-data job
-# (.github/workflows/update-data.yml, up to ~18 calls), so the Worker keeps to 32: 32 + 18 = 50.
+# Key shared with the train-data job (~18 calls/day): 32 + 18 = 50.
 TDX_DAILY_LIMIT = "32"
 
-# TDX boards refresh: hourly at :05 from 07:05 to 21:05 Taipei time (UTC 23–13) = 15 runs × 2 calls
-# = 30 calls/day, + 2 calls once a week for airline/airport names. Visitors never trigger TDX calls.
+# 07:05-21:05 Asia/Taipei, 2 TDX calls per run.
 [env.production.triggers]
 crons = ["5 23,0-13 * * *"]
 
-# Uncomment with the same id as above once you use TDX keys:
 # [[env.production.kv_namespaces]]
 # binding = "EDGE_KV"
 # id = "<your-namespace-id>"

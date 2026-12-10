@@ -1,10 +1,3 @@
-// Procedural low-poly aircraft, one family per category.
-// Model space: nose → +Y, right wing → +X, up → +Z, units = meters (real-world dimensions).
-// Each family is split into three geometries so it can be drawn with three InstancedMeshes:
-//   body   — shaded, vertex-coloured greys
-//   accent — shaded, tinted per instance with the airline colour (tail fin, cheatline)
-//   lights — unlit navigation lights (red port / green starboard / white tail)
-
 import * as THREE from 'three';
 import type { AircraftCategory } from '../../shared/types';
 
@@ -12,7 +5,7 @@ export interface AircraftModel {
   body: THREE.BufferGeometry;
   accent: THREE.BufferGeometry;
   lights: THREE.BufferGeometry;
-  /** Characteristic size (max of length, span) in meters — used for screen-size scaling. */
+
   size: number;
 }
 
@@ -82,13 +75,12 @@ function box(sx: number, sy: number, sz: number): THREE.BufferGeometry {
 }
 
 function cyl(rTop: number, rBot: number, len: number, seg = 10): THREE.BufferGeometry {
-  // Cylinder axis is +Y: rTop is at +Y (forward).
+
   return new THREE.CylinderGeometry(rTop, rBot, len, seg);
 }
 
-/** Half wing with root at origin, extending along ±X, swept back by `sweepDeg`, plus dihedral. */
 function halfWing(span: number, rootChord: number, tipChord: number, thick: number, sweepDeg: number, side: 1 | -1, dihedralDeg = 4): THREE.BufferGeometry {
-  // Trapezoid as an extruded shape in the XY plane.
+
   const sweep = Math.tan((sweepDeg * Math.PI) / 180) * span;
   const shape = new THREE.Shape();
   shape.moveTo(0, rootChord / 2);
@@ -101,7 +93,7 @@ function halfWing(span: number, rootChord: number, tipChord: number, thick: numb
   g.rotateY((-dihedralDeg * Math.PI) / 180);
   if (side === -1) {
     g.scale(-1, 1, 1);
-    flipWinding(g); // mirroring inverts triangle winding; restore it so faces aren't culled
+    flipWinding(g);
   }
   g.computeVertexNormals();
   return g;
@@ -117,7 +109,7 @@ function fin(height: number, rootChord: number, tipChord: number, thick: number,
   shape.closePath();
   const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
   g.translate(0, 0, -thick / 2);
-  // shape X → model Y (forward), shape Y → model Z (up), extrusion Z → model X
+
   g.rotateX(Math.PI / 2);
   g.rotateZ(Math.PI / 2);
   g.computeVertexNormals();
@@ -147,28 +139,28 @@ function jet(s: JetSpec): AircraftModel {
   body.push(part(cyl(s.radius, s.radius, fusLen, 12).translate(0, fusY, 0), C_BODY));
   body.push(part(new THREE.SphereGeometry(s.radius, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, noseLen / s.radius, 1).translate(0, fusY + fusLen / 2, 0), C_BODY));
   body.push(part(cyl(s.radius, s.radius * 0.25, tailLen, 12).rotateZ(Math.PI).translate(0, fusY - fusLen / 2 - tailLen / 2, s.radius * 0.25), C_BODY));
-  // Cockpit windows
+
   body.push(part(box(s.radius * 1.3, noseLen * 0.35, s.radius * 0.25).translate(0, fusY + fusLen / 2 + noseLen * 0.25, s.radius * 0.55), C_DARK));
   const wingY = fusY + L * 0.02;
   const halfSpan = s.span / 2 - s.radius;
   for (const side of [1, -1] as const) {
     body.push(part(halfWing(halfSpan, s.rootChord, s.rootChord * 0.28, s.radius * 0.18, s.sweep, side).translate(side * s.radius * 0.9, wingY, -s.radius * 0.45), C_WING));
-    // Horizontal stabiliser
+
     body.push(part(halfWing(s.span * 0.17, s.rootChord * 0.45, s.rootChord * 0.18, s.radius * 0.1, s.sweep + 5, side, 6).translate(side * s.radius * 0.3, fusY - fusLen / 2 - tailLen * 0.55, s.radius * 0.2), C_WING));
-    // Engines
+
     const positions = s.engines === 2 ? [0.33] : [0.27, 0.55];
     for (const f of positions) {
       const ex = side * (s.radius + halfSpan * f);
       const ey = wingY - Math.tan((s.sweep * Math.PI) / 180) * halfSpan * f + s.rootChord * 0.35;
       body.push(part(cyl(s.engineR, s.engineR * 0.8, s.engineR * 3.6, 10).translate(ex, ey, -s.radius * 0.45 - s.engineR * 1.1), C_ENGINE));
     }
-    // Wingtip nav lights
+
     const tipX = side * (s.radius * 0.9 + halfSpan);
     const tipY = wingY + s.rootChord / 2 - Math.tan((s.sweep * Math.PI) / 180) * halfSpan - s.rootChord * 0.14;
     lights.push(part(box(s.radius * 0.5, s.radius * 0.5, s.radius * 0.5).translate(tipX, tipY, -s.radius * 0.45 + Math.sin((4 * Math.PI) / 180) * halfSpan), side === 1 ? C_GREEN : C_RED));
   }
   accent.push(part(fin(s.finH, s.rootChord * 0.55, s.rootChord * 0.22, s.radius * 0.14, 38).translate(0, fusY - fusLen / 2 - tailLen * 0.35, s.radius * 0.55), C_WHITE));
-  // Cheatline along fuselage
+
   for (const side of [1, -1]) {
     accent.push(part(box(0.06, fusLen * 0.9, s.radius * 0.18).translate(side * s.radius * 1.0, fusY, -s.radius * 0.05), C_WHITE));
   }
@@ -204,7 +196,7 @@ function prop(s: PropSpec): AircraftModel {
   for (const side of [1, -1] as const) {
     const ex = side * half * 0.3;
     body.push(part(cyl(s.engineR, s.engineR, s.chord * 1.6, 8).translate(ex, wingY + s.chord * 0.3, wingZ - s.engineR * 0.6), C_ENGINE));
-    // propeller disc
+
     body.push(part(cyl(s.engineR * 2.6, s.engineR * 2.6, 0.15, 14).translate(ex, wingY + s.chord * 1.15, wingZ - s.engineR * 0.6), C_DARK));
     lights.push(part(box(0.5, 0.5, 0.5).translate(side * half, wingY, wingZ), side === 1 ? C_GREEN : C_RED));
   }
@@ -224,10 +216,10 @@ function helicopter(): AircraftModel {
   body.push(part(new THREE.SphereGeometry(1.6, 12, 8).scale(1, 2.2, 1.1).translate(0, 2, 0), C_BODY));
   body.push(part(cyl(0.5, 0.25, 7, 8).rotateZ(Math.PI).translate(0, -4.2, 0.4), C_BODY));
   body.push(part(box(2.4, 1.2, 0.6).translate(0, 4.2, 0.4), C_DARK));
-  // Main rotor (disc) + mast
+
   body.push(part(cyl(0.15, 0.15, 1.2, 6).rotateX(Math.PI / 2).translate(0, 2, 2.0), C_ENGINE));
   body.push(part(cyl(6.2, 6.2, 0.08, 24).rotateX(Math.PI / 2).translate(0, 2, 2.6), C_ENGINE));
-  for (const side of [1, -1]) body.push(part(box(0.15, 4.5, 0.15).translate(side * 1.1, 1.8, -1.9), C_DARK)); // skids
+  for (const side of [1, -1]) body.push(part(box(0.15, 4.5, 0.15).translate(side * 1.1, 1.8, -1.9), C_DARK));
   accent.push(part(fin(2.2, 1.6, 0.9, 0.2, 35).translate(0, -7.2, 0.4), C_WHITE));
   accent.push(part(box(3.3, 0.5, 0.15).translate(0, 2, 0.2), C_WHITE));
   lights.push(part(box(0.3, 0.3, 0.3).translate(1.6, 2, 0), C_GREEN));

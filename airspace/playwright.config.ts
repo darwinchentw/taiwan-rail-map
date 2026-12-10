@@ -1,7 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Browser smoke test of the real page (docs/) with the airspace layer.
-// ?engine=maplibre avoids spending Mapbox map loads in CI. No Worker → demo flights.
 export default defineConfig({
   testDir: './e2e',
   timeout: 150_000,

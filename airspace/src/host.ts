@@ -1,7 +1,3 @@
-// What the airspace module needs from the page that hosts it (docs/index.html).
-// The page may run on Mapbox GL JS v3 or MapLibre GL JS v4, so only methods that both
-// engines share are used.
-
 export interface LngLatLike {
   lng: number;
   lat: number;
@@ -44,18 +40,18 @@ export interface MapLike {
 
 export interface Host {
   map: MapLike;
-  /** The page's info card element (#card). */
+
   card: HTMLElement;
-  /** Base URL of the airspace Worker; empty = built-in demo flights. */
+
   apiBase: string;
-  /** true when the page runs on Mapbox GL JS (fonts / slots differ). */
+
   isMapbox: boolean;
   dark(): boolean;
-  /** Whether planes and airports belong to the current system tab. */
+
   visible(): boolean;
-  /** Called before the airspace module takes over the card (page clears its own selection / follow). */
+
   onOpen(): void;
-  /** The page's own close action (hides the card, then calls deselect()). */
+
   close(): void;
   toast(msg: string): void;
   is3d(): boolean;

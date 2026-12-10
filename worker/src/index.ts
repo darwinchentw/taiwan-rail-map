@@ -1,27 +1,13 @@
-// Cloudflare Worker entry: unified, edge-cached JSON API for the Taiwan airspace map.
-//
-//   GET /api/flights            live ADS-B + TDX FIDS enrichment            (8 s)
-//   GET /api/fids?airport=TPE   per-airport departures / arrivals board     (30 s)
-//   GET /api/health             liveness check + where the boards come from
-//   Cron                        refreshes the TDX boards snapshot (TDX free plan: ~50 calls/day)
-//
-// Hardening:
-//   - CORS allow-list (ALLOWED_ORIGINS); browser requests from other origins get 403
-//   - per-IP rate limit via the optional API_LIMITER binding
-//   - upstream error details are logged, never returned to clients
-//   - only GET / OPTIONS, fixed routes, airport parameter validated against the 17 codes
-
 import { TW_AIRPORT_BY_IATA } from '../../airspace/shared/reference';
 import { handleFids, handleFlights, loadFids, refreshFidsSnapshot, tdxCallsToday, type BudgetEnv } from './flights';
 import { hasTdx } from './tdx';
 
-/** Cloudflare Workers Rate Limiting binding (configured in wrangler.toml). */
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
 export interface Env extends BudgetEnv {
-  /** Comma-separated list of allowed browser origins. "*" allows any (not recommended in production). */
+
   ALLOWED_ORIGINS?: string;
   API_LIMITER?: RateLimiter;
 }
@@ -33,7 +19,6 @@ function allowedOrigins(env: Env): string[] {
     .filter(Boolean);
 }
 
-/** null = request carries an Origin that is not allowed. */
 function corsHeaders(req: Request, env: Env): Record<string, string> | null {
   const allowed = allowedOrigins(env);
   const origin = req.headers.get('origin');
@@ -44,7 +29,7 @@ function corsHeaders(req: Request, env: Env): Record<string, string> | null {
     vary: 'origin',
   };
   if (allowed.includes('*')) return { ...base, 'access-control-allow-origin': '*' };
-  if (!origin) return base; // same-origin / non-browser request: no CORS headers needed
+  if (!origin) return base;
   if (allowed.includes(origin)) return { ...base, 'access-control-allow-origin': origin };
   return null;
 }
@@ -109,7 +94,7 @@ export default {
           return json({ error: 'not found' }, cors, 0, 404);
       }
     } catch (err) {
-      // Details go to Workers logs only; clients get a generic message.
+
       console.error('[api]', url.pathname, err instanceof Error ? err.message : err);
       return json({ error: 'upstream unavailable' }, cors, 0, 502);
     }
