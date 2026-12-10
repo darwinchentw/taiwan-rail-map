@@ -35,7 +35,7 @@ interface AdsbAc {
   dbFlags?: number;
 }
 
-export function parseAdsb(list: AdsbAc[]): Aircraft[] {
+export function parseAdsb(list: AdsbAc[], fetchedAt = Date.now()): Aircraft[] {
   const out: Aircraft[] = [];
   for (const a of list.slice(0, LIMITS.adsbAircraft)) {
     if (typeof a.hex !== 'string' || !/^~?[0-9a-fA-F]{6}$/.test(a.hex)) continue;
@@ -62,6 +62,7 @@ export function parseAdsb(list: AdsbAc[]): Aircraft[] {
       aircraftType: clip(a.t, 8),
       category: categorize(a.t, a.category, ((a.dbFlags ?? 0) & 1) === 1),
       positionAgeSec: a.seen_pos ?? 0,
+      positionAt: Math.round(fetchedAt - (a.seen_pos ?? 0) * 1000),
       airlineIcao: fn?.icao ?? null,
       airlineIata: fn?.iata ?? null,
       airlineZh: airline?.zh ?? null,
@@ -90,8 +91,9 @@ async function fetchAdsb(): Promise<Aircraft[]> {
     headers: { 'user-agent': 'taiwan-rail-map airspace (Cloudflare Worker)', accept: 'application/json' },
   });
   if (!res.ok) throw new Error(`adsb.lol ${res.status}`);
+  const fetchedAt = Date.now();
   const j = await readJsonCapped<{ ac?: AdsbAc[] }>(res, LIMITS.adsbBytes, 'adsb.lol');
-  return parseAdsb(Array.isArray(j.ac) ? j.ac : []);
+  return parseAdsb(Array.isArray(j.ac) ? j.ac : [], fetchedAt);
 }
 
 interface TdxFidsDeparture {

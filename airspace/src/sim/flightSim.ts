@@ -91,12 +91,31 @@ export class FlightSim {
     const seen = new Set<string>();
     for (const ac of resp.aircraft) {
       seen.add(ac.hex);
+      const s = this.aircraft.get(ac.hex);
 
-      const age = clamp(ac.positionAgeSec, 0, 20);
+      // The same fix again (the Worker serves positions from short caches): keep flying the current estimate.
+      // Re-ingesting it would pull the aircraft back to where it was seconds ago.
+      const d0 = s?.data;
+      if (s && d0 && !s.ghost && d0.positionAt === ac.positionAt && d0.positionAgeSec === ac.positionAgeSec &&
+          d0.lat === ac.lat && d0.lon === ac.lon && d0.altMeters === ac.altMeters && d0.onGround === ac.onGround &&
+          d0.speedMps === ac.speedMps && d0.trackDeg === ac.trackDeg) {
+        s.data = ac;
+        s.missingSince = null;
+        continue;
+      }
+
+      // How old the position is now: with positionAt and servedAt both on the Worker's clock, cache time is counted exactly;
+      // an older Worker only gives the age when its reply was generated, so add the time since then.
+      const age = clamp(
+        ac.positionAt != null && resp.servedAt != null
+          ? (resp.servedAt - ac.positionAt) / 1000
+          : ac.positionAgeSec + Math.max(0, (now - resp.generatedAt) / 1000),
+        0,
+        30,
+      );
       const [pLat, pLon] = age > 0 ? offset(ac.lat, ac.lon, ac.trackDeg, ac.speedMps * age) : [ac.lat, ac.lon];
       const vs = (ac.verticalRateFpm * FT_TO_M) / 60;
       const pAlt = Math.max(0, ac.altMeters + vs * age);
-      const s = this.aircraft.get(ac.hex);
       if (!s) {
         this.aircraft.set(ac.hex, {
           data: ac,

@@ -69,7 +69,9 @@ export default {
     try {
       switch (url.pathname) {
         case '/api/flights':
-          return json(await handleFlights(env, ctx), cors, 4);
+          // servedAt lets the page work out how old each cached position is (positionAt), so aircraft are not drawn seconds behind.
+          // no-store: a browser-cached copy would carry a stale servedAt.
+          return json({ ...(await handleFlights(env, ctx)), servedAt: Date.now() }, cors, 0);
         case '/api/fids': {
           const airport = (url.searchParams.get('airport') ?? '').toUpperCase();
           if (!TW_AIRPORT_BY_IATA[airport]) return json({ error: 'unknown airport' }, cors, 0, 400);

@@ -24,6 +24,8 @@ export interface Aircraft {
   category: AircraftCategory;
 
   positionAgeSec: number;
+  /** When the position was recorded (epoch ms, Worker clock). Absent from older Workers. */
+  positionAt?: number;
   airlineIcao: string | null;
   airlineIata: string | null;
   airlineZh: string | null;
@@ -49,6 +51,8 @@ export type DataSource = 'live' | 'tdx' | 'mock' | 'unavailable';
 
 export interface FlightsResponse {
   generatedAt: number;
+  /** When the Worker sent this reply (epoch ms). generatedAt and the positions can be older: they come from short caches. */
+  servedAt?: number;
   adsbSource: DataSource;
   fidsSource: DataSource;
   aircraft: Aircraft[];

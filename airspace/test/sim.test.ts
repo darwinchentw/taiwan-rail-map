@@ -171,3 +171,29 @@ test('high aircraft are not moved by the terrain', () => {
   sim.update(t0 + 16, 0.016);
   assert.equal([...sim.aircraft.values()][0].dAlt, 9000);
 });
+
+test('the same cached fix twice does not pull the aircraft back', () => {
+  const t0 = Date.parse('2026-12-10T10:00:00+08:00');
+  const r: FlightsResponse = { generatedAt: t0, adsbSource: 'live', fidsSource: 'tdx',
+    aircraft: [{ ...mockFlights(t0).aircraft[0], hex: 'abc002', onGround: false, speedMps: 230, trackDeg: 90, altMeters: 9000, verticalRateFpm: 0, positionAgeSec: 1 }] };
+  const sim = new FlightSim();
+  sim.ingest(r, t0);
+  let t = t0;
+  for (let i = 0; i < 8 * 60; i++) { t += 1000 / 60; sim.update(t, 1 / 60); }
+  const s = sim.aircraft.get('abc002')!;
+  const before = s.dLon;
+  sim.ingest(r, t); // the Worker's cache served the same reply again
+  for (let i = 0; i < 60; i++) { t += 1000 / 60; sim.update(t, 1 / 60); }
+  assert.ok(s.dLon > before, 'kept flying east instead of sliding back');
+});
+
+test('position age counts the time the reply sat in the Worker cache', () => {
+  const t0 = Date.parse('2026-12-10T10:00:00+08:00');
+  const fixAt = t0 - 12_000; // recorded 12 s before the reply was sent
+  const sim = new FlightSim();
+  sim.ingest({ generatedAt: fixAt, servedAt: t0, adsbSource: 'live', fidsSource: 'tdx',
+    aircraft: [{ ...mockFlights(t0).aircraft[0], hex: 'abc003', lat: 24, lon: 121, onGround: false, speedMps: 200, trackDeg: 0, altMeters: 9000, verticalRateFpm: 0, positionAgeSec: 0, positionAt: fixAt }] }, t0);
+  const s = sim.aircraft.get('abc003')!;
+  const moved = haversine(24, 121, s.lat, s.lon);
+  assert.ok(Math.abs(moved - 2400) < 50, `predicted ${moved.toFixed(0)} m ahead (12 s × 200 m/s)`);
+});
