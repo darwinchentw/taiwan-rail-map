@@ -241,21 +241,80 @@ def face(fam, code, name, text, form):
     im, d = rect(WHITE, 1.2, .8, 512, BLACK); t = name or text or '告示'
     fit_text(d, t, (36, 36, im.width - 36, im.height - 36), BLACK, 110); return 'rect', 1.2, .8, im
 
+# ---- real sign artwork (標誌圖示, from 道路交通標誌標線號誌設置規則) ----
+# Plate width in metres for boards; discs are 75 cm across and triangles 90 cm a side
+BOARD_W = {'指22': 2.4, '指30': 2.4, '指25': 1.6, '指25.1': .45, '指66': .45, '禁16': 1.0, '輔1': 2.0, '輔2': .6, '遵26.1': 1.0, '遵26.2': 1.0, '遵27': 1.0}
+def icon_outline(im):
+    """(shape, crop box) of the sign in an icon: the white margin is flood-filled from the corners and the rest measured."""
+    from PIL import ImageDraw
+    W, H = im.size; m = im.convert('RGB')
+    for c in [(0, 0), (W - 1, 0), (0, H - 1), (W - 1, H - 1)]:
+        if min(m.getpixel(c)) > 200: ImageDraw.floodfill(m, c, (255, 0, 255), thresh=60)
+    a = np.array(m); inside = ~np.all(a == (255, 0, 255), axis=2); ys, xs = np.nonzero(inside)
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max(); fill = inside[y0:y1 + 1, x0:x1 + 1].mean()
+    return ('rect' if fill >= .86 else 'disc' if fill >= .65 else 'tri'), (int(x0), int(y0), int(x1) + 1, int(y1) + 1)
+def dominant(im):
+    q = im.convert('RGB').quantize(4); counts = sorted(q.getcolors(), reverse=True); pal = q.getpalette()
+    for _, i in counts:
+        c = tuple(pal[i * 3:i * 3 + 3])
+        if not (min(c) > 225 or max(c) < 40): return c         # skip the white margin and black text
+    return tuple(pal[counts[0][1] * 3:counts[0][1] * 3 + 3])
+def board(bg, fg, text, w, vertical, arrow_up=False):
+    """A plain board in the icon's colours with our own text: vertical boards read top to bottom, right column first."""
+    from PIL import Image, ImageDraw
+    text = re.sub(r'\s+', '', text)
+    if vertical:
+        cols = 1 if len(text) <= 7 else max(2, math.ceil(len(text) / 8)); rows = math.ceil(len(text) / cols); C = 96
+        im = Image.new('RGB', (cols * C + 40, rows * C + 40), bg); d = ImageDraw.Draw(im); f = font(int(C * .82))
+        for i, ch in enumerate(text): col = cols - 1 - i // rows; d.text((20 + col * C + C / 2, 20 + (i % rows) * C + C / 2), ch, font=f, fill=fg, anchor='mm')
+    else:
+        im = Image.new('RGB', (640, round(640 * (.42 if w < 2 else .5))), bg); d = ImageDraw.Draw(im)
+        fit_text(d, text, (40, 24, im.width - (170 if arrow_up else 40), im.height - 24), fg, 170)
+        if arrow_up: arrow(d, [(im.width - 95, im.height * .78), (im.width - 95, im.height * .24)], 30, fg)
+    d.rectangle([7, 7, im.width - 8, im.height - 8], outline=fg, width=5)
+    return w, w * im.height / im.width, im
+def icon_face(icon, text):
+    """(shape, width m, height m, image) for a sign drawn from its real icon; `text` is what the sign says, where the icon only
+    carries sample words (告示牌底圖, 地名/路名牌) or the base of a speed-limit plate."""
+    from PIL import Image, ImageDraw
+    im = Image.open(icon['path']).convert('RGB'); kind, mode = icon['kind'], icon['mode']; shp, box = icon_outline(im)
+    if kind == '遵2' and shp == 'tri': shp = 'itri'           # 讓路 points down
+    im = im.crop(box); bg = dominant(im); fg = BLACK if sum(bg) / 3 > 150 and bg[2] < 160 else WHITE
+    if '自行加字' in mode:                                      # 告示牌: own text on the board's colour
+        return ('rect',) + board(bg, fg, text or '告示', min(1.2, .5 * max(1, math.ceil(len(text or '') / 8)) ** .7), True)
+    if text and kind.startswith('指') and kind not in ('指47', '指53.1', '指53-5.1', '指62', '指64', '指66'):
+        vertical = im.height > im.width * 1.5
+        return ('rect',) + board(bg, WHITE, text, BOARD_W.get(kind, 1.6) if not vertical else .45, vertical, kind in ('指22', '指30'))
+    S = 320; k = S / max(im.size); im = im.resize((max(2, round(im.width * k)), max(2, round(im.height * k))), Image.LANCZOS)
+    if mode.startswith('同型底圖') and icon.get('value'):        # same plate, another number
+        d = ImageDraw.Draw(im); W, H = im.size; d.ellipse([W * .2, H * .2, W * .8, H * .8], fill=WHITE)
+        fit_text(d, str(icon['value']), (W * .22, H * .28, W * .78, H * .72), BLACK, 200)
+    if shp == 'disc': return 'disc', .75, .75 * im.height / im.width, im
+    if shp in ('tri', 'itri'): return shp, .9, .9 * .866, im
+    w = BOARD_W.get(kind, .6 if im.height > im.width else 1.0); return 'rect', w, w * im.height / im.width, im
+
 def png(im):
     """Sign faces are a few flat colours: a 32-colour palette keeps the text edges and cuts the file to a fifth."""
     b = io.BytesIO(); im.convert('RGB').quantize(32, dither=0).save(b, 'PNG', optimize=True); return b.getvalue()
 
-def sign_key(content, plate, form):
-    return 'sg-' + hashlib.md5(f'{content}|{plate}|{form}'.encode()).hexdigest()[:10]
+def sign_key(content, plate, form, icon=None):
+    i = '' if not icon else f"|{icon['kind']}|{icon['mode']}|{icon.get('value')}|{hashlib.md5(open(icon['path'], 'rb').read()).hexdigest()}"
+    return 'sg-' + hashlib.md5(f'{content}|{plate}|{form}{i}'.encode()).hexdigest()[:10]
 
-def sign_model(content, plate, form):
-    """One traffic sign on its post, face north. Returns the model."""
+def sign_model(content, plate, form, icon=None):
+    """One traffic sign on its post, face north: the real icon where one is given, else a face drawn here. Returns the model."""
     from PIL import Image, ImageDraw
     fam, code, name = parse(content); plate = (plate or '').strip()
     words = plate if CJK.search(plate) else ''
-    shp, w, h, im = face(fam, code, name, words if fam == 'guide' else '', form)
+    if icon:
+        notice = '自行加字' in icon['mode']; guide = icon['kind'].startswith('指')
+        shp, w, h, im = icon_face(icon, (words or re.sub(r'[（(].*?[)）]', '', name)) if notice else words if guide else '')
+        if notice or guide: words = ''                            # the board already says it
+        else: fam = ''
+    else: shp, w, h, im = face(fam, code, name, words if fam == 'guide' else '', form)
     M = Model(); post = M.mat('post', hexc('#8d949a'), .7, .4); back = M.mat('back', hexc('#9da3a6'), .6, .5)
-    front = M.mat('face', (1, 1, 1, 1), 0, .55, png=png(im.convert('RGB').resize((im.width // 2 * 2, im.height // 2 * 2))))
+    k = min(1, 512 / max(im.size)); im = im.convert('RGB').resize((max(2, round(im.width * k)), max(2, round(im.height * k))))
+    front = M.mat('face', (1, 1, 1, 1), 0, .55, png=png(im))
     bottom = 2.1; y = bottom
     if words and fam != 'guide':                     # 附牌 under the sign
         pw, ph = max(.75, min(1.4, w)), .3 if len(words) <= 8 else .45

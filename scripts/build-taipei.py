@@ -13,6 +13,9 @@
                        臺北市號誌位置 (流水號,地點,…,WGS經度座標)   (交通管制工程處)             -> g
                        臺北市路燈位置分布圖 (…,LightHeight,…,TWD97X) (公園路燈工程管理處)       -> L
                        臺北市標誌資料 (…,標誌內容,附牌,…)           (交通管制工程處), any number  -> n
+                       (the …_含圖示.csv versions name each sign's icon: 圖示檔名,SignKind,對應方式,牌面數值)
+                       標誌對應表 (標誌內容,圖示檔名,SignKind,對應方式,牌面數值): which real sign each 標誌內容 is,
+                       with the icons (禁18.png, …) anywhere in FOLDER; names zipped as #Uxxxx are read too
 Every part is optional: a part whose files are missing keeps what docs/data/taipei already holds.
 Parking bays win over red and yellow lines: the stretch of a line that runs through a bay is dropped.
 Only shapes, types and sizes are kept; the staff and petitioner names in the source tables are never copied.
@@ -246,7 +249,16 @@ if Lm:
     chain('L', items); log.append(f'street lamps {dict(sorted(cnt.items()))} (0 lantern, 1 one arm, 2 two arms)')
 
 # Traffic signs: one model per sign face (with its 附牌) that occurs
-Sg = [rows for f, rows in CSV if rows and '標誌內容' in rows[0]]
+located = lambda r: '經度座標X-WGS84' in r or '座標X-TWD97' in r
+Sg = [rows for f, rows in CSV if rows and '標誌內容' in rows[0] and located(rows[0])]
+import re
+PNG = {re.sub(r'#U([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), os.path.basename(f)): f for f in find('*.png')}
+ICON = {}                                     # 標誌內容 (without the private-use type mark) -> icon
+for f, rows in CSV:
+    if rows and '圖示檔名' in rows[0] and not located(rows[0]):
+        for r in rows:
+            if r['圖示檔名'] in PNG: ICON[F.PUA.sub('', r['標誌內容']).strip()] = {'path': PNG[r['圖示檔名']], 'kind': r['SignKind'], 'mode': r['對應方式'], 'value': r.get('牌面數值') or None}
+            else: print('icon not found:', r['圖示檔名'])
 signs = old.get('signs', [])
 os.makedirs(MODELS, exist_ok=True)
 if Sg:
@@ -258,12 +270,14 @@ if Sg:
             if not X_ or not Y_: continue
             a, b = LL(X_, Y_)
         plate = r.get('附牌', '') if F.CJK.search(r.get('附牌', '')) else ''; form = r.get('標誌型式', '')
-        sk = F.sign_key(r['標誌內容'], plate, form)
+        icon = ({'path': PNG[r['圖示檔名']], 'kind': r['SignKind'], 'mode': r.get('對應方式', ''), 'value': r.get('牌面數值') or None} if r.get('圖示檔名') in PNG
+                else ICON.get(F.PUA.sub('', r['標誌內容']).strip()))      # the row's own icon (…_含圖示.csv), else the 標誌對應表
+        sk = F.sign_key(r['標誌內容'], plate, form, icon)
         if sk not in faces:
             faces[sk] = len(signs); signs.append(sk)
-            open(os.path.join(MODELS, sk + '.glb'), 'wb').write(F.sign_model(r['標誌內容'], plate, form).glb())
+            open(os.path.join(MODELS, sk + '.glb'), 'wb').write(F.sign_model(r['標誌內容'], plate, form, icon).glb())
         items.append((a, b, [faces[sk]], []))
-    chain('n', items); log.append(f'{len(items)} traffic signs, {len(signs)} different faces')
+    chain('n', items); log.append(f'{len(items)} traffic signs, {len(signs)} different faces, {sum(1 for r in (x for rows in Sg for x in rows) if r.get("圖示檔名") in PNG or F.PUA.sub("", r["標誌內容"]).strip() in ICON)} drawn from real sign icons')
 
 # Signal and lamp models; drop sign models nothing uses any more
 for k, m in F.statics().items(): open(os.path.join(MODELS, k + '.glb'), 'wb').write(m.glb())
