@@ -311,7 +311,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       for (let pass = 0; pass < 2; pass++) { const C = M.slice(); for (let i = 1; i < n - 1; i++) { let t = 0, w = 0; for (let k = -4; k <= 4; k++) { const j = i + k; if (j < 0 || j >= n) continue; t += C[j]; w++; } M[i] = t / w; } M[0] = A0; M[n - 1] = A1; }
       for (const c of chain) { const off = c.off, rev = c.rev, len = c.r.len;
         c.r.zProf = s => { const t = off + (rev ? len - s : s), f = Math.max(0, Math.min(n - 1, t / L * (n - 1))), i = Math.min(n - 2, Math.floor(f)); return M[i] + (M[i + 1] - M[i]) * (f - i); }; } } }
-  const lines = [], fills = [], walks = [], bayFill = [], decks = [], deckMarks = [];
+  const lines = [], fills = [], walks = [], bayFill = [], decks = [], deckMarks = [], deckBits = [];
   const ringLL = L => { const q = L.map(T.back); q.push(q[0]); return q; };
   const LB = { pk: [], pky: [] };              // bays drawn where they were surveyed
   for (const b of looseBays) { LB[b.c === 2 ? 'pky' : 'pk'].push(ringLL(b.L)); if (b.c === 3) bayFill.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ringLL(b.L)] } }); }
@@ -440,18 +440,17 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         }
       }
     }
-    if (r.lv) {          // 高架: a deck at its height along the viaduct's profile, with its markings as thin strips on top
-      const zAt = s => r.zProf ? r.zProf(s) : r.lv * 6, H2 = r.w / 2;
-      const k = Math.max(1, Math.ceil(r.len / 3));          // 3 m slabs: on a 4 % ramp each steps 12 cm
-      for (let i = 0; i < k; i++) { const p = r.len * i / k, q = r.len * (i + 1) / k, z = zAt((p + q) / 2); if (z < .3) continue;
-        const Q = [pos(p, -H2), pos(q, -H2), pos(q, H2), pos(p, H2)].map(T.back); Q.push(Q[0]); decks.push({ type: 'Feature', properties: { z, b: Math.max(0, z - .8) }, geometry: { type: 'Polygon', coordinates: [Q] } }); }
-      const HW = { w: RULE.line, y: RULE.line, e: RULE.edge, r: RULE.curb, yl: RULE.curb, pk: RULE.bay, pky: RULE.bay };
+    if (r.lv) {          // 高架: the deck as a sloped ribbon along the viaduct's profile, its lines on it, arrows and stop lines as thin pieces
+      const zAt = s => r.zProf ? r.zProf(s) : r.lv * 6;
       const zXY = (x, y) => { let best = null; for (const S of grid.near(x, y, 4)) if (S.r === r) { const q = project(S, x, y); if (!best || q.d < best.d) best = q; } return best ? zAt(best.s) : r.lv * 6; };
-      const strip = (A, B, k2) => { const dx = B[0] - A[0], dy = B[1] - A[1], l = Math.hypot(dx, dy); if (l < .05) return; const w = HW[k2] / 2, nx = -dy / l * w, ny = dx / l * w, z = zXY((A[0] + B[0]) / 2, (A[1] + B[1]) / 2);
-        const Q = [[A[0] + nx, A[1] + ny], [B[0] + nx, B[1] + ny], [B[0] - nx, B[1] - ny], [A[0] - nx, A[1] - ny]].map(T.back); Q.push(Q[0]); deckMarks.push({ type: 'Feature', properties: { k: k2, z }, geometry: { type: 'Polygon', coordinates: [Q] } }); };
-      for (const k2 in MW) for (const l of MW[k2]) { const P = l.map(T.to); for (let i = 1; i < P.length; i++) { const A = P[i - 1], B = P[i], n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 4));
-        for (let j = 0; j < n; j++) strip([A[0] + (B[0] - A[0]) * j / n, A[1] + (B[1] - A[1]) * j / n], [A[0] + (B[0] - A[0]) * (j + 1) / n, A[1] + (B[1] - A[1]) * (j + 1) / n], k2); } }
-      for (const pg of PO) { const P = pg[0].map(T.to), cx = P.reduce((q, p) => q + p[0], 0) / P.length, cy = P.reduce((q, p) => q + p[1], 0) / P.length; deckMarks.push({ type: 'Feature', properties: { k: 'w', z: zXY(cx, cy) }, geometry: { type: 'Polygon', coordinates: pg } }); }
+      // a line raised by z0 at its start and z1 at its end (line-z-offset follows line-progress), cut where the profile bends
+      const raised = (P, props, out) => { for (let i = 1; i < P.length; i++) { const A = P[i - 1], B = P[i], n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / 12));
+        for (let j = 0; j < n; j++) { const a = [A[0] + (B[0] - A[0]) * j / n, A[1] + (B[1] - A[1]) * j / n], b = [A[0] + (B[0] - A[0]) * (j + 1) / n, A[1] + (B[1] - A[1]) * (j + 1) / n], z0 = zXY(...a), z1 = zXY(...b);
+          if (Math.max(z0, z1) < .3) continue; out.push({ type: 'Feature', properties: { ...props, z0, z1 }, geometry: { type: 'LineString', coordinates: [T.back(a), T.back(b)] } }); } } };
+      const C = []; for (let x = 0; x < r.len; x += 6) C.push(pos(x, 0)); C.push(pos(r.len, 0));
+      raised(C, { w: r.w }, decks);
+      for (const k2 in MW) for (const l of MW[k2]) raised(l.map(T.to), { k: k2 }, deckMarks);
+      for (const pg of PO) { const P = pg[0].map(T.to), cx = P.reduce((q, p) => q + p[0], 0) / P.length, cy = P.reduce((q, p) => q + p[1], 0) / P.length; deckBits.push({ type: 'Feature', properties: { z: zXY(cx, cy) }, geometry: { type: 'Polygon', coordinates: pg } }); }
       continue; }
     for (const k in MW) { const M = MW[k].filter(l => l.length > 1); if (M.length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: M } }); }
     if (PO.length) fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } });
@@ -517,7 +516,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
 
   const surface = snap ? [] : S0.map(o => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: o.ll.map(q => [...q, q[0]]) } }));
   const fc = features => ({ type: 'FeatureCollection', features });
-  return { lines: fc(lines), fills: fc(fills), surface: fc(surface), walks: fc(walks), bays: fc(bayFill), decks: fc(decks), deckMarks: fc(deckMarks), objs: fc(objs), lens: fc(lens), stats: { bays: nBay, signals: nSig, lamps: nLamp, signs: nSign, walks: nWalk, roads: R.length, city: R.filter(r => r.city).length, shapes: S0.length, red: CL.r.length, yellow: CL.yl.length, kerb: nKerb, real: R.reduce((q, r) => q + r.cw.filter(c => c.real).length, 0), arrows: nArrow, stops: nStop, crosswalks: nCw } };
+  return { lines: fc(lines), fills: fc(fills), surface: fc(surface), walks: fc(walks), bays: fc(bayFill), decks: fc(decks), deckMarks: fc(deckMarks), deckBits: fc(deckBits), objs: fc(objs), lens: fc(lens), stats: { bays: nBay, signals: nSig, lamps: nLamp, signs: nSign, walks: nWalk, roads: R.length, city: R.filter(r => r.city).length, shapes: S0.length, red: CL.r.length, yellow: CL.yl.length, kerb: nKerb, real: R.reduce((q, r) => q + r.cw.filter(c => c.real).length, 0), arrows: nArrow, stops: nStop, crosswalks: nCw } };
 }
 
 // 指向線 as polygons: u along travel (0 = tail), v to the left
@@ -564,13 +563,20 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   add({ id: 'rm-walks', type: 'fill', source: 'rm-walks', paint: { 'fill-color': '#3f9b6b', 'fill-emissive-strength': .3 } });
   add({ id: 'rm-fills', type: 'fill', source: 'rm-fills', paint: { 'fill-color': WHITE, 'fill-emissive-strength': glow } });
   map.addSource('rm-bays', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
-  // Decks are thin slabs. On terrain Mapbox gives a 'flat' extrusion a roof at least 2 m above the ground
+  // Thin raised pieces. On terrain Mapbox gives a 'flat' extrusion a roof at least 2 m above the ground
   // (fill_extrusion shader: max(c_ele + height, ele + base + 2.0)), which turned them into walls; 'terrain' follows the ground.
   const LOW = { 'fill-extrusion-height-alignment': 'terrain', 'fill-extrusion-base-alignment': 'terrain' };
-  // 高架 decks float at their height: a 80 cm slab in the road colour, markings 3 cm proud of it
-  for (const k of ['rm-decks', 'rm-deckmarks']) map.addSource(k, { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .02, buffer: 8 });
-  add({ id: 'rm-decks', type: 'fill-extrusion', source: 'rm-decks', minzoom: MIN_ZOOM, paint: { 'fill-extrusion-color': color(), 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'z'], 'fill-extrusion-emissive-strength': .3, ...LOW } });
-  add({ id: 'rm-deckmarks', type: 'fill-extrusion', source: 'rm-deckmarks', minzoom: MIN_ZOOM, paint: { 'fill-extrusion-color': ['match', ['get', 'k'], ['y', 'yl', 'pky'], YELLOW, 'r', RED, WHITE], 'fill-extrusion-base': ['get', 'z'], 'fill-extrusion-height': ['+', ['get', 'z'], .03], 'fill-extrusion-emissive-strength': glow, ...LOW } });
+  // 高架: the deck is a ribbon raised along its profile (line-z-offset over line-progress, width in metres), with a darker,
+  // wider ribbon 80 cm under it for its edge; lines on the deck the same way; arrows and stop lines as 3 cm pieces
+  const zLine = d = ['+', d, ['interpolate', ['linear'], ['line-progress'], 0, ['get', 'z0'], 1, ['get', 'z1']]];
+  const raisedL = d => ({ 'line-elevation-reference': 'ground', 'line-z-offset': zLine(d), 'line-width-unit': 'meters', 'line-cap': 'round', 'line-join': 'round' });
+  for (const k of ['rm-decks', 'rm-deckmarks']) map.addSource(k, { type: 'geojson', data: EMPTY, lineMetrics: true, maxzoom: 18, tolerance: .02, buffer: 8 });
+  map.addSource('rm-deckbits', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .02, buffer: 8 });
+  add({ id: 'rm-deckside', type: 'line', source: 'rm-decks', minzoom: MIN_ZOOM, layout: raisedL(-.8), paint: { 'line-color': '#3e4246', 'line-width': ['+', ['get', 'w'], .6], 'line-emissive-strength': .2 } });
+  add({ id: 'rm-decks', type: 'line', source: 'rm-decks', minzoom: MIN_ZOOM, layout: raisedL(0), paint: { 'line-color': color(), 'line-width': ['get', 'w'], 'line-emissive-strength': .3 } });
+  add({ id: 'rm-deckmarks', type: 'line', source: 'rm-deckmarks', minzoom: MIN_ZOOM, layout: raisedL(.03), paint: { 'line-color': ['match', ['get', 'k'], ['y', 'yl', 'pky'], YELLOW, 'r', RED, WHITE],
+    'line-width': ['match', ['get', 'k'], 'e', RULE.edge, ['r', 'yl'], RULE.curb, RULE.line], 'line-emissive-strength': glow } });
+  add({ id: 'rm-deckbits', type: 'fill-extrusion', source: 'rm-deckbits', minzoom: MIN_ZOOM, paint: { 'fill-extrusion-color': WHITE, 'fill-extrusion-base': ['get', 'z'], 'fill-extrusion-height': ['+', ['get', 'z'], .03], 'fill-extrusion-emissive-strength': glow, ...LOW } });
   add({ id: 'rm-bays', type: 'fill', source: 'rm-bays', paint: { 'fill-color': '#2a62b8', 'fill-opacity': .85, 'fill-emissive-strength': .3 } });   // 身心障礙專用停車位
   for (const [k, col, w] of [['r', RED, RULE.curb], ['yl', YELLOW, RULE.curb], ['w', WHITE, RULE.line], ['e', WHITE, RULE.edge], ['y', YELLOW, RULE.line], ['pk', WHITE, RULE.bay], ['pky', YELLOW, RULE.bay]])
     add({ id: 'rm-' + k, type: 'line', source: 'rm-lines', filter: ['==', ['get', 'k'], k], paint: { 'line-color': col, 'line-width': metres(w, k === 'r' || k === 'yl' ? 2 : .7), 'line-emissive-strength': k === 'r' ? .9 : glow } });
@@ -612,13 +618,13 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
     return out; };
 
   let built = null, timer = 0, active = null, shown = false, tint = '', nCity = 0; const widths = new Map();
-  const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-decks', 'rm-deckmarks', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
+  const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-deckside', 'rm-decks', 'rm-deckmarks', 'rm-deckbits', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
   function build() {
     timer = 0; show(on());
     const z = map.getZoom(), act = active && z >= MIN_ZOOM;
     if (shown === !act) own(!act); shown = act; peds(act);
     if (!act) { built = null; return; }
-    const col = color(); if (col !== tint) { tint = col; map.setPaintProperty('rm-surface', 'fill-color', col); map.setPaintProperty('rm-decks', 'fill-extrusion-color', col); }
+    const col = color(); if (col !== tint) { tint = col; map.setPaintProperty('rm-surface', 'fill-color', col); map.setPaintProperty('rm-decks', 'line-color', col); }
     const c = map.getCenter(), ctr = [c.lng, c.lat], radius = z > 17.5 ? 600 : 1000;
     let roads = map.querySourceFeatures('rm-road', { sourceLayer: 'road' }), points = map.querySourceFeatures('rm-road', { sourceLayer: 'structure' });
     // Only full-detail tiles; far tiles under a tilted camera hold simplified copies of the same roads
@@ -629,7 +635,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
     const t = performance.now(), M = buildMarks({ roads, points: points.concat(roads.filter(f => f.geometry.type === 'Point')), osm: O, city, fit, cache: widths, center: ctr, zoom: Math.min(22, z), radius });
     map.getSource('rm-lines').setData(M.lines); map.getSource('rm-fills').setData(M.fills); map.getSource('rm-surface').setData(M.surface); map.getSource('rm-walks').setData(M.walks);
     for (const f of M.objs.features) model(f.properties.m);
-    map.getSource('rm-bays').setData(M.bays); map.getSource('rm-decks').setData(M.decks); map.getSource('rm-deckmarks').setData(M.deckMarks); map.getSource('rm-obj').setData(M.objs); map.getSource('rm-lens').setData(M.lens); lit = '';
+    map.getSource('rm-bays').setData(M.bays); map.getSource('rm-decks').setData(M.decks); map.getSource('rm-deckmarks').setData(M.deckMarks); map.getSource('rm-deckbits').setData(M.deckBits); map.getSource('rm-obj').setData(M.objs); map.getSource('rm-lens').setData(M.lens); lit = '';
     built = { c: ctr, z, n, o: O.length, stats: M.stats, ms: performance.now() - t }; if (debug) debug(built);
   }
   // Trailing throttle: keeps up during a follow-camera ride without rebuilding every frame
