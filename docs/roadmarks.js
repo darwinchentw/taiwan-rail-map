@@ -398,7 +398,34 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     if (o.kind < 2) { const w = RULE.bars.w, g = o.kind ? .8 : .4, W = o.n1 - o.n0, k = Math.max(1, Math.floor((W + g) / (w + g))), s0 = o.n0 + (W - k * w - (k - 1) * g) / 2; for (let i = 0; i < k; i++) put(band(o.L, o.n, s0 + i * (w + g), s0 + i * (w + g) + w)); }
     else { const c = Math.SQRT1_2, d = [(o.u[0] + o.n[0]) * c, (o.u[1] + o.n[1]) * c], pd = o.L.map(q => q[0] * d[0] + q[1] * d[1]), p1 = Math.max(...pd), Z = RULE.zebra; for (let v = Math.min(...pd); v < p1; v += Z.w + Z.gap) put(band(o.L, d, v, v + Z.w)); put(band(o.L, o.u, o.u0, o.u0 + Z.line)); put(band(o.L, o.u, o.u1 - Z.line, o.u1)); }
     if (PO.length) { fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); nCw++; } }
-  if (!snap) for (const k of ['r', 'yl']) if (CL[k].length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: CL[k] } });
+  // 'survey' fit: red and yellow lines move to the edge of the driving surface: 30 cm in from the kerb (or an alley's side), or,
+  // where a painted walkway runs along the kerb, right against its road side. Lines nowhere near an edge stay where they are.
+  if (!snap) {
+    const EG = new Grid(20), WG = new Grid(20);
+    for (const o of S0) { if (!close(o.L[0], 40)) continue;
+      for (const L of o.L) for (let i = 0; i < L.length; i++) { const a = L[i], b = L[(i + 1) % L.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < .2) continue;
+        const ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, p1 = paved(mx - uy * .3, my + ux * .3), p2 = paved(mx + uy * .3, my - ux * .3);
+        if (p1 === p2) continue; const sg = p1 ? 1 : -1;                                        // (ix, iy): into the road
+        EG.add(a[0], a[1], b[0], b[1], { x0: a[0], y0: a[1], ux, uy, l, ix: -uy * sg, iy: ux * sg }); } }
+    for (const o of WK) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of o.L) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } o.bb = [x0, y0, x1, y1]; WG.add(x0, y0, x1, y1, o); }
+    const inWalk = (x, y) => { for (const o of WG.near(x, y, 0)) if (x >= o.bb[0] && x <= o.bb[2] && y >= o.bb[1] && y <= o.bb[3] && inRing(o.L, x, y)) return true; return false; };
+    const edgeNear = (x, y, r0, dir) => { let best = null;
+      for (const e of EG.near(x, y, r0)) { if (dir && Math.abs(e.ux * dir[0] + e.uy * dir[1]) < .85) continue; const t = Math.max(0, Math.min(e.l, (x - e.x0) * e.ux + (y - e.y0) * e.uy)), qx = e.x0 + e.ux * t, qy = e.y0 + e.uy * t, d = Math.hypot(qx - x, qy - y);
+        if (d <= r0 && (!best || d < best.d)) best = { d, qx, qy, e }; }
+      return best; };
+    // how far a painted walkway reaches in from the kerb here (0 if there is none)
+    const walkFrom = (qx, qy, ix, iy) => { if (!inWalk(qx + ix * .3, qy + iy * .3)) return 0; let k = .3; while (k < 4 && inWalk(qx + ix * (k + .1), qy + iy * (k + .1))) k += .1; return k; };
+    for (const k of ['r', 'yl']) { const out = [];
+      for (const l of CL[k]) { const P = l.map(T.to); let cur = [], prev = null;
+        const flush = () => { if (cur.length > 1) out.push(cur.map(T.back)); cur = []; };
+        for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [bx, by] = P[i], L = Math.hypot(bx - ax, by - ay); if (L < .01) continue; const n = Math.max(1, Math.ceil(L)), dir = [(bx - ax) / L, (by - ay) / L];
+          for (let j = i === 1 ? 0 : 1; j <= n; j++) { const x = ax + (bx - ax) * j / n, y = ay + (by - ay) * j / n, m = edgeNear(x, y, 8, dir); let q = [x, y];
+            if (m) { const { ix, iy } = m.e, ww = walkFrom(m.qx, m.qy, ix, iy), o = ww ? ww + RULE.curb : RULE.curbIn; q = [m.qx + ix * o, m.qy + iy * o]; }
+            if (prev && Math.hypot(q[0] - prev[0], q[1] - prev[1]) > 3) flush();               // jumped to another kerb
+            cur.push(q); prev = q; } }
+        flush(); }
+      if (out.length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: out } }); }
+  }
   // ---- street furniture (3D models) ----
   const objs = [], lens = [], obj = (m, xy, rot, sc = 1, e = 0) => objs.push({ type: 'Feature', properties: { m, rot: [0, 0, Math.round(rot * 10) / 10], sc: typeof sc === 'number' ? [sc, sc, sc] : sc, e }, geometry: { type: 'Point', coordinates: T.back(xy) } });
   // Where a thing beside a road stands: on its kerb in 'mapbox' fit, where it was surveyed in 'survey' fit
