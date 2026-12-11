@@ -568,7 +568,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   const LOW = { 'fill-extrusion-height-alignment': 'terrain', 'fill-extrusion-base-alignment': 'terrain' };
   // 高架: the deck is a ribbon raised along its profile (line-z-offset over line-progress, width in metres), with a darker,
   // wider ribbon 80 cm under it for its edge; lines on the deck the same way; arrows and stop lines as 3 cm pieces
-  const zLine = d = ['+', d, ['interpolate', ['linear'], ['line-progress'], 0, ['get', 'z0'], 1, ['get', 'z1']]];
+  const zLine = d => ['+', d, ['interpolate', ['linear'], ['line-progress'], 0, ['get', 'z0'], 1, ['get', 'z1']]];
   // pieces join with round caps; the piece that lands on the street ends square
   const raisedL = (d, cap = 'round') => ({ 'line-elevation-reference': 'ground', 'line-z-offset': zLine(d), 'line-width-unit': 'meters', 'line-cap': cap, 'line-join': 'round' });
   for (const k of ['rm-decks', 'rm-deckmarks']) map.addSource(k, { type: 'geojson', data: EMPTY, lineMetrics: true, maxzoom: 18, tolerance: .02, buffer: 8 });
