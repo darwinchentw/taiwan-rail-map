@@ -4,7 +4,8 @@
 //   Lane counts and turn arrows: OpenStreetMap, from data/roads
 //   Taipei City: real crosswalks and red/yellow lines, from data/taipei (scripts/build-taipei.py). fit 'survey' (the default on the
 //   map) keeps everything where the city surveyed it, widens each road to its surveyed carriageway (roads over 8 m), draws that
-//   surface, its sidewalks, centre medians and a 15 cm kerb; narrower lanes keep Mapbox's width. fit 'mapbox' moves the city's marks onto Mapbox's roads
+//   surface, its sidewalks, centre medians and a 15 cm kerb; lanes and alleys under 8 m take their width from the 銑鋪區塊
+//   blocks, without kerbs. fit 'mapbox' moves the city's marks onto Mapbox's roads
 //   Taipei City street furniture, from the same tiles: parking bays (停管處), signalled junctions, street lamps and traffic
 //   signs (交工處, 公燈處). Bays are redrawn at the road edge like the red/yellow lines and win over the lines they cross;
 //   lamps and signs stand on the kerb of the road they belong to; signal poles are placed from the junction's roads.
@@ -108,7 +109,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   const WK = [], S0 = [], XW = [], CL = { r: [], yl: [] }, sGrid = new Grid(), xGrid = new Grid();
   const close = (P, m) => P.some(([x, y]) => Math.hypot(x, y) < radius + m);
   for (const t of city) {
-    for (const rings of t.s) { const L = rings.map(q => q.map(T.to)); if (!close(L[0], 60)) continue; const o = { ll: rings, L }; S0.push(o);
+    for (const [rings, alley] of [...t.s.map(q => [q, false]), ...(t.a || []).map(q => [q, true])]) { const L = rings.map(q => q.map(T.to)); if (!close(L[0], 60)) continue; const o = { ll: rings, L, alley }; S0.push(o);
       let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const [x, y] of L[0]) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); } o.bb = [a, b, c, d]; sGrid.add(a, b, c, d, o); }
     for (const [kind, ang, ring] of t.c) { const L = ring.map(T.to); if (!close(L, 0) || L.length < 3) continue;
       const th = ang / 10 * Math.PI / 180, u = [Math.cos(th), Math.sin(th)], n = [-u[1], u[0]], pu = L.map(q => q[0] * u[0] + q[1] * u[1]), pn = L.map(q => q[0] * n[0] + q[1] * n[1]);
@@ -423,7 +424,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   // 路緣石: a 15 cm kerb along the outline of the surveyed carriageway. An edge between two pieces of road has pavement on
   // both sides and gets none; nor does the mouth of a lane too narrow for the survey, where a Mapbox road runs out across it.
   const kerbs = [];
-  if (!snap) for (const o of S0) { if (!close(o.L[0], 30)) continue;
+  if (!snap) for (const o of S0) { if (o.alley || !close(o.L[0], 30)) continue;            // lanes and alleys have gutters, not kerbs
     for (const L of o.L) for (let i = 0; i < L.length; i++) { const a = L[i], b = L[(i + 1) % L.length], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < .3) continue;
       const ux = dx / l, uy = dy / l, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, p1 = paved(mx - uy * .3, my + ux * .3), p2 = paved(mx + uy * .3, my - ux * .3);
       if (p1 === p2) continue; const sg = p1 ? -1 : 1, nx = -uy * sg, ny = ux * sg;        // (nx, ny): out of the road
@@ -459,7 +460,7 @@ export function arrow(kinds) {
 export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, y = 0, i0 = 0) => { const o = []; for (let i = i0; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; o.push([x / K, y / K]); } return o; };
     // chained items: each one's position is a delta from the previous one's, starting at the tile's corner
     const [tx, ty] = key.split('_').map(Number), chain = (A, n, f) => { let x = Math.round(tx * idx.tile * K), y = Math.round(ty * idx.tile * K); return (A || []).map(it => { x += it[n]; y += it[n + 1]; return f(it, [x / K, y / K], x, y); }); };
-    return { s: (t.s || []).map(p => p.map(e => pts(e))), k: (t.k || []).map(p => p.map(e => pts(e))), md: (t.md || []).map(([w, e]) => [w, pts(e)]), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
+    return { s: (t.s || []).map(p => p.map(e => pts(e))), a: (t.a || []).map(p => p.map(e => pts(e))), k: (t.k || []).map(p => p.map(e => pts(e))), md: (t.md || []).map(([w, e]) => [w, pts(e)]), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
       p: chain(t.p, 1, (it, ll, x, y) => it[0] < 10 ? { c: it[0], ll, ang: it[3] / 10, a: it[4] / 100, b: it[5] / 100 } : { c: it[0] - 10, ring: pts(it, x, y, 3) }),
       L: chain(t.L, 2, (it, ll) => ({ k: it[0], h: it[1] / 10, ll })), g: chain(t.g, 0, (it, ll) => ll), n: chain(t.n, 1, (it, ll) => ({ m: (idx.signs || [])[it[0]], ll })).filter(n => n.m) };
 }

@@ -5,6 +5,8 @@
   pip install pyshp pyproj shapely pillow numpy
   python3 scripts/build-taipei.py FOLDER     FOLDER holds the unpacked files (any depth):
       Road.shp         臺北市寬度超過8公尺道路GIS圖資   (工務局新建工程處)                      -> s, k, md
+      road_pave.shp    臺北市道路銑鋪區塊圖資           (工務局新建工程處): the blocks outside Road.shp,
+                       i.e. the lanes and alleys under 8 m                                          -> a
       grapline_*.shp   臺北市標線型人行道（含行穿線）   (交通管制工程處); the newest grapline_YYYYMMDDHHMM.shp wins,
                        else the separate 臺北市行穿線 files                                         -> c, w
       noparkin_*.shp   臺北市禁停紅黃線路段分布圖       (交通管制工程處)                        -> r, y
@@ -22,7 +24,7 @@ Only shapes, types and sizes are kept; the staff and petitioner names in the sou
 
 Tile format, per 0.01° tile (integers are 1e-6 degrees; "chained" means each item's first point is a delta from the
 previous item's, starting at the tile's south-west corner):
-  s [[outer ring, holes...]]   k [[outer ring, holes...]] sidewalks   md [[width cm, ring]] centre medians
+  s [[outer ring, holes...]]   a [[outer ring, holes...]] lane and alley surfaces   k [[outer ring, holes...]] sidewalks   md [[width cm, ring]] centre medians
   c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
   p [cat, dx, dy, angle*10, length cm, width cm]   chained bay centres; angle of the long side, from east, anticlockwise
     [cat + 10, dx, dy, ...]                          a bay that is not a rectangle: its corners, delta-coded on from the centre
@@ -46,7 +48,7 @@ LL = Transformer.from_crs(3826, 4326, always_xy=True).transform; XY = Transforme
 find = lambda p: sorted(glob.glob(os.path.join(SRC, '**', p), recursive=True))
 read = lambda f: [(x.shape, x.record.as_dict()) for x in shapefile.Reader(f, encoding='utf-8').iterShapeRecords()]
 geom = lambda s: shape(s.__geo_interface__).buffer(0)
-PARTS = ('s', 'k', 'md', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
+PARTS = ('s', 'a', 'k', 'md', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
 tiles = collections.defaultdict(lambda: {k: [] for k in PARTS})
 old = {}
 if os.path.exists(os.path.join(OUT, 'index.json')):           # start from what is published, part by part
@@ -129,6 +131,27 @@ if find('Road.shp'):
                     for q in (md.geoms if hasattr(md, 'geoms') else [md]):
                         if q.geom_type == 'Polygon' and q.area > 2: m = q.representative_point(); tile(m.x, m.y)['md'].append([round(wm * 100), enc(q.simplify(.08).exterior.coords[:-1])]); nm += 1
     log.append(f'{ns} road shapes, {nk} sidewalks, {nm} centre medians')
+
+# Lanes and alleys: 銑鋪區塊 (one block per stretch of carriageway, its WIDTH matches its shape) where Road.shp has no road.
+# Road.shp shapes run building line to building line; one from this run, else the published carriageways widened a little.
+if find('road_pave.shp'):
+    fresh('a'); na = 0
+    if find('Road.shp'): R8 = [geom(s) for s, _ in read(find('Road.shp')[0])]
+    else: R8 = [Polygon(unenc(p[0])).buffer(4) for t in tiles.values() for p in t['s']]
+    R8 = [g for g in R8 if not g.is_empty]; T8 = STRtree(R8)
+    for s, r in read(find('road_pave.shp')[0]):
+        if s.shapeType == 0 or len(s.points) < 3: continue
+        g = geom(s)
+        if g.is_empty or g.area < 4: continue
+        near = [R8[j] for j in T8.query(g)]
+        if near:
+            if sum(g.intersection(h).area for h in near) > .5 * g.area: continue          # Road.shp has this road
+            g = g.difference(shapely.unary_union(near))
+        g = g.buffer(-.3, join_style='mitre').buffer(.3, join_style='mitre').simplify(.1)
+        for p in (g.geoms if hasattr(g, 'geoms') else [g]):
+            if p.geom_type != 'Polygon' or p.area < 4: continue
+            m = p.representative_point(); tile(m.x, m.y)['a'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); na += 1
+    log.append(f'{na} lane and alley surfaces')
 
 # Crosswalks. 08/A8 枕木紋 40 cm gaps, 18/B8 枕木紋 80 cm gaps, 09/A9 斑馬紋; 08 and 18 run east-west, A8 and B8 north-south
 if find('grapline_*.shp'):
