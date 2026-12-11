@@ -166,6 +166,7 @@
 - 航班位置：adsb.lol（ODbL）
 - 底圖、實際軌道、隧道／橋樑：OpenFreeMap、OpenStreetMap © OpenStreetMap contributors（ODbL）
 - 橋樑與隧道結構：內政部國土測繪中心（政府資料開放授權條款－第 1 版）
+- 臺北市道路、行人穿越道、紅黃線、路邊停車格、號誌路口、路燈、交通標誌：臺北市政府（政府資料開放授權條款－第 1 版）
 - 地形：Mapterhorn
 
 ---
@@ -348,7 +349,7 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 - Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
-- Taipei City roads, crosswalks and red/yellow lines: Taipei City Government (Open Government Data License, version 1.0)
+- Taipei City roads, crosswalks, red/yellow lines, roadside parking bays, signalled junctions, street lamps and traffic signs: Taipei City Government (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn
 
 ---

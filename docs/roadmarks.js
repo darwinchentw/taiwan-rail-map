@@ -4,6 +4,10 @@
 //   Lane counts and turn arrows: OpenStreetMap, from data/roads
 //   Taipei City: real crosswalks and red/yellow lines, from data/taipei (scripts/build-taipei.py). fit 'mapbox' moves them onto
 //   Mapbox's roads; fit 'survey' keeps their surveyed positions and adds the surveyed road surface
+//   Taipei City street furniture, from the same tiles: parking bays (停管處), signalled junctions, street lamps and traffic
+//   signs (交工處, 公燈處). Bays are redrawn at the road edge like the red/yellow lines and win over the lines they cross;
+//   lamps and signs stand on the kerb of the road they belong to; signal poles are placed from the junction's roads.
+//   3D models: docs/models/taipei (scripts/furniture_models.py), facing north at rotation 0
 //   Shapes: 道路交通標誌標線號誌設置規則
 // They are normal map layers in the `middle` slot, so Mapbox drapes them on the same surface as its roads.
 
@@ -16,8 +20,11 @@ export const RULE = {
   zebra: { len: 4, line: .1, w: .4, gap: .4 }, // 第186條 斑馬紋：兩平行線間距3至8公尺、線寬10公分，斜紋40公分、間隔40公分、45度
   curb: .10, curbIn: .30,                             // 第168、169條 禁止停車線（黃）、禁止臨時停車線（紅）：線寬10公分，距路面邊緣30公分
   noChange: 30,
-  arrow: { len: 5, w: .2, head: 1.2, headW: .75, r: .8, tip: 4, again: 30 } // 第188條 指向線
+  arrow: { len: 5, w: .2, head: 1.2, headW: .75, r: .8, tip: 4, again: 30 }, // 第188條 指向線
+  bay: .10, bayIn: .25,                  // 第191條 停車位標線：白色（卸貨、計程車黃色），線寬10公分；靠路面邊緣
+  kerbOut: .45                           // 標誌、燈桿、號誌桿立於路面邊緣外約45公分
 };
+const bearing = (x, y) => (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
 const MIN_ZOOM = 15.5;
 
 // Basemap road width in pixels (Mapbox Standard layers roads / bridge-roads / bridge-motorway-trunk-2)
@@ -77,8 +84,9 @@ const swapDir = a => a && { lf: a.lb, lb: a.lf, tf: a.tb, tb: a.tf, nopass: a.no
 
 /**
  * roads/points: GeoJSON-like features from Mapbox; osm: list of {co:[[lng,lat]], one, lf, lb, tf, tb, nopass}
- * city: list of Taipei tiles { s: [[outer, ...holes]], c: [[kind, bar angle, ring]], r: [line], y: [line] } in lng/lat, or empty
- * Returns GeoJSON { lines, fills, surface } in lng/lat.
+ * city: list of Taipei tiles { s: [[outer, ...holes]], c: [[kind, bar angle, ring]], r: [line], y: [line], w: [[width, ring]],
+ *   p: [{ c: cat, ll, ang, a, b } or { c, ring }], L: [{ k, h, ll }], g: [ll], n: [{ m, ll }] } in lng/lat, or empty
+ * Returns GeoJSON { lines, fills, surface, walks, bays, objs, lens } in lng/lat.
  */
 export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cache = null, center, zoom, radius }) {
   const snap = fit !== 'survey', T = local(center[0], center[1]), mpp = metresPerPx(center[1], zoom), R = [], seen = new Set();
@@ -130,6 +138,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   const sig = [], cw = [], pt = new Set();
   for (const f of points) { if (f.geometry.type !== 'Point') continue; const c = f.properties.class; if (c !== 'crosswalk' && c !== 'traffic_signals') continue;
     const k = c + f.geometry.coordinates; if (pt.has(k)) continue; pt.add(k); const q = T.to(f.geometry.coordinates); if (Math.hypot(q[0], q[1]) < radius + 60) (c === 'crosswalk' ? cw : sig).push(q); }
+  const JN = []; for (const t of city) for (const ll of t.g || []) { const q = T.to(ll); if (Math.hypot(q[0], q[1]) < radius + 60) { sig.push(q); JN.push(q); } }
   const sigGrid = new Grid(); for (const q of sig) sigGrid.add(q[0], q[1], q[0], q[1], q);
   const signal = (x, y, r) => { for (const q of sigGrid.near(x, y, r)) if (Math.hypot(q[0] - x, q[1] - y) <= r) return true; return false; };
 
@@ -158,7 +167,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         const s = a.cum[i - 1] + Math.max(0, Math.min(l, u)), k = Math.round(s) + '|' + R.indexOf(b); if (tested.has(k)) continue; tested.add(k);
         const px = x0 + dx * u, py = y0 + dy * u, sg = signal(px, py, 22);
         if (b.gr === 4 && a.gr !== 4 && !sg) continue;            // an unsignalled lane doesn't break the main road's lines
-        const cs = Math.sqrt(1 - sn * sn), half = Math.min(25, b.w / 2 / sn + cs / sn * a.w / 2) + .3;
+        const cs = Math.sqrt(Math.max(0, 1 - sn * sn)), half = Math.min(25, b.w / 2 / sn + cs / sn * a.w / 2) + .3;
         a.cuts.push([s - half, s + half, sg]);
       }
     }
@@ -190,7 +199,22 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       r.cw.push({ s: S.s + t, kind: o.kind, hb: snap ? hb : (o.u1 - o.u0) / 2, real: true, sig: o.sig, ladder: o.kind < 2 }); } }
 
   // Red and yellow lines: find the road each stretch runs along and which side it is on, to redraw it at that road's edge
-  for (const r of R) r.kerb = { r: [[], []], yl: [[], []], w: [[], []], ww: [[0, 0], [0, 0]] };
+  for (const r of R) { r.kerb = { r: [[], []], yl: [[], []], w: [[], []], ww: [[0, 0], [0, 0]] }; r.bays = [[], []]; }
+  // Parking bays in local metres
+  const BAY = [];
+  for (const t of city) for (const b of t.p || []) { let L;
+    if (b.ring) L = b.ring.map(T.to);
+    else { const [x, y] = T.to(b.ll), h = b.ang * Math.PI / 180, u = [Math.cos(h) * b.a / 2, Math.sin(h) * b.a / 2], v = [-Math.sin(h) * b.b / 2, Math.cos(h) * b.b / 2];
+      L = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + i * u[0] + j * v[0], y + i * u[1] + j * v[1]]); }
+    const x = L.reduce((q, p) => q + p[0], 0) / L.length, y = L.reduce((q, p) => q + p[1], 0) / L.length; if (Math.hypot(x, y) < radius) BAY.push({ c: b.c, L, x, y }); }
+  // The road a point stands beside: nearest same-level stretch, side streets weighed as nearer (as for red/yellow lines)
+  const beside = (x, y, r0 = 22, lv = 0) => { let best = null;
+    for (const S of grid.near(x, y, r0)) { if (S.r.lv !== lv) continue; const p = project(S, x, y); if (p.d > r0 || p.f <= 0 || p.f >= 1) continue; const v = Math.max(0, p.d - S.r.w / 2) + p.d / (S.r.gr === 4 ? 6 : 12); if (!best || v < best.v) best = { v, S, s: p.s, d: (x - S.x0) * -S.dy + (y - S.y0) * S.dx }; }
+    return best && !(best.S.r.gr === 4 && best.v > 9) ? best : null; };
+  const looseBays = [];
+  if (snap) for (const b of BAY) { const m = beside(b.x, b.y); if (!m) { looseBays.push(b); continue; } const S = m.S, sd = m.d > 0 ? 0 : 1;
+    S.r.bays[sd].push({ c: b.c, Q: b.L.map(([x, y]) => [S.s + (x - S.x0) * S.dx + (y - S.y0) * S.dy, Math.abs((x - S.x0) * -S.dy + (y - S.y0) * S.dx)]) }); }
+  else looseBays.push(...BAY);
   const loose = [];                          // painted walkways with no Mapbox road beside them stay where they were surveyed
   const runs = []; for (const k of ['r', 'yl']) for (const l of CL[k]) runs.push({ k, L: l.map(T.to) });
   for (const o of WK) runs.push({ k: 'w', L: [...o.L, o.L[0]], o });
@@ -222,11 +246,16 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       q.l = A && A.lf && (r.one || A.lb) ? A : null; }
     return out; };
 
-  const lines = [], fills = [], walks = [];
+  const lines = [], fills = [], walks = [], bayFill = [];
+  const ringLL = L => { const q = L.map(T.back); q.push(q[0]); return q; };
+  const LB = { pk: [], pky: [] };              // bays drawn where they were surveyed
+  for (const b of looseBays) { LB[b.c === 2 ? 'pky' : 'pk'].push(ringLL(b.L)); if (b.c === 3) bayFill.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ringLL(b.L)] } }); }
+  for (const k in LB) if (LB[k].length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: LB[k] } });
+  let nBay = looseBays.length;
   for (const o of loose) walks.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...o.ring, o.ring[0]]] } });
   let nWalk = loose.length, nKerb = 0, nArrow = 0, nStop = 0, nCw = 0;
   for (const r of R) {
-    const H = r.w / 2, MW = { w: [], e: [], y: [], r: [], yl: [] }, PO = [];
+    const H = r.w / 2, MW = { w: [], e: [], y: [], r: [], yl: [], pk: [], pky: [] }, PO = [], BZ = [[], []];
     const c0 = r.c0 || 0, pos = (s, o) => off(r, s, o + c0), keep = (s, o) => { const [x, y] = pos(s, o); return owns(r, x, y); };
     const long = (kind, a, b, o) => { // one solid piece, split so the parts under a bridge or on another road's surface are dropped
       a = Math.max(0, a); b = Math.min(r.len, b); if (b - a < .1) return;
@@ -255,8 +284,22 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       for (const [a, b] of wk) { const A = Math.max(0, a), E = Math.min(r.len, b), n = Math.max(1, Math.ceil((E - A) / 4)); for (let i = 0; i < n; i++) { const p = A + (E - A) * i / n, q = A + (E - A) * (i + 1) / n; if (!keep((p + q) / 2, dir * (H - ww / 2))) continue; const Q = [pos(p, dir * H), pos(q, dir * H), pos(q, dir * (H - ww)), pos(p, dir * (H - ww))].map(T.back); if (!sd) Q.reverse(); Q.push(Q[0]); walks.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Q] } }); } nWalk++; }
       solid('e', wk, dir * (H - ww - RULE.edge / 2));
       const inner = dir * (H - ww - RULE.edge - .15);
-      for (const [k, L] of [['r', red], ['yl', yel]]) { solid(k, cut(L, wk), o); for (const [a, b] of wk) solid(k, clip(L, a, b), inner); }
-      kb[sd] = [...red, ...yel, ...wk]; nKerb += red.length + yel.length; }
+      // 停車格: moved out to this road's edge (inside a painted walkway where there is one), keeping its shape and angle
+      const bz = [];
+      for (const b of r.bays[sd]) { let s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9; for (const [s, d] of b.Q) { s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d); }
+        if (s1 < 0 || s0 > r.len) continue;
+        const inWalk = wk.some(([a, c]) => s1 > a && s0 < c), edge = H - (inWalk ? ww + RULE.edge + .1 : RULE.bayIn), sh = edge - d1;
+        const Q = b.Q.map(([s, d]) => [Math.max(0, Math.min(r.len, s)), dir * Math.max(.3, d + sh)]);
+        if (!keep((s0 + s1) / 2, dir * Math.max(.3, (d0 + d1) / 2 + sh))) continue;
+        const ring = Q.map(([s, o]) => T.back(pos(s, o))); ring.push(ring[0]); MW[b.c === 2 ? 'pky' : 'pk'].push(ring);
+        if (b.c === 3) bayFill.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [sd ? ring.slice().reverse() : ring] } });
+        bz.push([s0 - .1, s1 + .1, Math.max(.3, d0 + sh)]); nBay++; }
+      BZ[sd] = bz; const bayR = merge(bz.map(([a, b]) => [a, b]));
+      for (const [k, L] of [['r', cut(red, bayR)], ['yl', cut(yel, bayR)]]) { solid(k, cut(L, wk), o); for (const [a, b] of wk) solid(k, clip(L, a, b), inner); }
+      kb[sd] = [...red, ...yel, ...wk, ...bayR]; nKerb += red.length + yel.length; }
+    // Lines that would run through a bay stop at it
+    const bayCut = (RR, o) => { const z = BZ[o > 0 ? 0 : 1].filter(([, , d]) => Math.abs(o) > d - .25); return z.length ? cut(RR, z.map(([a, b]) => [a, b])) : RR; };
+    const inBay = (o, a, b) => BZ[o > 0 ? 0 : 1].some(([x, y, d]) => Math.abs(o) > d - 1.5 && x < Math.max(a, b) && y > Math.min(a, b));
 
     if (r.paint) {
       // Where each direction stops: before the crosswalk on its side of a signalled junction, else 1 m before the junction
@@ -276,14 +319,14 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         // 路面邊線
         if (!r.city) { const eb = cut([[run.a, run.b]], r.zones.map(([a, b]) => [a, b])); solid('e', cut(eb, kb[1]), lo - RULE.edge / 2); solid('e', cut(eb, kb[0]), hi + RULE.edge / 2); }
         // 行車分向線／分向限制線
-        if (lb && known) { const g = (RULE.line + RULE.dbl) / 2; if (lf >= 2 || lb >= 2 || nopass) { solid('y', base, yc - g); solid('y', base, yc + g); } else dashed('y', base, yc); }
+        if (lb && known) { const g = (RULE.line + RULE.dbl) / 2; if (lf >= 2 || lb >= 2 || nopass) { solid('y', bayCut(base, yc - g), yc - g); solid('y', bayCut(base, yc + g), yc + g); } else dashed('y', bayCut(base, yc), yc); }
         for (const d of lb ? [1, -1] : [1]) {
           const m = d > 0 ? lf : lb, turn = d > 0 ? tf : tb, mine = stops.filter(t => t.d === d);
           let RR = cut(base, mine.map(t => d > 0 ? [t.s, Math.max(t.s, t.to)] : [Math.min(t.s, t.to), t.s]));
           const Z = m > 1 ? mine.map(t => d > 0 ? [t.s - RULE.noChange, t.s] : [t.s, t.s + RULE.noChange]) : [];
           for (let i = 1; i < m; i++) { const o = d > 0 ? lo + i * L : yc + i * L;
-            dashed('w', cut(RR, Z), o);                                                         // 車道線
-            const g = (RULE.line + RULE.dbl) / 2; for (const z of Z) { const c = clip(RR, z[0], z[1]); solid('w', c, o - g); solid('w', c, o + g); } } // 禁止變換車道線
+            dashed('w', bayCut(cut(RR, Z), o), o);                                              // 車道線
+            const g = (RULE.line + RULE.dbl) / 2; for (const z of Z) { const c = bayCut(clip(RR, z[0], z[1]), o); solid('w', c, o - g); solid('w', c, o + g); } } // 禁止變換車道線
           for (const t of mine) { if (t.s < run.a || t.s > run.b) continue;
             const [a, b] = d > 0 ? [t.s - RULE.stop, t.s] : [t.s, t.s + RULE.stop], e0 = r.city ? -full / 2 : lo, e1 = r.city ? full / 2 : hi, [o0, o1] = !lb ? [e0, e1] : d > 0 ? [e0, yc - .2] : [yc + .2, e1], k = Math.max(1, Math.round((o1 - o0) / 1.2)), n0 = PO.length;
             for (let i = 0; i < k; i++) box(a, b, o0 + (o1 - o0) * i / k, o0 + (o1 - o0) * (i + 1) / k);   // 停止線
@@ -292,7 +335,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
             sp.forEach((v, j) => { const K = new Set(v.split(';').map(x => TURNK[x]).filter(Boolean)); if (!K.size) return; // 指向線
               const o = !lb ? hi - (j + .5) * L : d > 0 ? yc - (j + .5) * L : yc + (j + .5) * L, A = RULE.arrow, q = Math.min(1, L / 2.6);
               for (const back of [A.tip, A.tip + A.again]) { const tip = t.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
-                if (cross.some(([x, y]) => Math.max(x, Math.min(tip, tail)) < Math.min(y, Math.max(tip, tail))) || !keep((tip + tail) / 2, o)) continue;
+                if (cross.some(([x, y]) => Math.max(x, Math.min(tip, tail)) < Math.min(y, Math.max(tip, tail))) || inBay(o, tip, tail) || !keep((tip + tail) / 2, o)) continue;
                 for (const Q of arrow(K)) poly(Q.map(([u, w]) => pos(tail + d * u, o + d * w * q))); nArrow++; } }); }
         }
       }
@@ -308,9 +351,43 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     else { const c = Math.SQRT1_2, d = [(o.u[0] + o.n[0]) * c, (o.u[1] + o.n[1]) * c], pd = o.L.map(q => q[0] * d[0] + q[1] * d[1]), p1 = Math.max(...pd), Z = RULE.zebra; for (let v = Math.min(...pd); v < p1; v += Z.w + Z.gap) put(band(o.L, d, v, v + Z.w)); put(band(o.L, o.u, o.u0, o.u0 + Z.line)); put(band(o.L, o.u, o.u1 - Z.line, o.u1)); }
     if (PO.length) { fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); nCw++; } }
   if (!snap) for (const k of ['r', 'yl']) if (CL[k].length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: CL[k] } });
+  // ---- street furniture (3D models) ----
+  const objs = [], lens = [], obj = (m, xy, rot, sc = 1, e = 0) => objs.push({ type: 'Feature', properties: { m, rot: [0, 0, Math.round(rot * 10) / 10], sc: typeof sc === 'number' ? [sc, sc, sc] : sc, e }, geometry: { type: 'Point', coordinates: T.back(xy) } });
+  // Where a thing beside a road stands: on its kerb in 'mapbox' fit, where it was surveyed in 'survey' fit
+  const kerbside = (x, y, out = RULE.kerbOut) => { const m = beside(x, y, 20); if (!m) return null; const r = m.S.r, c = at(r, m.s), sd = m.d > 0 ? 1 : -1;
+    return { r, s: m.s, sd, t: [c.dx, c.dy], n: [-c.dy * sd, c.dx * sd], d: m.d, xy: snap ? off(r, m.s, sd * (r.w / 2 + out) + (r.c0 || 0)) : [x, y] }; };
+  // 號誌: a pole on the far right corner of each approach, its arm over the approach lanes, the head facing the traffic
+  let nSig = 0; const poles = [];
+  for (const J of JN) { if (Math.hypot(J[0], J[1]) > radius) continue;
+    for (const r of R) { if (r.lv) continue;
+      for (const [a, b] of r.zones) { const c = at(r, (a + b) / 2); if (!(Math.hypot(c.x - J[0], c.y - J[1]) <= 30)) continue;
+        for (const d of r.one ? [1] : [1, -1]) { if (d > 0 ? a < 8 : b > r.len - 8) continue;   // no road leading in from this side
+          const far = d > 0 ? b + 1.5 : a - 1.5, s = far > 1 && far < r.len - 1 ? far : d > 0 ? a - 1.5 : b + 1.5, H = r.w / 2, o = -d * (H + RULE.kerbOut) + (r.c0 || 0);
+          const P = off(r, s, o), q = at(r, s), n = [-q.dy * d, q.dx * d];     // n: from the right kerb towards the road
+          const L = Math.max(2.5, Math.min(9, (r.one ? r.w * .6 : H * .85) + RULE.kerbOut)), hd = [P[0] + n[0] * (L - .6), P[1] + n[1] * (L - .6)];
+          const face = bearing(-q.dx * d, -q.dy * d), g = Math.abs(q.dx) > Math.abs(q.dy) ? 0 : 1;
+          if (!poles.some(p => Math.hypot(p[0] - P[0], p[1] - P[1]) < 2.5)) { poles.push(P); obj('sig-pole', P, bearing(-n[0], -n[1])); }   // controller box to the pavement
+          obj('sig-arm', P, bearing(n[0], n[1]) - 90, [L, 1, 1]); obj('sig-head', hd, face);
+          for (const k of ['r', 'y', 'g']) lens.push({ type: 'Feature', properties: { k: k + g, m: 'sig-lens-' + k, rot: [0, 0, Math.round(face * 10) / 10] }, geometry: { type: 'Point', coordinates: T.back(hd) } });
+          nSig++; } } } }
+  // 路燈: arms reach over the road; a lamp in a wide road's middle is a median lamp with two arms
+  let nLamp = 0;
+  for (const t of city) for (const l of t.L || []) { const P = T.to(l.ll); if (Math.hypot(P[0], P[1]) > radius) continue;
+    const h = l.h || 6, m = beside(P[0], P[1], 20); let kind = l.k, xy = P, rot = 0;
+    if (m) { const r = m.S.r, c = at(r, m.s);
+      if (r.w > 12 && Math.abs(m.d - (r.c0 || 0)) < r.w * .22) { kind = kind ? 2 : 0; xy = snap ? off(r, m.s, r.c0 || 0) : P; rot = bearing(-c.dy, c.dx) - 90; }
+      else { const k = kerbside(P[0], P[1], .6); xy = k.xy; rot = bearing(-k.n[0], -k.n[1]) - 90; } }   // k.n points from the road to the kerb; the arm points back
+    obj(kind === 0 ? 'lamp-post' : kind === 1 ? 'lamp-1' : 'lamp-2', xy, rot, h / (kind === 0 ? 3.5 : 8), 1); nLamp++; }
+  // 標誌: on the kerb, facing the traffic on that side (against the flow on a one-way road)
+  let nSign = 0;
+  for (const t of city) for (const g of t.n || []) { const P = T.to(g.ll); if (Math.hypot(P[0], P[1]) > radius) continue;
+    const k = kerbside(P[0], P[1]); let xy = P, rot = 0;
+    if (k) { xy = k.xy; const f = k.r.one ? -1 : k.sd; rot = bearing(k.t[0] * f, k.t[1] * f); }
+    obj(g.m, xy, rot); nSign++; }
+
   const surface = snap ? [] : S0.map(o => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: o.ll.map(q => [...q, q[0]]) } }));
   const fc = features => ({ type: 'FeatureCollection', features });
-  return { lines: fc(lines), fills: fc(fills), surface: fc(surface), walks: fc(walks), stats: { walks: nWalk, roads: R.length, city: R.filter(r => r.city).length, shapes: S0.length, red: CL.r.length, yellow: CL.yl.length, kerb: nKerb, real: R.reduce((q, r) => q + r.cw.filter(c => c.real).length, 0), arrows: nArrow, stops: nStop, crosswalks: nCw } };
+  return { lines: fc(lines), fills: fc(fills), surface: fc(surface), walks: fc(walks), bays: fc(bayFill), objs: fc(objs), lens: fc(lens), stats: { bays: nBay, signals: nSig, lamps: nLamp, signs: nSign, walks: nWalk, roads: R.length, city: R.filter(r => r.city).length, shapes: S0.length, red: CL.r.length, yellow: CL.yl.length, kerb: nKerb, real: R.reduce((q, r) => q + r.cw.filter(c => c.real).length, 0), arrows: nArrow, stops: nStop, crosswalks: nCw } };
 }
 
 // 指向線 as polygons: u along travel (0 = tail), v to the left
@@ -330,7 +407,16 @@ export function arrow(kinds) {
 }
 
 // ---- map ----
-export function attachRoadMarks({ map, on, osm, cityUrl, color, debug }) {
+// One Taipei tile (scripts/build-taipei.py) to lng/lat
+export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, y = 0, i0 = 0) => { const o = []; for (let i = i0; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; o.push([x / K, y / K]); } return o; };
+    // chained items: each one's position is a delta from the previous one's, starting at the tile's corner
+    const [tx, ty] = key.split('_').map(Number), chain = (A, n, f) => { let x = Math.round(tx * idx.tile * K), y = Math.round(ty * idx.tile * K); return (A || []).map(it => { x += it[n]; y += it[n + 1]; return f(it, [x / K, y / K], x, y); }); };
+    return { s: (t.s || []).map(p => p.map(e => pts(e))), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
+      p: chain(t.p, 1, (it, ll, x, y) => it[0] < 10 ? { c: it[0], ll, ang: it[3] / 10, a: it[4] / 100, b: it[5] / 100 } : { c: it[0] - 10, ring: pts(it, x, y, 3) }),
+      L: chain(t.L, 2, (it, ll) => ({ k: it[0], h: it[1] / 10, ll })), g: chain(t.g, 0, (it, ll) => ll), n: chain(t.n, 1, (it, ll) => ({ m: (idx.signs || [])[it[0]], ll })).filter(n => n.m) };
+}
+
+export function attachRoadMarks({ map, on, osm, cityUrl, modelUrl = cityUrl && cityUrl.replace(/data\/taipei\/?$/, 'models/taipei/'), color, debug }) {
   const EMPTY = { type: 'FeatureCollection', features: [] };
   // Line width in metres, but never under about 0.7 px so a 10 cm line stays visible
   const metres = (m, min = .7) => { const at22 = m / metresPerPx(24, 22), z = 22 + Math.log2(min / at22); return ['interpolate', ['exponential', 2], ['zoom'], MIN_ZOOM, Math.min(min, 1), Math.min(17.5, z - .1), min, Math.min(21.9, z), min, 22, at22]; };
@@ -347,24 +433,41 @@ export function attachRoadMarks({ map, on, osm, cityUrl, color, debug }) {
   map.addSource('rm-walks', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
   add({ id: 'rm-walks', type: 'fill', source: 'rm-walks', paint: { 'fill-color': '#3f9b6b', 'fill-emissive-strength': .3 } });
   add({ id: 'rm-fills', type: 'fill', source: 'rm-fills', paint: { 'fill-color': WHITE, 'fill-emissive-strength': glow } });
-  for (const [k, col, w] of [['r', RED, RULE.curb], ['yl', YELLOW, RULE.curb], ['w', WHITE, RULE.line], ['e', WHITE, RULE.edge], ['y', YELLOW, RULE.line]])
+  map.addSource('rm-bays', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
+  add({ id: 'rm-bays', type: 'fill', source: 'rm-bays', paint: { 'fill-color': '#2a62b8', 'fill-opacity': .85, 'fill-emissive-strength': .3 } });   // 身心障礙專用停車位
+  for (const [k, col, w] of [['r', RED, RULE.curb], ['yl', YELLOW, RULE.curb], ['w', WHITE, RULE.line], ['e', WHITE, RULE.edge], ['y', YELLOW, RULE.line], ['pk', WHITE, RULE.bay], ['pky', YELLOW, RULE.bay]])
     add({ id: 'rm-' + k, type: 'line', source: 'rm-lines', filter: ['==', ['get', 'k'], k], paint: { 'line-color': col, 'line-width': metres(w, k === 'r' || k === 'yl' ? 2 : .7), 'line-emissive-strength': k === 'r' ? .9 : glow } });
+
+  // Street furniture: Mapbox model layers, one model per kind of object (sign faces are loaded as they come into view)
+  const MODELS = new Set(), url = f => new URL(modelUrl + f + '.glb', location.href).href;
+  const model = id => { if (!modelUrl || MODELS.has(id)) return; MODELS.add(id); try { map.addModel(id, url(id)); } catch (e) { console.warn('model', id, e); } };
+  for (const id of ['sig-pole', 'sig-arm', 'sig-head', 'sig-lens-r', 'sig-lens-y', 'sig-lens-g', 'lamp-post', 'lamp-1', 'lamp-2']) model(id);
+  map.addSource('rm-obj', { type: 'geojson', data: EMPTY }); map.addSource('rm-lens', { type: 'geojson', data: EMPTY });
+  const placed = { 'model-rotation': ['array', 'number', 3, ['get', 'rot']], 'model-cast-shadows': true, 'model-receive-shadows': true };
+  map.addLayer({ id: 'rm-obj', type: 'model', source: 'rm-obj', slot: 'middle', minzoom: 16, layout: { 'model-id': ['get', 'm'] },
+    paint: { ...placed, 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-emissive-strength': ['get', 'e'] } });
+  // Lit lenses: two signal groups (east-west and north-south approaches) on one 60-second cycle, 3 s amber, 2 s all-red
+  map.addLayer({ id: 'rm-lens', type: 'model', source: 'rm-lens', slot: 'middle', minzoom: 16, layout: { 'model-id': ['get', 'm'] },
+    filter: ['in', ['get', 'k'], ['literal', []]], paint: { ...placed, 'model-cast-shadows': false, 'model-emissive-strength': 1.6 } });
+  const PHASES = [[27, ['g0', 'r1']], [30, ['y0', 'r1']], [32, ['r0', 'r1']], [57, ['r0', 'g1']], [60, ['r0', 'y1']]];
+  let lit = '';
+  setInterval(() => { if (active === false) return; const t = Date.now() / 1000 % 62, on = (PHASES.find(([e]) => t < e) || [0, ['r0', 'r1']])[1];
+    if (on.join() === lit) return; lit = on.join(); map.setFilter('rm-lens', ['in', ['get', 'k'], ['literal', on]]); }, 500);
 
   // Mapbox's own crosswalk and one-way icons would double up with these. There is no public switch for them, so this is best-effort.
   const own = v => { try { for (const f of map.style.fragments) if (f.id === 'basemap') for (const { id } of f.style.stylesheet.layers) if (/^crosswalks$|oneway-arrow/.test(id)) f.style.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); } catch (e) {} };
 
   // Taipei tiles around the view
   const CITY = { idx: null, has: new Map() };
-  const decode = t => { const K = CITY.idx.scale, pts = e => { const o = []; let x = 0, y = 0; for (let i = 0; i < e.length; i += 2) { x += e[i]; y += e[i + 1]; o.push([x / K, y / K]); } return o; };
-    return { s: t.s.map(p => p.map(pts)), c: t.c.map(([k, a, e]) => [k, a, pts(e)]), r: t.r.map(pts), y: t.y.map(pts), w: (t.w || []).map(([w, e]) => [w, pts(e)]) }; };
+  const decode = (t, key) => decodeCity(t, key, CITY.idx);
   if (cityUrl) fetch(cityUrl + 'index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => { if (j) { CITY.idx = j; CITY.keys = new Set(j.keys); refresh(); } }).catch(() => {});
   const cityTiles = (c, radius) => { if (!CITY.idx) return []; const t = CITY.idx.tile, dx = (radius + 100) / 101000 , dy = (radius + 100) / 111000, out = [];
     for (let x = Math.floor((c[0] - dx) / t); x <= Math.floor((c[0] + dx) / t); x++) for (let y = Math.floor((c[1] - dy) / t); y <= Math.floor((c[1] + dy) / t); y++) { const k = x + '_' + y; if (!CITY.keys.has(k)) continue;
-      const v = CITY.has.get(k); if (v && v.s) out.push(v); else if (!v) { CITY.has.set(k, {}); fetch(cityUrl + k + '.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { CITY.has.set(k, decode(j)); refresh(); }).catch(() => setTimeout(() => CITY.has.delete(k), 10000)); } }
+      const v = CITY.has.get(k); if (v && v.s) out.push(v); else if (!v) { CITY.has.set(k, {}); fetch(cityUrl + k + '.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { CITY.has.set(k, decode(j, k)); refresh(); }).catch(() => setTimeout(() => CITY.has.delete(k), 10000)); } }
     return out; };
 
   let built = null, timer = 0, active = null, shown = false, tint = '', nCity = 0; const widths = new Map();
-  const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
+  const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
   function build() {
     timer = 0; show(on());
     const z = map.getZoom(), act = active && z >= MIN_ZOOM;
@@ -380,6 +483,8 @@ export function attachRoadMarks({ map, on, osm, cityUrl, color, debug }) {
     if (city.length !== nCity) { nCity = city.length; widths.clear(); }
     const t = performance.now(), M = buildMarks({ roads, points: points.concat(roads.filter(f => f.geometry.type === 'Point')), osm: O, city, cache: widths, center: ctr, zoom: Math.min(22, z), radius });
     map.getSource('rm-lines').setData(M.lines); map.getSource('rm-fills').setData(M.fills); map.getSource('rm-surface').setData(M.surface); map.getSource('rm-walks').setData(M.walks);
+    for (const f of M.objs.features) model(f.properties.m);
+    map.getSource('rm-bays').setData(M.bays); map.getSource('rm-obj').setData(M.objs); map.getSource('rm-lens').setData(M.lens); lit = '';
     built = { c: ctr, z, n, o: O.length, stats: M.stats, ms: performance.now() - t }; if (debug) debug(built);
   }
   // Trailing throttle: keeps up during a follow-camera ride without rebuilding every frame
