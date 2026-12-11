@@ -484,11 +484,14 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   add({ id: 'rm-fills', type: 'fill', source: 'rm-fills', paint: { 'fill-color': WHITE, 'fill-emissive-strength': glow } });
   map.addSource('rm-bays', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
   map.addSource('rm-kerbs', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .02, buffer: 8 });
+  // Kerbs and medians are a few cm high. On terrain Mapbox gives a 'flat' extrusion a roof at least 2 m above the ground
+  // (fill_extrusion shader: max(c_ele + height, ele + base + 2.0)), which turned them into walls; 'terrain' follows the ground.
+  const LOW = { 'fill-extrusion-height-alignment': 'terrain', 'fill-extrusion-base-alignment': 'terrain' };
   for (const k of ['rm-sidewalks', 'rm-medians']) map.addSource(k, { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
   // Sidewalks lie flat, so the motorcycle bays painted on many of them stay visible; the raised kerb along them gives the step
   add({ id: 'rm-sidewalks', type: 'fill', source: 'rm-sidewalks', minzoom: 16, paint: { 'fill-color': '#d8d2c8', 'fill-emissive-strength': .25 } });
-  add({ id: 'rm-medians', type: 'fill-extrusion', source: 'rm-medians', minzoom: 16, paint: { 'fill-extrusion-color': ['case', ['>=', ['get', 'w'], 1.5], '#8ea77f', '#cfcdc6'], 'fill-extrusion-height': .2, 'fill-extrusion-emissive-strength': .2 } });   // planted when wide
-  add({ id: 'rm-kerbs', type: 'fill-extrusion', source: 'rm-kerbs', minzoom: 16.5, paint: { 'fill-extrusion-color': '#e4e1da', 'fill-extrusion-height': .17, 'fill-extrusion-base': 0, 'fill-extrusion-emissive-strength': .2 } });
+  add({ id: 'rm-medians', type: 'fill-extrusion', source: 'rm-medians', minzoom: 16, paint: { 'fill-extrusion-color': ['case', ['>=', ['get', 'w'], 1.5], '#8ea77f', '#cfcdc6'], 'fill-extrusion-height': .2, 'fill-extrusion-emissive-strength': .2, ...LOW } });   // planted when wide
+  add({ id: 'rm-kerbs', type: 'fill-extrusion', source: 'rm-kerbs', minzoom: 16.5, paint: { 'fill-extrusion-color': '#e4e1da', 'fill-extrusion-height': .17, 'fill-extrusion-base': 0, 'fill-extrusion-emissive-strength': .2, ...LOW } });
   add({ id: 'rm-bays', type: 'fill', source: 'rm-bays', paint: { 'fill-color': '#2a62b8', 'fill-opacity': .85, 'fill-emissive-strength': .3 } });   // 身心障礙專用停車位
   for (const [k, col, w] of [['r', RED, RULE.curb], ['yl', YELLOW, RULE.curb], ['w', WHITE, RULE.line], ['e', WHITE, RULE.edge], ['y', YELLOW, RULE.line], ['pk', WHITE, RULE.bay], ['pky', YELLOW, RULE.bay]])
     add({ id: 'rm-' + k, type: 'line', source: 'rm-lines', filter: ['==', ['get', 'k'], k], paint: { 'line-color': col, 'line-width': metres(w, k === 'r' || k === 'yl' ? 2 : .7), 'line-emissive-strength': k === 'r' ? .9 : glow } });
