@@ -226,9 +226,12 @@ export function attachAirspace(host: AirspaceHost): Airspace {
       iv = Math.max(16, Math.min(100, (mpp * 500) / 250));
     }
     const moving = typeof map.isMoving === 'function' && map.isMoving();
-    if ((shown || sel) && !moving && now - lastPaint >= iv) {
-      map.triggerRepaint();
-      lastPaint = now;
+    if ((shown || sel) && !moving) {
+      if (host.requestPaint) host.requestPaint(iv);
+      else if (now - lastPaint >= iv) {
+        map.triggerRepaint();
+        lastPaint = now;
+      }
     }
     requestAnimationFrame(frame);
   };

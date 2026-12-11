@@ -22,6 +22,17 @@ export type PickResult = { kind: 'aircraft'; id: string } | null;
 
 const MAX_AIRCRAFT_PER_CATEGORY = 1500;
 const MAX_TRAIL_VERTS = 200_000;
+
+/**
+ * Upload only the part of a buffer in use. The buffers are sized for the busiest sky (1,500 aircraft a type,
+ * 200,000 trail vertices); uploading them whole every frame sent several MB to the GPU for a few dozen aircraft.
+ */
+function uploadRange(attr: THREE.BufferAttribute, count: number): void {
+  attr.clearUpdateRanges();
+  if (count <= 0) return;
+  attr.addUpdateRange(0, Math.min(count, attr.array.length));
+  attr.needsUpdate = true;
+}
 const TRAIL_REBUILD_MS = 200;
 
 interface CategoryMeshes {
@@ -128,10 +139,15 @@ export class ThreeLayer {
         this.scene.add(im);
         return im;
       };
+      const body = mk(model.body, bodyMat);
       const accent = mk(model.accent, accentMat);
+      const lights = mk(model.lights, lightMat);
+      // The three parts of an aircraft share one matrix buffer, so it is written and uploaded once, not three times.
+      accent.instanceMatrix = body.instanceMatrix;
+      lights.instanceMatrix = body.instanceMatrix;
       accent.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_AIRCRAFT_PER_CATEGORY * 3), 3);
       accent.instanceColor.setUsage(THREE.DynamicDrawUsage);
-      this.cats.set(c, { model, body: mk(model.body, bodyMat), accent, lights: mk(model.lights, lightMat), ids: [] });
+      this.cats.set(c, { model, body, accent, lights, ids: [] });
     }
 
     const dl = new THREE.BufferGeometry();
@@ -196,6 +212,10 @@ export class ThreeLayer {
     }
 
     this.renderer.resetState();
+    // three.js keeps the canvas size it saw when it was created; the map resizes the canvas (window resize, pixel-ratio
+    // change), so draw into the map's current drawing buffer every frame. (Pixel ratio stays three's default 1, so the
+    // viewport is in drawing-buffer pixels; setSize/setPixelRatio would resize the map's canvas and must not be used.)
+    this.renderer.setViewport(0, 0, _gl.drawingBufferWidth, _gl.drawingBufferHeight);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -230,8 +250,6 @@ export class ThreeLayer {
       tmpScale.set(sc, sc, sc);
       tmpMat.compose(tmpPos, tmpQuat, tmpScale);
       cat.body.setMatrixAt(i, tmpMat);
-      cat.accent.setMatrixAt(i, tmpMat);
-      cat.lights.setMatrixAt(i, tmpMat);
       tmpColor.copy(cssColor(s.data.airlineColor ?? (s.ghost ? '#8E8E93' : '#0A84FF')));
       if (isSel) tmpColor.lerp(WHITE, 0.25);
       cat.accent.setColorAt(i, tmpColor);
@@ -270,14 +288,12 @@ export class ThreeLayer {
 
     for (const c of this.cats.values()) {
       const n = c.ids.length;
-      for (const im of [c.body, c.accent, c.lights]) {
-        im.count = n;
-        im.instanceMatrix.needsUpdate = true;
-      }
-      if (c.accent.instanceColor) c.accent.instanceColor.needsUpdate = true;
+      c.body.count = c.accent.count = c.lights.count = n;
+      uploadRange(c.body.instanceMatrix, n * 16);
+      if (c.accent.instanceColor) uploadRange(c.accent.instanceColor, n * 3);
     }
-    dlPos.needsUpdate = true;
-    dlCol.needsUpdate = true;
+    uploadRange(dlPos, nDl * 6);
+    uploadRange(dlCol, nDl * 8);
     this.dropLines.geometry.setDrawRange(0, nDl * 2);
   }
 
@@ -355,9 +371,9 @@ export class ThreeLayer {
         I[n++] = i0 + 2;
       }
     }
-    pos.needsUpdate = true;
-    col.needsUpdate = true;
-    idx.needsUpdate = true;
+    uploadRange(pos, v * 3);
+    uploadRange(col, v * 4);
+    uploadRange(idx, n);
     geom.setDrawRange(0, n);
   }
 

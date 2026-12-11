@@ -56,4 +56,9 @@ export interface Host {
   close(): void;
   toast(msg: string): void;
   is3d(): boolean;
+  /**
+   * Ask the page to repaint within `ms`. The page merges the requests of all its layers into one repaint, so
+   * trains, aircraft and rain moving at once cost one map redraw, not three. Without it, the layer repaints itself.
+   */
+  requestPaint?(ms: number): void;
 }
