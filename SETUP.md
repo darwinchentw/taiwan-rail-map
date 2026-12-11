@@ -180,6 +180,22 @@ The deployed Worker only answers the GitHub Pages site (`https://darwinchentw.gi
 
 **Live flights on your own computer (no Cloudflare account needed):** open two terminals. In the first, run `npm run dev` inside `worker/` and leave it running. In the second, run `npm run serve` in the project folder and open http://localhost:8000. When the page is opened from localhost it connects to the local Worker by itself; if that isn't running, it shows demo flights.
 
+### Live rain (optional)
+
+The map can show live rain from the CWA (Central Weather Administration) radar, the way Mini Tokyo 3D does: only while the clock is on the current time. Move the time bar away from now and the rain hides; press the clock button and it comes back. Without a key the map simply shows no rain.
+
+1. Register at https://opendata.cwa.gov.tw (登入/註冊 → 氣象會員), then open 「API 授權碼」 and press 「取得授權碼」.
+2. Store it as a Worker secret and deploy again:
+   ```
+   npx wrangler secret put CWA_API_KEY --env production
+   npm run deploy
+   ```
+3. `<address>/api/health` shows `"cwaConfigured":true`, and `<address>/api/radar` returns the latest radar grid. The note at the bottom of the map shows 「雷達回波 HH:MM（中央氣象署）」 while rain is on.
+
+The Worker fetches the radar grid (O-A0059-001, a new one every 10 minutes) at most once every 4 minutes per Cloudflare location, crops it to Taiwan, Penghu, Kinmen and Matsu, and caches it, so visitors never call CWA directly. Reading the ~5 MB grid takes about 10 ms of CPU; on the Workers Free plan (10 ms CPU per request) an occasional request may be cut off, in which case the rain simply stays off until the next try.
+
+For local testing, add `CWA_API_KEY=...` to `worker/.dev.vars` (see `worker/.dev.vars.example`) before `npm run dev`.
+
 ### Rebuilding the aircraft layer
 
 The aircraft code lives in `airspace/` (TypeScript) and is built into `docs/airspace/airspace.js`, which the page loads. After changing anything in `airspace/`:
@@ -197,6 +213,7 @@ Then commit `docs/airspace/airspace.js` together with your changes. CI checks th
 
 - Transport data: Ministry of Transportation and Communications TDX (Open Government Data License)
 - Aircraft positions: adsb.lol (ODbL)
+- Radar: Central Weather Administration 雷達整合回波 (Open Government Data License). Rain rendering after Mini Tokyo 3D's precipitation plugin (MIT, Akihiko Kusanagi)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn

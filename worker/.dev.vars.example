@@ -1,2 +1,5 @@
 TDX_CLIENT_ID=your-client-id
 TDX_CLIENT_SECRET=your-client-secret
+
+# Optional: live rain from the CWA radar (https://opendata.cwa.gov.tw → API 授權碼)
+CWA_API_KEY=

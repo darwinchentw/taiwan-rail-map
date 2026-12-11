@@ -1,12 +1,13 @@
 import { TW_AIRPORT_BY_IATA } from '../../airspace/shared/reference';
 import { handleFids, handleFlights, loadFids, refreshFidsSnapshot, tdxCallsToday, type BudgetEnv } from './flights';
 import { hasTdx } from './tdx';
+import { handleRadar, hasCwa, type RadarEnv } from './radar';
 
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-export interface Env extends BudgetEnv {
+export interface Env extends BudgetEnv, RadarEnv {
 
   ALLOWED_ORIGINS?: string;
   API_LIMITER?: RateLimiter;
@@ -77,12 +78,17 @@ export default {
           if (!TW_AIRPORT_BY_IATA[airport]) return json({ error: 'unknown airport' }, cors, 0, 400);
           return json(await handleFids(env, ctx, airport), cors, 30);
         }
+        case '/api/radar':
+          // Not configured: 503, so the page simply leaves the rain layer off.
+          if (!hasCwa(env)) return json({ error: 'radar not configured' }, cors, 300, 503);
+          return json(await handleRadar(env, ctx), cors, 120);
         case '/api/health': {
           const f = await loadFids(env, ctx);
           return json(
             {
               ok: true,
               tdxConfigured: hasTdx(env),
+              cwaConfigured: hasCwa(env),
               kvConfigured: !!env.EDGE_KV,
               fids: f.source,
               fidsUpdatedAt: f.updatedAt ? new Date(f.updatedAt).toISOString() : null,
