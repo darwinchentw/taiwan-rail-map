@@ -1,5 +1,5 @@
 // Live radar for the rain layer: CWA 雷達整合回波格點 (O-A0059-001, QPESUMS), every 10 minutes.
-// The full grid is 921 x 881 cells of 0.0125 deg from 115.0E 18.0N, listed west to east, then south to north,
+// The full grid is 921 x 881 points 0.0125 deg apart from 115.0E 18.0N (TWD67), listed west to east, then south to north,
 // as comma-separated dBZ (-99 / -999 for no data). The page only needs Taiwan, Penghu, Kinmen and Matsu,
 // so the Worker crops it and sends one byte per cell: 0 = no echo, otherwise the rounded dBZ (1-100).
 import { cached, type CacheEnv } from './cache';
@@ -11,18 +11,23 @@ export interface RadarEnv extends CacheEnv {
 export interface RadarGrid {
   /** Observation time, ISO 8601 with +08:00. */
   time: string;
-  /** South-west corner of the first cell, degrees. */
+  /** South-west corner of the first cell, degrees (WGS84). */
   lon0: number;
   lat0: number;
   /** Cell size, degrees. */
   res: number;
   nx: number;
   ny: number;
+  /** Strongest echo in the crop, dBZ (for checking). */
+  max: number;
+  /** The first few values with echo as written by CWA (for checking the number format). */
+  sample: string[];
   /** nx * ny bytes, west to east, then south to north, base64. */
   data: string;
 }
 
 export const RADAR_TTL_SEC = 600;
+const TWD67_TO_WGS84 = { lon: 0.0082, lat: -0.0019 };
 const URL_BASE = 'https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001';
 // Crop: Kinmen (118.2E) to east of Lanyu (122.4E), south of Eluanbi (21.8N) to Matsu (26.4N).
 export const CROP = { west: 118.0, east: 122.5, south: 21.75, north: 26.5 };
@@ -101,7 +106,8 @@ export function parseRadar(text: string): RadarGrid {
   // One pass over the text without splitting it: the full grid is ~800k numbers (~5 MB).
   const s = text;
   const n = content[1];
-  let i = content[0], idx = 0;
+  let i = content[0], idx = 0, max = 0;
+  const sample: string[] = [];
   const last = y1 * NX; // nothing after the last cropped row is needed
   while (i < n && idx < last) {
     let c = s.charCodeAt(i);
@@ -112,19 +118,34 @@ export function parseRadar(text: string): RadarGrid {
       i = s.indexOf(',', i);
       if (i < 0) break;
     } else {
-      // dBZ like 23.5: whole part, then the first decimal digit
-      let v = 0;
-      while (c >= 48 && c <= 57) { v = v * 10 + c - 48; c = s.charCodeAt(++i); }
-      if (c === 46) { c = s.charCodeAt(++i); if (c >= 48 && c <= 57) v += (c - 48) / 10; }
-      if (v >= 0.5) out[(y - y0) * nx + (x - x0)] = Math.min(100, Math.round(v));
-      i = s.indexOf(',', i);
+      // A value with echo. parseFloat, not a hand parser: the file may write numbers like 2.75E+01.
+      // Only cells with echo inside the crop get here, so this costs little.
+      const j = s.indexOf(',', i);
+      const tok = s.slice(i, j < 0 ? n : j);
+      const v = parseFloat(tok);
+      if (v >= 0.5) {
+        out[(y - y0) * nx + (x - x0)] = Math.min(100, Math.round(v));
+        if (v > max) max = v;
+        if (sample.length < 5) sample.push(tok.trim());
+      }
+      i = j;
       if (i < 0) break;
     }
     i++; // comma
     idx++;
   }
 
-  return { time, lon0: lon0 + x0 * res, lat0: lat0 + y0 * res, res, nx, ny, data: base64(out) };
+  // Grid points are cell centres in TWD67: move to the cell's south-west corner and to WGS84
+  // (main-island shift: +0.0082 deg longitude, -0.0019 deg latitude).
+  return {
+    time,
+    lon0: lon0 + (x0 - 0.5) * res + TWD67_TO_WGS84.lon,
+    lat0: lat0 + (y0 - 0.5) * res + TWD67_TO_WGS84.lat,
+    res, nx, ny,
+    max: Math.round(max * 10) / 10,
+    sample,
+    data: base64(out),
+  };
 }
 
 export async function handleRadar(env: RadarEnv, ctx: ExecutionContext | null): Promise<RadarGrid> {
