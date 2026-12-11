@@ -519,6 +519,14 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   // Mapbox's own crosswalk and one-way icons would double up with these. There is no public switch for them, so this is best-effort.
   const own = v => { try { for (const f of map.style.fragments) if (f.id === 'basemap') for (const { id } of f.style.stylesheet.layers) if (/^crosswalks$|oneway-arrow/.test(id)) f.style.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); } catch (e) {} };
 
+  // Mapbox's pedestrian roads (OSM sidewalks drawn as wide light bands) lie across the real road surface and markings, so
+  // they are switched off while the markings show and switched back afterwards, unless something else has changed the
+  // setting in between (index.html turns them on for 3D).
+  let pedWas = null;
+  const peds = act => { try { const cur = map.getConfigProperty('basemap', 'showPedestrianRoads');
+    if (act && cur !== false) { pedWas = cur; map.setConfigProperty('basemap', 'showPedestrianRoads', false); }
+    else if (!act && pedWas !== null) { if (cur === false) map.setConfigProperty('basemap', 'showPedestrianRoads', pedWas); pedWas = null; } } catch (e) {} };
+
   // Taipei tiles around the view
   const CITY = { idx: null, has: new Map() };
   const decode = (t, key) => decodeCity(t, key, CITY.idx);
@@ -533,7 +541,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   function build() {
     timer = 0; show(on());
     const z = map.getZoom(), act = active && z >= MIN_ZOOM;
-    if (shown === !act) own(!act); shown = act;
+    if (shown === !act) own(!act); shown = act; peds(act);
     if (!act) { built = null; return; }
     const col = color(); if (col !== tint) { tint = col; map.setPaintProperty('rm-surface', 'fill-color', col); map.setPaintProperty('rm-decks', 'fill-extrusion-color', col); }
     const c = map.getCenter(), ctr = [c.lng, c.lat], radius = z > 17.5 ? 600 : 1000;
