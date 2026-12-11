@@ -158,11 +158,16 @@ export function attachRain(host) {
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', tick);
 
-  // Keep the streaks falling smoothly: repaint at up to host.fps() (30 by default) while rain is on screen.
+  // Keep the streaks falling smoothly while rain is on screen. Seen from straight above the fall is not visible, so the
+  // rate follows the tilt: none when flat, up to host.fps() (30 by default) when tilted.
   let lastPaint = 0, drewRain = false;
   const anim = now => {
-    const fps = host.fps ? host.fps() : 30;
-    if (wasLive && drewRain && fps > 0 && now - lastPaint >= 1000 / fps && !map.isMoving()) { lastPaint = now; map.triggerRepaint(); }
+    const pitch = map.getPitch();
+    const fps = pitch < 8 ? 0 : Math.min(host.fps ? host.fps() : 30, Math.round(30 * Math.max(1 / 3, Math.min(1, (pitch - 8) / 30))));
+    if (wasLive && drewRain && fps > 0 && !map.isMoving()) {
+      if (host.requestPaint) host.requestPaint(1000 / fps);
+      else if (now - lastPaint >= 1000 / fps) { lastPaint = now; map.triggerRepaint(); }
+    }
     requestAnimationFrame(anim);
   };
   requestAnimationFrame(anim);

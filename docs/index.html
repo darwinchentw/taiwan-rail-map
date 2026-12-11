@@ -342,7 +342,9 @@ function hopParts(T,k){const pid=T.hops[k];
  if(pid>=0)return PATHS[pid].map((sg,j)=>{const s=NET.segs[Math.abs(sg)-1],d=sg>0?0:1;
   return s.tp&&s.tp[d]?[trackGeo(s,d,optAt(T,k,j)),false,true]:[segGeo(s),sg<0,false]});
  const a=NET.stations[T.stops[k].i],b=NET.stations[T.stops[k+1].i];return[[prep([[a.lng,a.lat],[b.lng,b.lat]],null),false]]}
-const hopKey=(T,k)=>T.hops[k]>=0?T.hops[k]+(T.opt?'/'+PATHS[T.hops[k]].map((_,j)=>optAt(T,k,j)).join('.'):''):'s'+T.stops[k].i+'-'+T.stops[k+1].i;
+// The key is built from the hop's path and track choices, which never change for a train: build it once per hop.
+const hopKey=(T,k)=>{const c=T._hk||(T._hk=[]);return c[k]??(c[k]=hopKey0(T,k))};
+const hopKey0=(T,k)=>T.hops[k]>=0?T.hops[k]+(T.opt?'/'+PATHS[T.hops[k]].map((_,j)=>optAt(T,k,j)).join('.'):''):'s'+T.stops[k].i+'-'+T.stops[k+1].i;
 function hopGeom(T,k){const key=hopKey(T,k);if(GEO.has(key))return GEO.get(key);if(GEO.size>3000)GEO.clear();
 const g=joinGeo(hopParts(T,k));GEO.set(key,g);return g}
 function pairGeom(T,k){const key=hopKey(T,k-1)+'|'+hopKey(T,k);if(GEO.has(key))return GEO.get(key);
@@ -364,7 +366,9 @@ function prof(T,D,Ts,t){if(D<=0||Ts<=0)return 1;
  const v=(Ts-Math.sqrt(disc))/(2*k),ta=v/a,tb=v/b;
  const d=t<ta?a*t*t/2:t>Ts-tb?D-b*(Ts-t)**2/2:v*v/(2*a)+v*(t-ta);return Math.max(0,Math.min(1,d/D))}
 
-const where=(T,t0)=>{const t=tAdj(T,t0);if(t<T.start||t>T.end)return null;const S=T.stops;
+// The page asks for the same train at the same time several times a frame (counts, 3D trains, dots): answer once.
+const where=(T,t0)=>{if(T._wt===t0)return T._w;const w=where0(T,t0);T._wt=t0;T._w=w;return w};
+const where0=(T,t0)=>{const t=tAdj(T,t0);if(t<T.start||t>T.end)return null;const S=T.stops;
  let k=T._k||0;if(k>=S.length||(k>0&&t<=S[k-1].d))k=0;
  while(k<S.length&&t>S[k].d)k++;if(k>=S.length)return null;T._k=k;
  const st=NET.stations[S[k].i];if(t>=S[k].a)return{at:k,next:k,p:[st.lng,st.lat]};
@@ -451,7 +455,9 @@ function apply3d(on){
  if(!online)return;
  if(on&&!map.getSource('dem')){map.addSource('dem',demSrc());
   map.addSource('demh',demSrc());
-  map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('night')?'night':map.getLayer('bld')?'bld':'lines-case')}
+  // Light anchored to the map, not the viewport: a viewport-anchored hillshade changes with every camera move, which makes
+  // Mapbox redraw it onto the 3D terrain every frame (measured: 5-10x slower frames in 3D).
+  map.addLayer({id:'hill',type:'hillshade',source:'demh',paint:{'hillshade-illumination-anchor':'map','hillshade-exaggeration':.35,'hillshade-shadow-color':dark()?'#000000':'#5a6b70','hillshade-highlight-color':'#ffffff'}},map.getLayer('night')?'night':map.getLayer('bld')?'bld':'lines-case')}
  if(map.getLayer('hill'))map.setLayoutProperty('hill','visibility',on?'visible':'none');
  try{map.setTerrain(on&&state.terrain?{source:'dem',exaggeration:1}:null)}catch(e){}
  rebuildStatic(300)}
@@ -1248,6 +1254,9 @@ function applyFilter(){const el=$('#map');el.classList.remove('f-tra','f-thsr','
  map.setFilter('stations-mrt',['all',['==',['get','sys'],'mrt'],sysFilter()])}
 
 let had3d=false;
+// One repaint for every moving layer. Trains, aircraft and rain each ask for a repaint within some interval; the frame
+// loop merges the asks into a single map redraw, so layers moving at once cost one redraw instead of one each.
+const PAINT={iv:Infinity,last:0,want(ms){if(ms<this.iv)this.iv=ms}};
 const PERF={ema:16.7,low:false,slowFor:0,fastFor:0,prev:0,dpr:0,
  track(now,moving){const d=this.prev?now-this.prev:16.7;this.prev=now;if(moving||d>250)return;
   this.ema+=(d-this.ema)*.05;
@@ -1394,7 +1403,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(isMB())loadRoadMarks();if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())loadRoadMarks();if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1422,7 +1431,7 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;if(isMB(
  refresh()}
 
 function loadAirspace(){
- import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,
+ import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,requestPaint:ms=>PAINT.want(ms),
    visible:()=>state.sys==='all'||state.sys==='air',
    onOpen:()=>{state.sel=null;state.st=null;state.follow=false},
    close:closeCard,toast,is3d:()=>state.is3d});update()})
@@ -1431,7 +1440,7 @@ function loadAirspace(){
 // Live rain (radar): only while the clock is on now, as Mini Tokyo 3D does; moved off now it hides.
 const isLiveNow=()=>{const d=Math.abs(state.t-nowMin());return Math.min(d,1440-d)<=2};
 function loadRain(){if(!online)return;
- import('./rain.js').then(m=>{RAIN=m.attachRain({map,apiBase:AIRSPACE_BASE,isMapbox:isMB(),dark,live:isLiveNow,fps:()=>PERF.low?15:30,
+ import('./rain.js').then(m=>{RAIN=m.attachRain({map,apiBase:AIRSPACE_BASE,isMapbox:isMB(),dark,live:isLiveNow,fps:()=>PERF.low?15:30,requestPaint:ms=>PAINT.want(ms),
    status:t=>setText($('#wx'),t?' · '+t:'')})}).catch(e=>console.warn('Rain layer unavailable:',e))}
 
 function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>state.is3d&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass,h:W.hd})),cityUrl:'data/taipei/',color:()=>RD_MB[RD_MB[MBP]?MBP:'day'].colorRoads,debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
@@ -1440,6 +1449,14 @@ const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('scri
 const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
 const twDay=()=>new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
 
+// Mapbox has no pixel-ratio option and reads window.devicePixelRatio itself. Cap what it sees at 2: a 3x phone screen
+// otherwise draws 2.25x the pixels of 2x for little visible gain. MapLibre is capped at 1.5 below. (Fixed at start:
+// changing it on a running Mapbox map blanks the map, so low-power mode does not touch it.)
+const DPR={real:null,cap:2,install(){if(this.real)return;const d=Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
+  this.real={d,get:()=>d?(d.get?d.get.call(window):d.value):1};const self=this;
+  try{Object.defineProperty(window,'devicePixelRatio',{configurable:true,get(){return Math.min(self.real.get()||1,self.cap)}})}catch(e){this.real=null}},
+ restore(){if(!this.real)return;try{if(this.real.d)Object.defineProperty(window,'devicePixelRatio',this.real.d);else delete window.devicePixelRatio}catch(e){}this.real=null},
+ };
 async function tryMapbox(opts){const q=new URLSearchParams(location.search).get('engine');
  if(!MAPBOX_TOKEN||q==='maplibre')return false;
  if(q!=='mapbox'&&store.get('mbfail')===twDay())return false;
@@ -1448,9 +1465,10 @@ async function tryMapbox(opts){const q=new URLSearchParams(location.search).get(
  const mb=window.mapboxgl;if(!mb||(mb.supported&&!mb.supported()))return false;
  mb.accessToken=MAPBOX_TOKEN;
  return new Promise(done=>{let m=null,fin=false,to=0;
-  const fail=(why,remember)=>{if(fin)return;fin=true;clearTimeout(to);console.warn('Mapbox unavailable, falling back to MapLibre:',why);
+  const fail=(why,remember)=>{if(fin)return;fin=true;clearTimeout(to);DPR.restore();console.warn('Mapbox unavailable, falling back to MapLibre:',why);
    if(remember)store.set('mbfail',twDay());try{m&&m.remove()}catch(e){}map=null;done(false)};
   to=setTimeout(()=>fail('timeout',false),12000);
+  DPR.install();
   try{m=map=new mb.Map({...opts,style:'mapbox://styles/mapbox/standard',projection:'mercator',language:'zh-Hant',
    config:{basemap:{show3dObjects:false,showPointOfInterestLabels:false,showTransitLabels:false,lightPreset:dark()?'night':'day'}}})}
   catch(e){fail(e,false);return}
@@ -1496,12 +1514,15 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
 
   const moving=ready&&map.isMoving();PERF.track(now,moving);
   if(ready&&state.play){const z=map.getZoom(),near=z>=13.2,iv=PERF.animIv(z,state.speed);
-   if(now-lastAnim>=iv){lastAnim=now;if(near){update();lastUp=now}if(!moving&&(DOTS.n||near))map.triggerRepaint()}
+   if(now-lastAnim>=iv){lastAnim=now;if(near){update();lastUp=now}}
+   if(DOTS.n||near)PAINT.want(iv)
    if(!near&&now-lastUp>=250){update();lastUp=now}}
   else if(now-lastUp>=1000){update();lastUp=now}
   if(state.follow)followCam(now,dt);
   if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
   if(now-lastUi>250){tickCard();setText($('#clk'),fmtS(state.t));if(!state.drag){const v=String(Math.floor(state.t));if(tl.value!==v)tl.value=v}lastUi=now}
+  // While the map moves it redraws every frame anyway; otherwise one redraw when the soonest ask is due.
+  if(ready&&PAINT.iv<Infinity){if(!moving&&now-PAINT.last>=PAINT.iv-2){PAINT.last=now;map.triggerRepaint()}PAINT.iv=Infinity}
   requestAnimationFrame(frame)};
  requestAnimationFrame(frame);
 })();
