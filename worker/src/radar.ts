@@ -22,6 +22,7 @@ export interface RadarGrid {
   data: string;
 }
 
+export const RADAR_TTL_SEC = 600;
 const URL_BASE = 'https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001';
 // Crop: Kinmen (118.2E) to east of Lanyu (122.4E), south of Eluanbi (21.8N) to Matsu (26.4N).
 export const CROP = { west: 118.0, east: 122.5, south: 21.75, north: 26.5 };
@@ -128,11 +129,12 @@ export function parseRadar(text: string): RadarGrid {
 
 export async function handleRadar(env: RadarEnv, ctx: ExecutionContext | null): Promise<RadarGrid> {
   if (!hasCwa(env)) throw new Error('CWA_API_KEY is missing');
-  // A new grid comes every 10 minutes, about 15 minutes after the scan starts; 4 minutes keeps us within one frame.
-  return cached(env, ctx, 'radar:O-A0059-001', 240, async () => {
+  // A new grid comes only every 10 minutes, so fetching more often gains nothing. Each grid is ~5 MB of the
+  // CWA daily allowance (一般會員: 2 GB/day for file downloads); 10 minutes means at most 144 fetches, ~0.7 GB.
+  return cached(env, ctx, 'radar:O-A0059-001', RADAR_TTL_SEC, async () => {
     const res = await fetch(`${URL_BASE}?Authorization=${encodeURIComponent(env.CWA_API_KEY ?? '')}&format=JSON`, {
       headers: { accept: 'application/json' },
-      cf: { cacheTtl: 120 },
+      cf: { cacheTtl: RADAR_TTL_SEC },
     });
     if (!res.ok) throw new Error(`radar: CWA HTTP ${res.status}`);
     return parseRadar(await res.text());

@@ -192,7 +192,7 @@ The map can show live rain from the CWA (Central Weather Administration) radar, 
    ```
 3. `<address>/api/health` shows `"cwaConfigured":true`, and `<address>/api/radar` returns the latest radar grid. The note at the bottom of the map shows 「雷達回波 HH:MM（中央氣象署）」 while rain is on.
 
-The Worker fetches the radar grid (O-A0059-001, a new one every 10 minutes) at most once every 4 minutes per Cloudflare location, crops it to Taiwan, Penghu, Kinmen and Matsu, and caches it, so visitors never call CWA directly. Reading the ~5 MB grid takes about 10 ms of CPU; on the Workers Free plan (10 ms CPU per request) an occasional request may be cut off, in which case the rain simply stays off until the next try.
+The Worker fetches the radar grid (O-A0059-001, a new one every 10 minutes) at most once every 10 minutes, and only while someone has the map open, crops it to Taiwan, Penghu, Kinmen and Matsu, and caches it, so visitors never call CWA directly. Each grid is about 5 MB, so a full day of visitors uses at most about 144 fetches and 0.7 GB, within the 一般會員 allowance of 2 GB a day for file downloads (check it under 會員資訊 → 使用統計). Reading the ~5 MB grid takes about 10 ms of CPU; on the Workers Free plan (10 ms CPU per request) an occasional request may be cut off, in which case the rain simply stays off until the next try.
 
 For local testing, add `CWA_API_KEY=...` to `worker/.dev.vars` (see `worker/.dev.vars.example`) before `npm run dev`.
 
