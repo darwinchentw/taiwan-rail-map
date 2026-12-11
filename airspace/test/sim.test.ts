@@ -100,6 +100,36 @@ test('offshore blind spot: DAC D228 into KYD keeps flying to the threshold', () 
   assert.equal(sim.aircraft.has('dac001'), false, 'despawned');
 });
 
+test('lost over Taipei north of Songshan: lands on the runway, never circles at rooftop height', async () => {
+  const { offset } = await import('../shared/geo');
+  const tsa = TW_AIRPORT_BY_IATA.TSA;
+  for (const [brg, dist, agl, trk] of [[0, 2500, 60, 250], [0, 5000, 40, 0], [0, 9000, 150, 90], [315, 14000, 450, 180]] as const) {
+    const [lat, lon] = offset(tsa.lat, tsa.lon, brg, dist);
+    const sim = new FlightSim();
+    const t0 = Date.parse('2026-12-11T16:30:00+08:00');
+    const ac = { ...mockFlights(t0).aircraft[0], hex: 'uia861', lat, lon, altMeters: tsa.elevationM + agl, onGround: false, speedMps: 60,
+      trackDeg: trk, verticalRateFpm: -600, category: 'turboprop' as const, destIata: 'TSA', statusEn: 'On Time', positionAgeSec: 0 };
+    const resp = (present: boolean): FlightsResponse => ({ generatedAt: t0, adsbSource: 'live', fidsSource: 'tdx', aircraft: present ? [ac] : [] });
+    sim.ingest(resp(true), t0);
+    sim.update(t0 + 16, 0.016);
+    sim.ingest(resp(false), t0 + 8000);
+    const g0 = sim.aircraft.get('uia861')!.ghost!;
+    assert.ok(g0, 'ghost approach started');
+    let t = t0 + 8000, landed: { lat: number; lon: number } | null = null, lowFar = 0;
+    while (sim.aircraft.has('uia861') && !landed) {
+      t += 50;
+      sim.update(t, 0.05);
+      const s = sim.aircraft.get('uia861');
+      if (!s) break;
+      if (s.ghost?.landedAt) landed = { lat: s.dLat, lon: s.dLon };
+      else if (s.dAlt - tsa.elevationM < 15 && haversine(s.dLat, s.dLon, g0.targetLat, g0.targetLon) > 1500) lowFar += 0.05;
+    }
+    assert.ok(landed, `${brg}/${dist}: touched down before the ghost gave up`);
+    assert.ok(haversine(landed!.lat, landed!.lon, tsa.lat, tsa.lon) < 1500, `${brg}/${dist}: on the airfield`);
+    assert.ok(lowFar < 2, `${brg}/${dist}: ${lowFar.toFixed(1)} s at rooftop height away from the runway`);
+  }
+});
+
 test('follow-camera geometry: aircraft stays on the line of sight', async () => {
   const { AirFollow } = await import('../src/ui/followCam');
   const { DEG, haversine } = await import('../shared/geo');

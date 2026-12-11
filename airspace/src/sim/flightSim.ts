@@ -17,7 +17,16 @@ export interface Ghost {
   targetLon: number;
   targetAlt: number;
   runwayHeading: number;
+  /** Final approach fix: on the extended centreline, fixed when the ghost starts so the aim does not move. */
+  fafLat: number;
+  fafLon: number;
+  /** Threshold to final approach fix, m. */
+  finalM: number;
+  /** 'faf' while flying to the fix, 'final' from there to the threshold. */
+  leg: 'faf' | 'final';
   glideSlope: number;
+  /** Give up after this long (ms): the expected flying time with a margin, so a long approach is not cut off mid-air. */
+  maxMs: number;
   landedAt: number | null;
   prevDist: number;
 }
@@ -55,15 +64,32 @@ export interface SimAircraft {
 
 const OFFSET_TAU = 1.4;
 const MISSING_TIMEOUT_MS = 25_000;
-const GHOST_MAX_MS = 180_000;
+const GHOST_MAX_MS = 420_000;
 const GHOST_ALT_M = 1500 * FT_TO_M;
 const GHOST_RADIUS_M = 15 * NM_TO_M;
+const GLIDE_MIN = Math.tan(2.6 * DEG);
 /** Above Taiwan's highest peak (3,952 m) no terrain lookup is needed. */
 const TERRAIN_MAX_M = 4200;
 const G = 9.81;
 
 function landed(status: string | null): boolean {
   return !!status && /arriv|landed|cancel/i.test(status);
+}
+
+/** Position relative to the threshold: metres along the runway heading (negative = before it) and to its right. */
+function alongTrack(g: Ghost, lat: number, lon: number): { along: number; lateral: number } {
+  const d = haversine(g.targetLat, g.targetLon, lat, lon);
+  const a = (bearing(g.targetLat, g.targetLon, lat, lon) - g.runwayHeading) * DEG;
+  return { along: d * Math.cos(a), lateral: d * Math.sin(a) };
+}
+
+const approachSpeed = (s: SimAircraft): number =>
+  s.data.category === 'commuter' ? 46 : s.data.category === 'turboprop' ? 58 : 72;
+
+/** Path still to fly: to the final approach fix and down the final, or just the final. */
+function remainingPath(g: Ghost, lat: number, lon: number): number {
+  if (g.leg === 'final') return haversine(lat, lon, g.targetLat, g.targetLon);
+  return haversine(lat, lon, g.fafLat, g.fafLon) + g.finalM;
 }
 
 export function landingThreshold(ap: AirportInfo, fromLat: number, fromLon: number): { lat: number; lon: number; heading: number } {
@@ -192,17 +218,33 @@ export class FlightSim {
     if (dist > GHOST_RADIUS_M) return;
     const thr = landingThreshold(ap, s.dLat, s.dLon);
     const dThr = Math.max(500, haversine(s.dLat, s.dLon, thr.lat, thr.lon));
-    s.ghost = {
+    // Join the extended centreline 2-4 km out, then fly straight in.
+    const finalM = clamp(dThr * 0.5, 2000, 4000);
+    const [fafLat, fafLon] = offset(thr.lat, thr.lon, thr.heading + 180, finalM);
+    const g: Ghost = {
       startedAt: now,
       airport: ap,
       targetLat: thr.lat,
       targetLon: thr.lon,
       targetAlt: ap.elevationM,
       runwayHeading: thr.heading,
-      glideSlope: Math.max(0, s.dAlt - ap.elevationM) / dThr,
+      fafLat,
+      fafLon,
+      finalM,
+      leg: 'faf',
+      glideSlope: 0,
+      maxMs: GHOST_MAX_MS,
       landedAt: null,
       prevDist: Infinity,
     };
+    // Already lined up on the centreline: go straight to final.
+    const { along, lateral } = alongTrack(g, s.dLat, s.dLon);
+    if (along < -300 && along > -finalM - 1500 && Math.abs(lateral) < 400 && Math.abs(angleDiff(s.track, thr.heading)) < 35) g.leg = 'final';
+    // Descend evenly over the path still to fly, but never flatter than ~2.6 deg: an aircraft lost low and far out
+    // climbs gently back to the glide path rather than skimming the rooftops.
+    g.glideSlope = Math.max(GLIDE_MIN, Math.max(0, s.dAlt - ap.elevationM) / Math.max(500, remainingPath(g, s.dLat, s.dLon)));
+    g.maxMs = clamp((remainingPath(g, s.dLat, s.dLon) / approachSpeed(s)) * 1500 + 30_000, 60_000, GHOST_MAX_MS);
+    s.ghost = g;
     s.gs = Math.max(35, s.gs);
   }
 
@@ -259,7 +301,7 @@ export class FlightSim {
 
   private stepGhost(s: SimAircraft, now: number, dt: number): boolean {
     const g = s.ghost!;
-    if (now - g.startedAt > GHOST_MAX_MS) return true;
+    if (g.landedAt === null && now - g.startedAt > g.maxMs) return true;
     if (g.landedAt !== null) {
 
       s.gs = Math.max(0, s.gs - 4 * dt);
@@ -273,26 +315,40 @@ export class FlightSim {
       return now - g.landedAt > 25_000;
     }
     const dist = haversine(s.lat, s.lon, g.targetLat, g.targetLon);
+    const { along, lateral } = alongTrack(g, s.lat, s.lon);
+    const vTurnR = s.gs / (5 * DEG); // turn radius at the 5 deg/s limit
 
-    if (dist < Math.max(120, s.gs * dt * 1.5) || (dist < 600 && dist > g.prevDist)) {
+    // Touchdown: at the threshold, or past its line near the centreline, or closing in and starting to pull away.
+    if (dist < Math.max(120, s.gs * dt * 1.5) || (along >= 0 && Math.abs(lateral) < 500) || (g.leg === 'final' && dist < 600 && dist > g.prevDist)) {
       g.landedAt = now;
       return false;
     }
     g.prevDist = dist;
 
-    const back = dist > 1500 ? Math.min(dist * 0.45, 3000) : 0;
-    const [aimLat, aimLon] = back > 0 ? offset(g.targetLat, g.targetLon, g.runwayHeading + 180, back) : [g.targetLat, g.targetLon];
+    let aimLat = g.targetLat, aimLon = g.targetLon;
+    if (g.leg === 'faf') {
+      const dFaf = haversine(s.lat, s.lon, g.fafLat, g.fafLon);
+      // Reached the fix (within a turn radius, so it never circles it), or slid onto the centreline on the way.
+      const onCentreline = along < -300 && along > -g.finalM - 1500 && Math.abs(lateral) < 300 && Math.abs(angleDiff(s.track, g.runwayHeading)) < 30;
+      if (dFaf < Math.max(400, vTurnR * 1.1) || onCentreline) g.leg = 'final';
+      else { aimLat = g.fafLat; aimLon = g.fafLon; }
+    }
+    if (g.leg === 'final') {
+      // Aim at a point on the centreline ahead of the aircraft, so it settles onto the runway heading.
+      const lead = Math.min(Math.max(0, -along) * 0.5, 1500);
+      [aimLat, aimLon] = lead > 50 ? offset(g.targetLat, g.targetLon, g.runwayHeading + 180, lead) : [g.targetLat, g.targetLon];
+    }
     const desired = bearing(s.lat, s.lon, aimLat, aimLon);
     const err = angleDiff(s.track, desired);
     s.turnRate = clamp(err * 1.0, -5, 5);
     s.track = wrap360(s.track + s.turnRate * dt);
 
-    const vApp = s.data.category === 'commuter' ? 46 : s.data.category === 'turboprop' ? 58 : 72;
+    const vApp = approachSpeed(s);
     s.gs += (vApp - s.gs) * (1 - Math.exp(-dt / 20));
     const [la, lo] = offset(s.lat, s.lon, s.track, s.gs * dt);
     s.lat = la;
     s.lon = lo;
-    const targetAltNow = g.targetAlt + g.glideSlope * Math.max(0, dist - s.gs * dt);
+    const targetAltNow = g.targetAlt + g.glideSlope * Math.max(0, remainingPath(g, s.lat, s.lon) - s.gs * dt);
     s.vs = (targetAltNow - s.alt) / Math.max(dt, 1e-3);
     s.vs = clamp(s.vs, -8, 2);
     s.alt = Math.max(g.targetAlt, s.alt + s.vs * dt);
