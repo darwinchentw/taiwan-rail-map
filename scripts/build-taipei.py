@@ -31,7 +31,7 @@ previous item's, starting at the tile's south-west corner):
   g [dx, dy]                   chained signalled junctions
   n [model, dx, dy]            chained; model indexes index.json "signs"
 """
-import sys, os, glob, json, math, shutil, collections, csv
+import sys, os, re, glob, json, math, shutil, collections, csv
 import shapefile, shapely, shapely.ops
 from pyproj import Transformer
 from shapely.geometry import shape, Polygon, LineString
@@ -188,13 +188,23 @@ CSV = [(f, table(f)) for f in find('*.csv')]
 num = lambda v: float(v) if v not in (None, '') else None
 
 # Signalled junctions
+# 臺北市號誌位置, plus the junctions of 臺北市路口號誌時制計畫 (icid,設備編號,路口名稱,群組,經度,緯度,…) that it lacks
 G = [rows for f, rows in CSV if rows and 'WGS經度座標' in rows[0]]
-if G:
-    fresh('g'); items = []
+TP = [rows for f, rows in CSV if rows and 'icid' in rows[0] and '經度' in rows[0]]
+if G or TP:
+    fresh('g'); items = []; ok = lambda a, b: a and b and 121 < a < 122.2 and 24.5 < b < 25.5
     for r in (x for rows in G for x in rows):
         a, b = num(r['WGS經度座標']), num(r['WGS緯度座標'])
-        if a and b and 121 < a < 122.2 and 24.5 < b < 25.5: items.append((a, b, [], []))
-    chain('g', items); log.append(f'{len(items)} signalled junctions')
+        if ok(a, b): items.append((a, b, [], []))
+    seen = {(round(a, 3), round(b, 3)) for a, b, *_ in items}; extra = 0
+    def taken(a, b):    # a junction already listed within about 30 m
+        return any(math.hypot((a - x) * 101000, (b - y) * 111000) < 30 for x, y, *_ in items
+                   if (round(x, 3), round(y, 3)) in {(round(a + i / 1000, 3), round(b + j / 1000, 3)) for i in (-1, 0, 1) for j in (-1, 0, 1)})
+    for r in (x for rows in TP for x in rows):
+        v = [float(c) for c in r.values() if c and re.fullmatch(r'12[01]\.\d+|2[45]\.\d+', c)]   # names with commas shift the columns
+        if any('測試' in c for c in r.values() if c): continue   # e.g. 交控中心機房對時測試用: a test unit, not a junction
+        if len(v) >= 2 and ok(v[0], v[1]) and not taken(v[0], v[1]): items.append((v[0], v[1], [], [])); extra += 1
+    chain('g', items); log.append(f'{len(items)} signalled junctions ({extra} only in the timing-plan list)')
 
 # Street lamps
 Lm = [rows for f, rows in CSV if rows and 'LightHeight' in rows[0]]
