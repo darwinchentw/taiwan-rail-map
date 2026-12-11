@@ -738,26 +738,9 @@ function needTiles(){if(!TRK.idx||!ready||map.getZoom()<13.2)return;const B=map.
   const k=x+'_'+y;if(!have.has(k)||TRK.tiles.has(k)||TRK.loading.has(k))continue;TRK.loading.add(k);
   fetch('data/tracks/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{TRK.loading.delete(k);TRK.tiles.set(k,true);if(j)addTrackWays(j.w);rebuildStatic(80,false)}).catch(()=>TRK.loading.delete(k))}}
 
-// OSM often tags a whole ramp as tunnel, from where it leaves the viaduct or grade down to deep underground.
-// Where the way has heights, split that shallow end off as an open cut ('c'): above ground it is a ramp, below it a walled trough,
-// and the tunnel (with its portal) starts where the track is deep enough for the portal to sit under the surface.
-const PORTAL_D=6,RAMP_MAX=600;
-function splitRamps(list){const out=[];
- for(const w of list){const [ty,st,svc,gmm,e,hd,gd]=w,n=e.length/2;
-  if(st!=='u'||!hd||hd.length!==n||n<3){out.push(w);continue}
-  const P=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];P.push([x,y])}
-  const d=[0];for(let i=1;i<n;i++)d.push(d[i-1]+Math.hypot((P[i][0]-P[i-1][0])/1e5*KX,(P[i][1]-P[i-1][1])/1e5*KY)*1000);
-  const deep=i=>hd[i]/10<=-PORTAL_D;let a=0,b=n-1;
-  if(hd[0]/10>-2){let k=0;while(k<n&&!deep(k))k++;if(k<n&&d[k]<=RAMP_MAX)a=k}
-  if(hd[n-1]/10>-2){let k=n-1;while(k>a&&!deep(k))k--;if(k>a&&d[n-1]-d[k]<=RAMP_MAX)b=k}
-  if(a===0&&b===n-1){out.push(w);continue}
-  const piece=(i0,i1,s)=>{const ee=[];for(let i=i0;i<=i1;i++)ee.push(i===i0?P[i][0]:P[i][0]-P[i-1][0],i===i0?P[i][1]:P[i][1]-P[i-1][1]);
-   return[ty,s,svc,gmm,ee,hd.slice(i0,i1+1),gd&&gd.length===n?gd.slice(i0,i1+1):gd]};
-  if(a>0)out.push(piece(0,a,'c'));out.push(piece(a,b,'u'));if(b<n-1)out.push(piece(b,n-1,'c'))}
- return out}
-function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd,gd] of splitRamps(list)){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
   if(co.length<2)continue;const g=prep(co,null),n=co.length;let nearCnt=0;
-  if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=st!=='c'&&g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}}
+  if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}}
   else for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
    const r=nearRoute(co[i]),rh=r?r.g.hv[r.i]:0;if(r&&r.d<15)nearCnt++;
    g.hv[i]=st==='e'||st==='k'?(r&&rh>1?rh:LEV[st]):(r&&r.d<15?rh:0)}
@@ -774,11 +757,6 @@ const sysTy={tra:'r',thsr:'h',mrt:'m'};
 // Their path is often 10-40 m off the real track, so where that track is loaded these two tests stop the same structure being drawn twice.
 function nearTrack(p,ty,r){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.floor(y/.1),r2=(r/1000)**2;
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const q of TRK.grid.get((cx+i)+','+(cy+j))||[]){if(q[7]!==ty)continue;
-  const dx=q[2]-q[0],dy=q[3]-q[1],t=Math.max(0,Math.min(1,((x-q[0])*dx+(y-q[1])*dy)/(dx*dx+dy*dy||1e-12))),ex=q[0]+dx*t-x,ey=q[1]+dy*t-y;
-  if(ex*ex+ey*ey<r2)return true}
- return false}
-function nearCut(p,ty,r){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.floor(y/.1),r2=(r/1000)**2;
- for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const q of TRK.grid.get((cx+i)+','+(cy+j))||[]){if(q[7]!==ty||TRK.ways[q[6]]?.st!=='c')continue;
   const dx=q[2]-q[0],dy=q[3]-q[1],t=Math.max(0,Math.min(1,((x-q[0])*dx+(y-q[1])*dy)/(dx*dx+dy*dy||1e-12))),ex=q[0]+dx*t-x,ey=q[1]+dy*t-y;
   if(ex*ex+ey*ey<r2)return true}
  return false}
@@ -803,7 +781,7 @@ function tracksAt(p,d,ty){const x=p[0]*KX,y=p[1]*KY,cx=Math.floor(x/.1),cy=Math.
 function portalsOf(W){if(W._pt)return W._pt;const g=W.g,n=g.hv.length,out=[];
  if(W.st==='u')for(const e of[0,1]){const p=e?g.co[n-1]:g.co[0],nb=(TRK.ends.get(endKey(p))||[]).filter(([V])=>V!==W);
   if(nb.some(([V])=>V.st!=='u'))out.push({inw:e?-1:1,sb:e?g.len:0,p})}
- W.ugd=g.hv.map(v=>W.st==='u'||(v<-2&&W.st!=='e'&&W.st!=='c'));return W._pt=out}
+ W.ugd=g.hv.map(v=>W.st==='u'||(v<-2&&W.st!=='e'));return W._pt=out}
 
 let PGRP=null,PGRPn=-1;
 function portalGroups(){if(PGRPn===TRK.ways.length)return PGRP;PGRPn=TRK.ways.length;
@@ -973,7 +951,7 @@ function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
   if(!(haveTracks&&s.o)&&s.z&&s.z.indexOf('u')>=0&&/[gek]/.test(s.z)){const hw=Math.max(L.sys==='thsr'?6.5:L.sys==='mrt'?4.5:5,half);
    for(let i=1;i<g.co.length;i++){if(g.ug[i]===g.ug[i-1])continue;
     const sb=(g.cum[i-1]+g.cum[i])/2,out1=g.ug[i-1]?1:-1;if(sb<.004||sb>g.len-.004)continue;
-    if(haveTracks&&(nearPortal(pointAt(g,sb),ty,60)||nearCut(pointAt(g,sb),ty,60)))continue;
+    if(haveTracks&&nearPortal(pointAt(g,sb),ty,60))continue;
     const box=(d0,d1,q0,q1,z0,z1,c)=>{const x0=Math.max(0,Math.min(sb+d0,sb+d1)),x1=Math.min(g.len,Math.max(sb+d0,sb+d1));
      sweep(mb,g,[x0,x1],{o0:()=>mid+q0,o1:()=>mid+q1,base:()=>0,levels:[[z0,z1,c]]})};
     const f=[-.0007,.0007];
@@ -986,7 +964,7 @@ function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
  const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
  for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;cache('w'+W.id,()=>{const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
 
-  const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=(W.st==='c'?3:6));
+  const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6);
   const COV=W.cov;
   for(const [a,b] of cutRanges(runs(g,isVia),COV)){const S=samples(g,a,b,hz,.02),zo=(W.id%3)*.015;
    const ext=new Map(),side=x=>{if(ext.has(x))return ext.get(x);const nb=elevNeighbors(pointAt(g,x),dirAt(g,x),W.ty,W.id),h=hv(x);
@@ -1004,22 +982,12 @@ function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
   for(const [a,b] of cutRanges(runs(g,i=>W.st!=='u'&&g.hv[i]>.25&&!isVia(i)),COV))
    sweep(mb,g,samples(g,a,b,hz),{o0:()=>-1.8,o1:()=>1.8,base:x=>Math.max(.25,hv(x)),levels:[[x=>-Math.max(.25,hv(x)),0,BANK]],top:false});
 
-  // Open cut below ground: retaining walls up to a parapet just above the surface, no roof.
-  if(W.st==='c')for(const [a,b] of runs(g,i=>g.hv[i]<.25)){if(b-a<.002)continue;const S=samples(g,a,b,hz);
-   for(const [p0,p1] of[[-2.9,-2.6],[2.6,2.9]]){sweep(mu,g,S,{o0:()=>p0,o1:()=>p1,base:x=>hv(x),levels:[[0,x=>Math.max(.05,-hv(x)),CON]]});
-    sweep(mb,g,S,{o0:()=>p0,o1:()=>p1,base:x=>hv(x),levels:[[x=>Math.max(0,-hv(x)),x=>Math.max(.9,-hv(x)+.9),CON]]})}}
-
   if(W.covC)for(const [a,b] of W.covC){if(b-a<.001)continue;
-if(W.st==='c'){const S=samples(g,a,b,hz,.005);sweep(mu,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(.05,-hv(x)-.3),COVER]]});
- sweep(mb,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.max(0,-hv(x)-.3),x=>Math.max(.6,-hv(x)+.3),COVER]]});continue}
 sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(6.4,-hv(x)+.3),COVER]]})}
 
   if(W.st==='u'){const pts=portalsOf(W).map(P=>P.sb);
    for(let [a,b] of runs(g,i=>g.hv[i]>-6.5)){for(const sb of pts){if(Math.abs(a-sb)<.002)a=sb+.002;if(Math.abs(b-sb)<.002)b=sb-.002}if(b-a<.003)continue;
-    // Split at the surface: what is underground goes to the x-ray mesh, what sticks out (and a cap at ground level) stays solid.
-    const S=samples(g,a,b,hz,.01),top=x=>Math.max(6.4,-hv(x)+.3),gl=x=>Math.min(top(x),Math.max(0,-hv(x)-.3));
-    sweep(mu,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(gl(x),-.4),COVER]]});
-    sweep(mb,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[gl,top,COVER]]})}}
+    const S=samples(g,a,b,hz,.01);sweep(mb,g,S,{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[[x=>Math.min(-.5,-hv(x)+gapAt(g,x)-.3),x=>Math.max(6.4,-hv(x)+.3),COVER]]})}}
 
   const UG=W.ugd||g.ug;for(const under of[false,true])for(const [a,b] of(under?runs(g,i=>UG[i]).concat(COV||[]):cutRanges(runs(g,i=>!UG[i]),COV))){if(b-a<.002)continue;const S=samples(g,a,b,hz),bw=W.svc?1.4:1.6,M=under?mu:mb;
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
@@ -1030,9 +998,8 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
 
   const h=A.hv(sb),q0=lo-2.1,q1=hi+2.1,F=.6;
-  const deep=h<-2,box=(d0,d1,a0,a1,z0,z1,c,M=deep?mu:mb)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
-   sweep(M,g,[x0,x1],{o0:()=>a0,o1:()=>a1,base:()=>h,levels:[[z0,z1,c]]})};
-  if(deep)box(0,.0016,q0-F,q1+F,-h-.3,-h+.3,CON,mb);
+  const box=(d0,d1,a0,a1,z0,z1,c)=>{let x0=sb+d0*inw,x1=sb+d1*inw;if(x0>x1)[x0,x1]=[x1,x0];x0=Math.max(0,x0);x1=Math.min(g.len,x1);if(x1-x0<1e-5)return;
+   sweep(mb,g,[x0,x1],{o0:()=>a0,o1:()=>a1,base:()=>h,levels:[[z0,z1,c]]})};
 
   box(0,.0016,q0-F,q0,-.3,6.4,CON);box(0,.0016,q1,q1+F,-.3,6.4,CON);box(0,.0016,q0-F,q1+F,5.2,6.4,CON);
   box(0,.0016,q0,q0+.7,4.5,5.2,CON);box(0,.0016,q1-.7,q1,4.5,5.2,CON);
