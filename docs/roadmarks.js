@@ -284,13 +284,23 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       for (const [a, b] of wk) { const A = Math.max(0, a), E = Math.min(r.len, b), n = Math.max(1, Math.ceil((E - A) / 4)); for (let i = 0; i < n; i++) { const p = A + (E - A) * i / n, q = A + (E - A) * (i + 1) / n; if (!keep((p + q) / 2, dir * (H - ww / 2))) continue; const Q = [pos(p, dir * H), pos(q, dir * H), pos(q, dir * (H - ww)), pos(p, dir * (H - ww))].map(T.back); if (!sd) Q.reverse(); Q.push(Q[0]); walks.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Q] } }); } nWalk++; }
       solid('e', wk, dir * (H - ww - RULE.edge / 2));
       const inner = dir * (H - ww - RULE.edge - .15);
-      // 停車格: moved out to this road's edge (inside a painted walkway where there is one), keeping its shape and angle
-      const bz = [];
+      // 停車格: moved out to this road's edge (inside a painted walkway where there is one), keeping shape and angle.
+      // Bays that touch along the road move as one block, so rows parked back to back keep their spacing instead of
+      // landing on the same kerb line; a bay that would still cover one already drawn is left out.
+      const bz = [], B = [];
       for (const b of r.bays[sd]) { let s0 = 1e9, s1 = -1e9, d0 = 1e9, d1 = -1e9; for (const [s, d] of b.Q) { s0 = Math.min(s0, s); s1 = Math.max(s1, s); d0 = Math.min(d0, d); d1 = Math.max(d1, d); }
-        if (s1 < 0 || s0 > r.len) continue;
-        const inWalk = wk.some(([a, c]) => s1 > a && s0 < c), edge = H - (inWalk ? ww + RULE.edge + .1 : RULE.bayIn), sh = edge - d1;
-        const Q = b.Q.map(([s, d]) => [Math.max(0, Math.min(r.len, s)), dir * Math.max(.3, d + sh)]);
-        if (!keep((s0 + s1) / 2, dir * Math.max(.3, (d0 + d1) / 2 + sh))) continue;
+        if (s1 >= 0 && s0 <= r.len) B.push({ b, s0, s1, d0, d1 }); }
+      B.sort((p, q) => p.s0 - q.s0);
+      for (let i = 0; i < B.length;) { let j = i, end = B[i].s1, out = B[i].d1;
+        while (j + 1 < B.length && B[j + 1].s0 < end + .5) { j++; end = Math.max(end, B[j].s1); out = Math.max(out, B[j].d1); }
+        for (let k = i; k <= j; k++) B[k].out = out; i = j + 1; }
+      const drawn = [], hits = (a0, a1, e0, e1) => drawn.some(q => { const os = Math.min(a1, q[1]) - Math.max(a0, q[0]), od = Math.min(e1, q[3]) - Math.max(e0, q[2]); return os > 0 && od > 0 && os * od > .15 * Math.min((a1 - a0) * (e1 - e0), (q[1] - q[0]) * (q[3] - q[2])); });
+      for (const { b, s0, s1, d0, d1, out } of B) {
+        const inWalk = wk.some(([a, c]) => s1 > a && s0 < c), edge = H - (inWalk ? ww + RULE.edge + .1 : RULE.bayIn), sh = edge - out;
+        if (d0 + sh < .3 || hits(s0, s1, d0 + sh, d1 + sh)) continue;      // no room on this road, or it would cover another bay
+        const Q = b.Q.map(([s, d]) => [Math.max(0, Math.min(r.len, s)), dir * (d + sh)]);
+        if (!keep((s0 + s1) / 2, dir * ((d0 + d1) / 2 + sh))) continue;
+        drawn.push([s0, s1, d0 + sh, d1 + sh]);
         const ring = Q.map(([s, o]) => T.back(pos(s, o))); ring.push(ring[0]); MW[b.c === 2 ? 'pky' : 'pk'].push(ring);
         if (b.c === 3) bayFill.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [sd ? ring.slice().reverse() : ring] } });
         bz.push([s0 - .1, s1 + .1, Math.max(.3, d0 + sh)]); nBay++; }
@@ -371,13 +381,16 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           for (const k of ['r', 'y', 'g']) lens.push({ type: 'Feature', properties: { k: k + g, m: 'sig-lens-' + k, rot: [0, 0, Math.round(face * 10) / 10] }, geometry: { type: 'Point', coordinates: T.back(hd) } });
           nSig++; } } } }
   // 路燈: arms reach over the road; a lamp in a wide road's middle is a median lamp with two arms
-  let nLamp = 0;
+  let nLamp = 0; const lamps = [];
   for (const t of city) for (const l of t.L || []) { const P = T.to(l.ll); if (Math.hypot(P[0], P[1]) > radius) continue;
     const h = l.h || 6, m = beside(P[0], P[1], 20); let kind = l.k, xy = P, rot = 0;
     if (m) { const r = m.S.r, c = at(r, m.s);
       if (r.w > 12 && Math.abs(m.d - (r.c0 || 0)) < r.w * .22) { kind = kind ? 2 : 0; xy = snap ? off(r, m.s, r.c0 || 0) : P; rot = bearing(-c.dy, c.dx) - 90; }
       else { const k = kerbside(P[0], P[1], .6); xy = k.xy; rot = bearing(-k.n[0], -k.n[1]) - 90; } }   // k.n points from the road to the kerb; the arm points back
-    obj(kind === 0 ? 'lamp-post' : kind === 1 ? 'lamp-1' : 'lamp-2', xy, rot, h / (kind === 0 ? 3.5 : 8), 1); nLamp++; }
+    const twin = lamps.find(o => Math.hypot(o.xy[0] - xy[0], o.xy[1] - xy[1]) < 1.5);   // two records for one pole
+    if (twin) { if (kind > twin.kind) Object.assign(twin, { kind, rot, h }); continue; }
+    lamps.push({ kind, xy, rot, h }); }
+  for (const { kind, xy, rot, h } of lamps) { obj(kind === 0 ? 'lamp-post' : kind === 1 ? 'lamp-1' : 'lamp-2', xy, rot, h / (kind === 0 ? 3.5 : 8), 1); nLamp++; }
   // 標誌: on the kerb, facing the traffic on that side (against the flow on a one-way road)
   let nSign = 0;
   for (const t of city) for (const g of t.n || []) { const P = T.to(g.ll); if (Math.hypot(P[0], P[1]) > radius) continue;
