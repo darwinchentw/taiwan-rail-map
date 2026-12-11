@@ -257,8 +257,24 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     for (const q of raw) { const l = out[out.length - 1]; if (l && (same(l.m, q.m) || (!l.m && !q.m))) l.b = q.b; else out.push({ ...q }); }
     for (const q of out) { let A = null; if (q.m) { const W = q.m.id; A = { lf: W.lf, lb: W.one ? 0 : W.lb || 0, tf: W.tf, tb: W.tb, nopass: W.nopass }; if (q.m.rev) A = swapDir(A); }
       q.l = A && A.lf && (r.one || A.lb) ? A : null; }
+    // An unknown stretch of up to 30 m between two known ones (where one OpenStreetMap way hands over to the next) is split
+    // between its neighbours, so the lines run on through it
+    for (let i = 1; i < out.length - 1; i++) if (!out[i].l && out[i - 1].l && out[i + 1].l && out[i].b - out[i].a <= 30) {
+      const mid = (out[i].a + out[i].b) / 2; out[i - 1].b = mid; out[i + 1].a = mid; out.splice(i, 1); i--; }
     return out; };
 
+  // Lane layout of every road's runs. On a surveyed road lanes are at most 3.5 m; what is left over stays blank at the sides.
+  for (const r of R) { const full = Math.max(1, r.w - 2 * (RULE.edge + .1)); r.RS = r.paint ? runsOf(r) : [];
+    r.LY = r.RS.map(run => { const known = run.l, { lf, lb } = known || { lf: 1, lb: r.one ? 0 : 1 }, n = lf + lb, U = r.city ? Math.min(full, n * 3.5) : full, lo = -U / 2, L = U / n;
+      return { known, lf, lb, lo, hi: U / 2, L, yc: lo + lf * L }; }); }
+  // Roads that run on into each other: this one's end meets the other's start (same way round) or its end (drawn backwards)
+  for (const r of R) { if (!r.paint) continue;
+    for (const [end, key] of [[true, 'next'], [false, 'prev']]) { const c = at(r, end ? r.len : 0), dx = end ? c.dx : -c.dx, dy = end ? c.dy : -c.dy; let best = null;
+      for (const S of grid.near(c.x, c.y, 2)) { const q = S.r; if (q === r || !q.paint || q.lv !== r.lv) continue;
+        for (const qe of [false, true]) { const e = at(q, qe ? q.len : 0); if (Math.hypot(e.x - c.x, e.y - c.y) > 1.5) continue;
+          const ox = qe ? -e.dx : e.dx, oy = qe ? -e.dy : e.dy; if (ox * dx + oy * dy < .9) continue;          // carries straight on
+          if (end !== qe) { if (!best) best = { q, rev: false }; } else if (!best) best = { q, rev: true }; } }
+      r[key] = best; } }
   const lines = [], fills = [], walks = [], bayFill = [], decks = [], deckMarks = [];
   const ringLL = L => { const q = L.map(T.back); q.push(q[0]); return q; };
   const LB = { pk: [], pky: [] };              // bays drawn where they were surveyed
@@ -270,11 +286,15 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   for (const r of R) {
     const H = r.w / 2, MW = { w: [], e: [], y: [], r: [], yl: [], pk: [], pky: [] }, PO = [], BZ = [[], []];
     const c0 = r.c0 || 0, pos = (s, o) => off(r, s, o + c0), keep = (s, o) => { const [x, y] = pos(s, o); return owns(r, x, y); };
-    const long = (kind, a, b, o) => { // one solid piece, split so the parts under a bridge or on another road's surface are dropped
+    // one solid piece, split so the parts under a bridge or on another road's surface are dropped; o is an offset, or a
+    // function of s for a line that moves sideways (a lane change taper)
+    const long = (kind, a, b, o) => {
       a = Math.max(0, a); b = Math.min(r.len, b); if (b - a < .1) return;
-      const n = Math.max(1, Math.ceil((b - a) / 4)); let cur = null; const bends = r.cum.filter(c => c > a && c < b);
-      const flush = () => { if (!cur) return; const S = [cur[0], ...bends.filter(c => c > cur[0] + .05 && c < cur[1] - .05), cur[1]]; MW[kind].push(S.map(s => T.back(pos(s, o)))); cur = null; };
-      for (let i = 0; i < n; i++) { const p = a + (b - a) * i / n, q = a + (b - a) * (i + 1) / n; if (keep((p + q) / 2, o)) { if (cur) cur[1] = q; else cur = [p, q]; } else flush(); }
+      const of = typeof o === 'function' ? o : () => o, n = Math.max(1, Math.ceil((b - a) / 4)); let cur = null; const bends = r.cum.filter(c => c > a && c < b);
+      const flush = () => { if (!cur) return; const S = [cur[0], ...bends.filter(c => c > cur[0] + .05 && c < cur[1] - .05), cur[1]];
+        if (typeof o === 'function') for (let x = Math.ceil(cur[0] / 2) * 2; x < cur[1]; x += 2) if (x > cur[0] + .05) S.push(x);
+        S.sort((p, q) => p - q); MW[kind].push(S.map(s => T.back(pos(s, of(s))))); cur = null; };
+      for (let i = 0; i < n; i++) { const p = a + (b - a) * i / n, q = a + (b - a) * (i + 1) / n; if (keep((p + q) / 2, of((p + q) / 2))) { if (cur) cur[1] = q; else cur = [p, q]; } else flush(); }
       flush(); };
     const solid = (kind, RR, o) => { for (const [a, b] of RR) long(kind, a, b, o); };
     const dashed = (kind, RR, o) => { const [on, gap] = RULE.dash, P = on + gap; for (const [a, b] of RR) for (let x = Math.floor(a / P) * P; x < b; x += P) { const p = Math.max(a, x), q = Math.min(b, x + on); if (q - p > .3) long(kind, p, q, o); } };
@@ -336,22 +356,41 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       // Traffic leaving a junction doesn't stop at the crosswalk right after it
       for (let i = stops.length - 1; i >= 0; i--) { const t = stops[i]; if (r.zones.some(([a, b]) => { const q = t.d > 0 ? t.s - b : a - t.s; return q > -1 && q < 20; })) stops.splice(i, 1); }
       const cross = [...r.zones.map(([a, b]) => [a, b]), ...r.cw.map(c => [c.s - (c.hb || hb) - .5, c.s + (c.hb || hb) + .5])];
-      for (const run of runsOf(r)) {
-        const known = run.l, { lf, lb, tf, tb, nopass } = known || { lf: 1, lb: r.one ? 0 : 1 }, n = lf + lb, in_ = RULE.edge + .1, full = Math.max(1, r.w - 2 * in_);
-        // On a surveyed road lanes are at most 3.5 m; what is left over stays blank at the sides
-        const U = r.city ? Math.min(full, n * 3.5) : full, lo = -U / 2, hi = U / 2, L = U / n, yc = lo + lf * L, yF = yc, yB = yc;
+      const RS = r.RS, LY = r.LY, in_ = RULE.edge + .1, full = Math.max(1, r.w - 2 * in_), c0r = r.c0 || 0;
+      // Where the layout changes from one run to the next (or from this road to the one it runs on into), lines that carry
+      // on move across over 30 m, 15 m each side of the join
+      const TAPER = 15, ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+      const fits = (p, q) => p && q && p.known && q.known && !p.lb === !q.lb;
+      // the layout across a join to another road, as an offset in this road's frame
+      const across = (J, end) => { if (!J) return null; const q = J.q, l = end ? q.LY[0] : q.LY[q.LY.length - 1], k = J.rev ? -1 : 1;
+        if (!l) return null; const m = J.rev ? { known: l.known, lf: l.lb, lb: l.lf, lo: -l.hi, hi: -l.lo, L: l.L, yc: -l.yc } : l, sh = k * (q.c0 || 0) - c0r;
+        return { l: m, sh }; };
+      const moving = (ri, val) => { const run = RS[ri], cur = val(LY[ri]);
+        let pv = ri > 0 && RS[ri - 1].b === run.a && fits(LY[ri - 1], LY[ri]) ? val(LY[ri - 1]) : null, nv = ri < RS.length - 1 && RS[ri + 1].a === run.b && fits(LY[ri], LY[ri + 1]) ? val(LY[ri + 1]) : null;
+        if (ri === 0 && run.a < .5) { const x = across(r.prev, false); if (x && fits(x.l, LY[ri])) pv = val(x.l) + x.sh; }
+        if (ri === RS.length - 1 && run.b > r.len - .5) { const x = across(r.next, true); if (x && fits(LY[ri], x.l)) nv = val(x.l) + x.sh; }
+        if ((pv == null || Math.abs(pv - cur) < .05) && (nv == null || Math.abs(nv - cur) < .05)) return cur;
+        return s => { let v = cur; if (pv != null && s < run.a + TAPER) v = pv + (cur - pv) * ease((s - run.a + TAPER) / (2 * TAPER));
+          if (nv != null && s > run.b - TAPER) v = cur + (nv - cur) * ease((s - run.b + TAPER) / (2 * TAPER)); return v; }; };
+      const at0 = (o, run) => typeof o === 'function' ? o((run.a + run.b) / 2) : o;
+      for (let ri = 0; ri < RS.length; ri++) { const run = RS[ri];
+        const { known, lf, lb, lo, hi, L, yc } = LY[ri], { tf, tb, nopass } = known || {}, yF = yc, yB = yc;
         const base = cut([[run.a, run.b]], cross).filter(([a, b]) => b - a > 10 || b - a > (run.b - run.a) * .9);
         // 路面邊線
         if (!r.city) { const eb = cut([[run.a, run.b]], r.zones.map(([a, b]) => [a, b])); solid('e', cut(eb, kb[1]), lo - RULE.edge / 2); solid('e', cut(eb, kb[0]), hi + RULE.edge / 2); }
         // 行車分向線／分向限制線
-        if (lb && known) { const g = (RULE.line + RULE.dbl) / 2; if (lf >= 2 || lb >= 2 || nopass) { solid('y', bayCut(base, yc - g), yc - g); solid('y', bayCut(base, yc + g), yc + g); } else dashed('y', bayCut(base, yc), yc); }
+        if (lb && known) { const g = (RULE.line + RULE.dbl) / 2, ym = moving(ri, l => l.yc);
+          const off = d2 => typeof ym === 'function' ? s => ym(s) + d2 : ym + d2;
+          if (lf >= 2 || lb >= 2 || nopass) { solid('y', bayCut(base, yc - g), off(-g)); solid('y', bayCut(base, yc + g), off(g)); } else dashed('y', bayCut(base, yc), off(0)); }
         for (const d of lb ? [1, -1] : [1]) {
           const m = d > 0 ? lf : lb, turn = d > 0 ? tf : tb, mine = stops.filter(t => t.d === d);
           let RR = cut(base, mine.map(t => d > 0 ? [t.s, Math.max(t.s, t.to)] : [Math.min(t.s, t.to), t.s]));
           const Z = m > 1 ? mine.map(t => d > 0 ? [t.s - RULE.noChange, t.s] : [t.s, t.s + RULE.noChange]) : [];
-          for (let i = 1; i < m; i++) { const o = d > 0 ? lo + i * L : yB + i * L;
-            dashed('w', bayCut(cut(RR, Z), o), o);                                              // 車道線
-            const g = (RULE.line + RULE.dbl) / 2; for (const z of Z) { const c = bayCut(clip(RR, z[0], z[1]), o); solid('w', c, o - g); solid('w', c, o + g); } } // 禁止變換車道線
+          for (let i = 1; i < m; i++) { const o0 = d > 0 ? lo + i * L : yB + i * L;
+            // the same lane line in the next layout, if it has one, is met with a taper
+            const o = moving(ri, l => (d > 0 ? i < l.lf : i < l.lb) ? (d > 0 ? l.lo + i * l.L : l.yc + i * l.L) : o0), oa = at0(o, run);
+            dashed('w', bayCut(cut(RR, Z), oa), o);                                             // 車道線
+            const g = (RULE.line + RULE.dbl) / 2; for (const z of Z) { const c = bayCut(clip(RR, z[0], z[1]), oa); solid('w', c, o0 - g); solid('w', c, o0 + g); } } // 禁止變換車道線
           for (const t of mine) { if (t.s < run.a || t.s > run.b) continue;
             const [a, b] = d > 0 ? [t.s - RULE.stop, t.s] : [t.s, t.s + RULE.stop], e0 = r.city ? -full / 2 : lo, e1 = r.city ? full / 2 : hi, [o0, o1] = !lb ? [e0, e1] : d > 0 ? [e0, yF - .2] : [yB + .2, e1], k = Math.max(1, Math.round((o1 - o0) / 1.2)), n0 = PO.length;
             for (let i = 0; i < k; i++) box(a, b, o0 + (o1 - o0) * i / k, o0 + (o1 - o0) * (i + 1) / k);   // 停止線
