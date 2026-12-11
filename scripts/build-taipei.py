@@ -4,9 +4,7 @@
 
   pip install pyshp pyproj shapely pillow numpy
   python3 scripts/build-taipei.py FOLDER     FOLDER holds the unpacked files (any depth):
-      Road.shp         臺北市寬度超過8公尺道路GIS圖資   (工務局新建工程處)                      -> s, md
-      road_pave.shp    臺北市道路銑鋪區塊圖資           (工務局新建工程處): the blocks outside Road.shp,
-                       i.e. the lanes and alleys under 8 m                                          -> a
+      road_pave.shp    臺北市道路銑鋪區塊圖資           (工務局新建工程處): the road surface      -> s
       grapline_*.shp   臺北市標線型人行道（含行穿線）   (交通管制工程處); the newest grapline_YYYYMMDDHHMM.shp wins,
                        else the separate 臺北市行穿線 files                                         -> c, w
       noparkin_*.shp   臺北市禁停紅黃線路段分布圖       (交通管制工程處)                        -> r, y
@@ -19,12 +17,12 @@
                        標誌對應表 (標誌內容,圖示檔名,SignKind,對應方式,牌面數值): which real sign each 標誌內容 is,
                        with the icons (禁18.png, …) anywhere in FOLDER; names zipped as #Uxxxx are read too
 Every part is optional: a part whose files are missing keeps what docs/data/taipei already holds.
-Parking bays win over red and yellow lines: the stretch of a line that runs through a bay is dropped.
+Everything keeps the coordinates of its source data; nothing is moved, merged or trimmed here.
 Only shapes, types and sizes are kept; the staff and petitioner names in the source tables are never copied.
 
 Tile format, per 0.01° tile (integers are 1e-6 degrees; "chained" means each item's first point is a delta from the
 previous item's, starting at the tile's south-west corner):
-  s [[outer ring, holes...]]   a [[outer ring, holes...]] lane and alley surfaces   md [[width cm, ring]] centre medians
+  s [[outer ring, holes...]] road surface (銑鋪區塊)
   c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
   p [cat, dx, dy, angle*10, length cm, width cm]   chained bay centres; angle of the long side, from east, anticlockwise
     [cat + 10, dx, dy, ...]                          a bay that is not a rectangle: its corners, delta-coded on from the centre
@@ -48,7 +46,7 @@ LL = Transformer.from_crs(3826, 4326, always_xy=True).transform; XY = Transforme
 find = lambda p: sorted(glob.glob(os.path.join(SRC, '**', p), recursive=True))
 read = lambda f: [(x.shape, x.record.as_dict()) for x in shapefile.Reader(f, encoding='utf-8').iterShapeRecords()]
 geom = lambda s: shape(s.__geo_interface__).buffer(0)
-PARTS = ('s', 'a', 'md', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
+PARTS = ('s', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
 tiles = collections.defaultdict(lambda: {k: [] for k in PARTS})
 old = {}
 if os.path.exists(os.path.join(OUT, 'index.json')):           # start from what is published, part by part
@@ -81,71 +79,16 @@ def unchain(k, part, npre):
     for it in tiles[k][part]: px += it[npre]; py += it[npre + 1]; yield px / K, py / K, it
 log = []
 
-# Road surface: the shapes cover building line to building line, so take the recorded sidewalk area off the outer edge
-if find('Road.shp'):
-    fresh('s', 'md'); ns = nm = 0
-    A = [(geom(s), r) for s, r in read(find('Road.shp')[0])]; A = [(g, r) for g, r in A if not g.is_empty]
-    U = shapely.unary_union([g for g, _ in A]); B = U.boundary
-    segs = []
-    for l in (B.geoms if hasattr(B, 'geoms') else [B]):
-        c = list(l.coords); segs += [LineString(c[i:i + 2]) for i in range(len(c) - 1)]
-    T = STRtree(segs); P = []
-    for g, r in A:
-        near = g.buffer(.05); parts = [segs[j].intersection(near) for j in T.query(near)]; ob = sum(p.length for p in parts)
-        P.append([parts, min(8, r['SWALK_AREA'] / ob) if ob > 5 else 0])
-    TA = STRtree([g for g, _ in A])
-    for i, (g, r) in enumerate(A):
-        parts, d = P[i]
-        if str(r['TT']) == '1':             # a junction's corners: the sidewalk is as deep as on the streets that meet there
-            q = [P[j][1] for j in TA.query(g.buffer(.5)) if j != i and str(A[j][1]['TT']) == '0' and A[j][0].distance(g) < .5]
-            if q: d = max(d, sum(q) / len(q))
-        c = g.difference(shapely.unary_union(parts).buffer(d, cap_style='round')) if d > .15 else g
-        c = c.buffer(-.6, join_style='mitre').buffer(.6, join_style='mitre')    # drop slivers at the seams
-        c = c.buffer(.1, join_style='mitre').simplify(.1)
-        for p in (c.geoms if hasattr(c, 'geoms') else [c]):
-            if p.is_empty or p.area < 4: continue
-            m = p.representative_point(); tile(m.x, m.y)['s'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); ns += 1
-        # 中央分隔島: CEN_MEDIAN is its area, so area / length is its width; it runs down the middle of the carriageway,
-        # found by slicing the carriageway across its long axis. It stops 6 m short of each end, where the junction is.
-        L0 = float(r['ROADLENGHT'] or 0); wm = float(r['CEN_MEDIAN'] or 0) / L0 if L0 > 20 else 0
-        if str(r['TT']) == '0' and .3 <= wm <= 12 and not c.is_empty:
-            cc = max(c.geoms, key=lambda q: q.area) if hasattr(c, 'geoms') else c
-            R_ = list(cc.minimum_rotated_rectangle.exterior.coords); e0 = (R_[1][0] - R_[0][0], R_[1][1] - R_[0][1]); e1 = (R_[2][0] - R_[1][0], R_[2][1] - R_[1][1])
-            ax = e0 if math.hypot(*e0) >= math.hypot(*e1) else e1; la = math.hypot(*ax); ux, uy = ax[0] / la, ax[1] / la; ctr = cc.centroid
-            mids = []
-            for t in [i * 3 - la / 2 for i in range(int(la / 3) + 1)]:
-                cx, cy = ctr.x + ux * t, ctr.y + uy * t; cut = LineString([(cx - uy * 60, cy + ux * 60), (cx + uy * 60, cy - ux * 60)]).intersection(cc)
-                parts = [q for q in (cut.geoms if hasattr(cut, 'geoms') else [cut]) if q.geom_type == 'LineString' and q.length > wm + 4]
-                if parts: q = max(parts, key=lambda q: q.length); mids.append(q.interpolate(.5, normalized=True).coords[0])
-            if len(mids) >= 3:
-                mids = [mids[0]] + [tuple(sum(q[j] for q in mids[i - 1:i + 2]) / 3 for j in (0, 1)) for i in range(1, len(mids) - 1)] + [mids[-1]]   # smooth slice jitter
-                cl = LineString(mids)
-                if cl.length > 16:
-                    cl = shapely.ops.substring(cl, 6, cl.length - 6); md = cl.buffer(wm / 2, cap_style='flat').intersection(cc.buffer(-1))
-                    for q in (md.geoms if hasattr(md, 'geoms') else [md]):
-                        if q.geom_type == 'Polygon' and q.area > 2: m = q.representative_point(); tile(m.x, m.y)['md'].append([round(wm * 100), enc(q.simplify(.08).exterior.coords[:-1])]); nm += 1
-    log.append(f'{ns} road shapes, {nm} centre medians')
-
-# Lanes and alleys: 銑鋪區塊 (one block per stretch of carriageway, its WIDTH matches its shape) where Road.shp has no road.
-# Road.shp shapes run building line to building line; one from this run, else the published carriageways widened a little.
+# Road surface: 銑鋪區塊, one block per stretch of carriageway (its WIDTH matches its shape), junctions included
 if find('road_pave.shp'):
-    fresh('a'); na = 0
-    if find('Road.shp'): R8 = [geom(s) for s, _ in read(find('Road.shp')[0])]
-    else: R8 = [Polygon(unenc(p[0])).buffer(4) for t in tiles.values() for p in t['s']]
-    R8 = [g for g in R8 if not g.is_empty]; T8 = STRtree(R8)
-    for s, r in read(find('road_pave.shp')[0]):
-        if s.shapeType == 0 or len(s.points) < 3: continue
-        g = geom(s)
-        if g.is_empty or g.area < 4: continue
-        near = [R8[j] for j in T8.query(g)]
-        if near:
-            if sum(g.intersection(h).area for h in near) > .5 * g.area: continue          # Road.shp has this road
-            g = g.difference(shapely.unary_union(near))
-        g = g.buffer(-.3, join_style='mitre').buffer(.3, join_style='mitre').simplify(.1)
+    fresh('s'); ns = 0
+    for s_, r in read(find('road_pave.shp')[0]):
+        if s_.shapeType == 0 or len(s_.points) < 3: continue
+        g = geom(s_).simplify(.1)
         for p in (g.geoms if hasattr(g, 'geoms') else [g]):
-            if p.geom_type != 'Polygon' or p.area < 4: continue
-            m = p.representative_point(); tile(m.x, m.y)['a'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); na += 1
-    log.append(f'{na} lane and alley surfaces')
+            if p.geom_type != 'Polygon' or p.is_empty or p.area < 2: continue
+            m = p.representative_point(); tile(m.x, m.y)['s'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); ns += 1
+    log.append(f'{ns} road surface blocks')
 
 # Crosswalks. 08/A8 枕木紋 40 cm gaps, 18/B8 枕木紋 80 cm gaps, 09/A9 斑馬紋; 08 and 18 run east-west, A8 and B8 north-south
 if find('grapline_*.shp'):
@@ -200,10 +143,6 @@ if find('noparkin_*.shp'):
     log.append(f'lines {dict(nl)}')
 
 # Roadside parking bays. Most records are one bay; a record with pknum > 1 is a strip of bays side by side.
-def rect_of(x, y, ang, a, b):
-    h = math.radians(ang); du, dv = (math.cos(h) * a / 2, math.sin(h) * a / 2), (-math.sin(h) * b / 2, math.cos(h) * b / 2)
-    return Polygon([(x + s1 * du[0] + s2 * dv[0], y + s1 * du[1] + s2 * dv[1]) for s1, s2 in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-BAYS = []                        # bay outlines in TWD97, for the red/yellow trim below
 if find('park01_*.shp'):
     fresh('p'); items = []; cnt = collections.Counter()
     for s, r in read(find('park01_*.shp')[-1]):
@@ -228,36 +167,14 @@ if find('park01_*.shp'):
             k = cat if cat >= 0 else 1 if a_ < 2.6 and b_ < 1.25 else 0
             lng, lat = LL(x, y)
             if rect:
-                items.append((lng, lat, [k], [round(an * 10), round(a_ * 100), round(b_ * 100)])); BAYS.append(rect_of(x, y, an, a_, b_))
+                items.append((lng, lat, [k], [round(an * 10), round(a_ * 100), round(b_ * 100)]))
             else:
                 q = g.simplify(.05); ring = []; px, py = round(lng * K), round(lat * K)
                 for qx, qy in q.exterior.coords[:-1]:
                     A_, B_ = LL(qx, qy); X, Y = round(A_ * K), round(B_ * K); ring += [X - px, Y - py]; px, py = X, Y
-                items.append((lng, lat, [k + 10], ring)); BAYS.append(q)
+                items.append((lng, lat, [k + 10], ring))
             cnt[k] += 1
     chain('p', items); log.append(f'parking bays {dict(sorted(cnt.items()))} (0 car, 1 motorcycle, 2 loading/taxi, 3 disabled)')
-elif any(t['p'] for t in tiles.values()):        # bays already published: rebuild their outlines for the trim
-    for k in list(tiles):
-        for lng, lat, it in unchain(k, 'p', 1):
-            x, y = XY(lng, lat)
-            if it[0] < 10: BAYS.append(rect_of(x, y, it[3] / 10, it[4] / 100, it[5] / 100)); continue
-            ring, px, py = [], round(lng * K), round(lat * K)
-            for i in range(3, len(it) - 1, 2): px += it[i]; py += it[i + 1]; ring.append(XY(px / K, py / K))
-            if len(ring) > 2: BAYS.append(Polygon(ring))
-
-# Bays win: drop the stretch of a red or yellow line that runs within 30 cm of a bay
-if BAYS:
-    TB = STRtree(BAYS); cut = collections.Counter(); lines = []
-    for t in tiles.values():
-        for k in ('r', 'y'): lines += [(k, unenc(e)) for e in t[k]]; t[k] = []
-    for k, pts in lines:
-        l = LineString(pts); near = [BAYS[i] for i in TB.query(l.buffer(.3))]
-        if near:
-            rest = l.difference(shapely.unary_union(near).buffer(.3)); cut[k] += 1
-            parts = [g for g in (rest.geoms if hasattr(rest, 'geoms') else [rest]) if g.geom_type == 'LineString' and g.length >= .5]
-        else: parts = [l]
-        for g in parts: m = g.interpolate(.5, normalized=True); tile(m.x, m.y)[k].append(enc(g.coords))
-    log.append(f'red/yellow lines trimmed at bays: {dict(cut)}')
 
 def table(f):
     b = open(f, 'rb').read()
