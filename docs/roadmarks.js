@@ -275,6 +275,42 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           const ox = qe ? -e.dx : e.dx, oy = qe ? -e.dy : e.dy; if (ox * dx + oy * dy < .9) continue;          // carries straight on
           if (end !== qe) { if (!best) best = { q, rev: false }; } else if (!best) best = { q, rev: true }; } }
       r[key] = best; } }
+  // 高架 height profiles. Elevated pieces that run on into each other are chained into one viaduct; along it the deck height
+  // (from OpenStreetMap, else 6 m a level) is cleaned of odd samples, held to a 4 % grade, and ends at the road it meets:
+  // the ground where it comes down to a street, or the height of another viaduct it joins.
+  { const B = R.filter(r => r.lv), GRADE = .04, STEP = 5;
+    const ends = r => [0, r.len].map(s => { const c = at(r, s); return { x: c.x, y: c.y, dx: s ? c.dx : -c.dx, dy: s ? c.dy : -c.dy }; });
+    for (const r of B) { r.bl = [null, null]; const E = ends(r);
+      for (let k = 0; k < 2; k++) { const e = E[k];
+        for (const S of grid.near(e.x, e.y, 2)) { const q = S.r; if (q === r || !q.lv) continue; const F = ends(q);
+          for (let j = 0; j < 2; j++) if (Math.hypot(F[j].x - e.x, F[j].y - e.y) < 1.5 && -(F[j].dx * e.dx + F[j].dy * e.dy) > .7) r.bl[k] = { q, j }; } } }
+    const rawAt = (x, y, dx, dy, lv) => { const h = deckAt(x, y, dx, dy); return h == null ? lv * 6 : h; };
+    const seen = new Set();
+    for (const r0 of B) { if (seen.has(r0)) continue;
+      // walk back to the chain's first piece, then forward along it
+      let r = r0, fromEnd = 0, guard = 0; while (r.bl[fromEnd] && !seen.has(r.bl[fromEnd].q) && r.bl[fromEnd].q !== r0 && guard++ < 200) { const { q, j } = r.bl[fromEnd]; r = q; fromEnd = 1 - j; }
+      const chain = []; let at0 = 0; guard = 0;
+      for (let cur = r, inEnd = fromEnd; cur && !seen.has(cur) && guard++ < 400;) { seen.add(cur); const rev = inEnd === 1; chain.push({ r: cur, rev, off: at0 }); at0 += cur.len;
+        const nx = cur.bl[1 - inEnd]; if (!nx) break; cur = nx.q; inEnd = nx.j; }
+      const L = at0, n = Math.max(2, Math.ceil(L / STEP) + 1), H = new Array(n);
+      const where = t => { let c = chain[chain.length - 1]; for (const k of chain) if (t <= k.off + k.r.len) { c = k; break; } const sl = Math.max(0, Math.min(c.r.len, t - c.off)); return { c, s: c.rev ? c.r.len - sl : sl }; };
+      for (let i = 0; i < n; i++) { const { c, s } = where(L * i / (n - 1)), p = at(c.r, s); H[i] = rawAt(p.x, p.y, p.dx, p.dy, c.r.lv); }
+      // what each end of the viaduct meets: another viaduct (its height there) or a street (the ground)
+      const anchor = k => { const c = k ? chain[chain.length - 1] : chain[0], s = (k ? !c.rev : c.rev) ? c.r.len : 0, p = at(c.r, s);
+        for (const S of grid.near(p.x, p.y, 3)) { const q = S.r; if (!q.lv || chain.some(z => z.r === q)) continue; const pr = project(S, p.x, p.y); if (pr.d < q.w / 2 + 1) return rawAt(p.x, p.y, S.dx, S.dy, q.lv); }
+        return 0; };
+      const A0 = anchor(0), A1 = anchor(1);
+      // odd samples out: the median of each 55 m
+      const M = H.map((_, i) => { const w = H.slice(Math.max(0, i - 5), i + 6).sort((a, b) => a - b); return w[w.length >> 1]; });
+      // ramps: no steeper than the grade from each end's anchor; then the grade both ways along the whole viaduct
+      const g = GRADE * L / (n - 1);
+      for (let i = 0; i < n; i++) M[i] = Math.min(M[i], A0 + g * i, A1 + g * (n - 1 - i));
+      M[0] = A0; M[n - 1] = A1;
+      for (let i = 1; i < n; i++) M[i] = Math.max(M[i - 1] - g, Math.min(M[i - 1] + g, M[i]));
+      for (let i = n - 2; i >= 0; i--) M[i] = Math.max(M[i + 1] - g, Math.min(M[i + 1] + g, M[i]));
+      for (let pass = 0; pass < 2; pass++) { const C = M.slice(); for (let i = 1; i < n - 1; i++) { let t = 0, w = 0; for (let k = -4; k <= 4; k++) { const j = i + k; if (j < 0 || j >= n) continue; t += C[j]; w++; } M[i] = t / w; } M[0] = A0; M[n - 1] = A1; }
+      for (const c of chain) { const off = c.off, rev = c.rev, len = c.r.len;
+        c.r.zProf = s => { const t = off + (rev ? len - s : s), f = Math.max(0, Math.min(n - 1, t / L * (n - 1))), i = Math.min(n - 2, Math.floor(f)); return M[i] + (M[i + 1] - M[i]) * (f - i); }; } } }
   const lines = [], fills = [], walks = [], bayFill = [], decks = [], deckMarks = [];
   const ringLL = L => { const q = L.map(T.back); q.push(q[0]); return q; };
   const LB = { pk: [], pky: [] };              // bays drawn where they were surveyed
@@ -404,10 +440,10 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         }
       }
     }
-    if (r.lv) {          // 高架: a deck at its height (from OSM, else 6 m a level), with its markings as thin strips on top
-      const zAt = s => { const c = at(r, s), h = deckAt(c.x, c.y, c.dx, c.dy); return h == null ? r.lv * 6 : h; }, H2 = r.w / 2;
-      const k = Math.max(1, Math.ceil(r.len / 6));
-      for (let i = 0; i < k; i++) { const p = r.len * i / k, q = r.len * (i + 1) / k, z = zAt((p + q) / 2); if (z < .5) continue;
+    if (r.lv) {          // 高架: a deck at its height along the viaduct's profile, with its markings as thin strips on top
+      const zAt = s => r.zProf ? r.zProf(s) : r.lv * 6, H2 = r.w / 2;
+      const k = Math.max(1, Math.ceil(r.len / 3));          // 3 m slabs: on a 4 % ramp each steps 12 cm
+      for (let i = 0; i < k; i++) { const p = r.len * i / k, q = r.len * (i + 1) / k, z = zAt((p + q) / 2); if (z < .3) continue;
         const Q = [pos(p, -H2), pos(q, -H2), pos(q, H2), pos(p, H2)].map(T.back); Q.push(Q[0]); decks.push({ type: 'Feature', properties: { z, b: Math.max(0, z - .8) }, geometry: { type: 'Polygon', coordinates: [Q] } }); }
       const HW = { w: RULE.line, y: RULE.line, e: RULE.edge, r: RULE.curb, yl: RULE.curb, pk: RULE.bay, pky: RULE.bay };
       const zXY = (x, y) => { let best = null; for (const S of grid.near(x, y, 4)) if (S.r === r) { const q = project(S, x, y); if (!best || q.d < best.d) best = q; } return best ? zAt(best.s) : r.lv * 6; };
