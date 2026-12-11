@@ -4,7 +4,7 @@
 
   pip install pyshp pyproj shapely pillow numpy
   python3 scripts/build-taipei.py FOLDER     FOLDER holds the unpacked files (any depth):
-      Road.shp         臺北市寬度超過8公尺道路GIS圖資   (工務局新建工程處)                      -> s
+      Road.shp         臺北市寬度超過8公尺道路GIS圖資   (工務局新建工程處)                      -> s, k, md
       grapline_*.shp   臺北市標線型人行道（含行穿線）   (交通管制工程處); the newest grapline_YYYYMMDDHHMM.shp wins,
                        else the separate 臺北市行穿線 files                                         -> c, w
       noparkin_*.shp   臺北市禁停紅黃線路段分布圖       (交通管制工程處)                        -> r, y
@@ -22,7 +22,8 @@ Only shapes, types and sizes are kept; the staff and petitioner names in the sou
 
 Tile format, per 0.01° tile (integers are 1e-6 degrees; "chained" means each item's first point is a delta from the
 previous item's, starting at the tile's south-west corner):
-  s [[outer ring, holes...]]   c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
+  s [[outer ring, holes...]]   k [[outer ring, holes...]] sidewalks   md [[width cm, ring]] centre medians
+  c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
   p [cat, dx, dy, angle*10, length cm, width cm]   chained bay centres; angle of the long side, from east, anticlockwise
     [cat + 10, dx, dy, ...]                          a bay that is not a rectangle: its corners, delta-coded on from the centre
     cat 0 car, 1 motorcycle, 2 loading/taxi (yellow), 3 disabled (blue)
@@ -31,7 +32,7 @@ previous item's, starting at the tile's south-west corner):
   n [model, dx, dy]            chained; model indexes index.json "signs"
 """
 import sys, os, glob, json, math, shutil, collections, csv
-import shapefile, shapely
+import shapefile, shapely, shapely.ops
 from pyproj import Transformer
 from shapely.geometry import shape, Polygon, LineString
 from shapely.strtree import STRtree
@@ -45,7 +46,7 @@ LL = Transformer.from_crs(3826, 4326, always_xy=True).transform; XY = Transforme
 find = lambda p: sorted(glob.glob(os.path.join(SRC, '**', p), recursive=True))
 read = lambda f: [(x.shape, x.record.as_dict()) for x in shapefile.Reader(f, encoding='utf-8').iterShapeRecords()]
 geom = lambda s: shape(s.__geo_interface__).buffer(0)
-PARTS = ('s', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
+PARTS = ('s', 'k', 'md', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
 tiles = collections.defaultdict(lambda: {k: [] for k in PARTS})
 old = {}
 if os.path.exists(os.path.join(OUT, 'index.json')):           # start from what is published, part by part
@@ -80,7 +81,7 @@ log = []
 
 # Road surface: the shapes cover building line to building line, so take the recorded sidewalk area off the outer edge
 if find('Road.shp'):
-    fresh('s'); ns = 0
+    fresh('s', 'k', 'md'); ns = nk = nm = 0
     A = [(geom(s), r) for s, r in read(find('Road.shp')[0])]; A = [(g, r) for g, r in A if not g.is_empty]
     U = shapely.unary_union([g for g, _ in A]); B = U.boundary
     segs = []
@@ -102,7 +103,32 @@ if find('Road.shp'):
         for p in (c.geoms if hasattr(c, 'geoms') else [c]):
             if p.is_empty or p.area < 4: continue
             m = p.representative_point(); tile(m.x, m.y)['s'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); ns += 1
-    log.append(f'{ns} road shapes')
+        # 人行道: what the carriageway left of the shape, building line to kerb
+        if d > .15:
+            sw = g.difference(c).buffer(-.15, join_style='mitre').buffer(.15, join_style='mitre').simplify(.1)
+            for p in (sw.geoms if hasattr(sw, 'geoms') else [sw]):
+                if p.is_empty or p.area < 3 or p.area / max(p.length, 1) < .35: continue
+                m = p.representative_point(); tile(m.x, m.y)['k'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); nk += 1
+        # 中央分隔島: CEN_MEDIAN is its area, so area / length is its width; it runs down the middle of the carriageway,
+        # found by slicing the carriageway across its long axis. It stops 6 m short of each end, where the junction is.
+        L0 = float(r['ROADLENGHT'] or 0); wm = float(r['CEN_MEDIAN'] or 0) / L0 if L0 > 20 else 0
+        if str(r['TT']) == '0' and .3 <= wm <= 12 and not c.is_empty:
+            cc = max(c.geoms, key=lambda q: q.area) if hasattr(c, 'geoms') else c
+            R_ = list(cc.minimum_rotated_rectangle.exterior.coords); e0 = (R_[1][0] - R_[0][0], R_[1][1] - R_[0][1]); e1 = (R_[2][0] - R_[1][0], R_[2][1] - R_[1][1])
+            ax = e0 if math.hypot(*e0) >= math.hypot(*e1) else e1; la = math.hypot(*ax); ux, uy = ax[0] / la, ax[1] / la; ctr = cc.centroid
+            mids = []
+            for t in [i * 3 - la / 2 for i in range(int(la / 3) + 1)]:
+                cx, cy = ctr.x + ux * t, ctr.y + uy * t; cut = LineString([(cx - uy * 60, cy + ux * 60), (cx + uy * 60, cy - ux * 60)]).intersection(cc)
+                parts = [q for q in (cut.geoms if hasattr(cut, 'geoms') else [cut]) if q.geom_type == 'LineString' and q.length > wm + 4]
+                if parts: q = max(parts, key=lambda q: q.length); mids.append(q.interpolate(.5, normalized=True).coords[0])
+            if len(mids) >= 3:
+                mids = [mids[0]] + [tuple(sum(q[j] for q in mids[i - 1:i + 2]) / 3 for j in (0, 1)) for i in range(1, len(mids) - 1)] + [mids[-1]]   # smooth slice jitter
+                cl = LineString(mids)
+                if cl.length > 16:
+                    cl = shapely.ops.substring(cl, 6, cl.length - 6); md = cl.buffer(wm / 2, cap_style='flat').intersection(cc.buffer(-1))
+                    for q in (md.geoms if hasattr(md, 'geoms') else [md]):
+                        if q.geom_type == 'Polygon' and q.area > 2: m = q.representative_point(); tile(m.x, m.y)['md'].append([round(wm * 100), enc(q.simplify(.08).exterior.coords[:-1])]); nm += 1
+    log.append(f'{ns} road shapes, {nk} sidewalks, {nm} centre medians')
 
 # Crosswalks. 08/A8 枕木紋 40 cm gaps, 18/B8 枕木紋 80 cm gaps, 09/A9 斑馬紋; 08 and 18 run east-west, A8 and B8 north-south
 if find('grapline_*.shp'):
