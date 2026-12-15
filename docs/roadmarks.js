@@ -616,10 +616,38 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   if (cityUrl) fetch(cityUrl + 'index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => { if (j) { CITY.idx = j; CITY.keys = new Set(j.keys); refresh(); } }).catch(() => {});
   const cityTiles = (c, radius) => { if (!CITY.idx) return []; const t = CITY.idx.tile, dx = (radius + 100) / 101000 , dy = (radius + 100) / 111000, out = [];
     for (let x = Math.floor((c[0] - dx) / t); x <= Math.floor((c[0] + dx) / t); x++) for (let y = Math.floor((c[1] - dy) / t); y <= Math.floor((c[1] + dy) / t); y++) { const k = x + '_' + y; if (!CITY.keys.has(k)) continue;
-      const v = CITY.has.get(k); if (v && v.s) out.push(v); else if (!v) { CITY.has.set(k, {}); fetch(cityUrl + k + '.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { CITY.has.set(k, decode(j, k)); refresh(); }).catch(() => setTimeout(() => CITY.has.delete(k), 10000)); } }
+      const v = CITY.has.get(k); if (v && v.s) out.push(v); else if (!v) { CITY.has.set(k, {}); fetch(cityUrl + k + '.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { const v = decode(j, k); v._k = k; CITY.has.set(k, v); refresh(); }).catch(() => setTimeout(() => CITY.has.delete(k), 10000)); } }
     return out; };
 
   let built = null, timer = 0, active = null, shown = false, tint = '', nCity = 0; const widths = new Map();
+  // The markings are built in a worker (roadmarks-worker.js) so the map never waits for them; if the browser can't run it,
+  // they're built here as before.
+  let worker = null, busy = false, again = false, seq = 0, osmSent = -1; const citySent = new Set(), tileSent = new Set();
+  try {
+    worker = new Worker(new URL('./roadmarks-worker.js', import.meta.url), { type: 'module' });
+    worker.onerror = e => { console.warn('roadmarks worker unavailable, building on the main thread:', e.message || e); worker = null; busy = false; built = null; refresh(); };
+    worker.onmessage = ({ data }) => {
+      // A first, partial answer (the marks near the camera) shows at once; the full one follows from the same request
+      if (data.partial) { if (built && built.id === data.id && shown) apply(data.J, data.models); return; }
+      busy = false;
+      if (data.error) { console.warn('roadmarks worker:', data.error); worker = null; built = null; refresh(); return; }
+      if (built && built.id === data.id && shown) { apply(data.J, data.models); built.stats = data.stats; built.ms = data.ms; if (debug) debug(built); }
+      if (again) { again = false; refresh(); } };
+  } catch (e) { worker = null; }
+  // New data goes to the map a few sources per frame, so no single frame carries all of it. From the worker each source
+  // comes as JSON text, handed to Mapbox as a blob URL so Mapbox's own worker parses it; the URL a source used before is freed.
+  let jobs = []; const urls = new Map();
+  const apply = (M, models) => {
+    if (models) for (const m of models) model(m); else for (const f of M.objs.features) model(f.properties.m);
+    const fresh = [['rm-lines', M.lines], ['rm-fills', M.fills], ['rm-surface', M.surface], ['rm-walks', M.walks], ['rm-bays', M.bays], ['rm-decks', M.decks],
+      ['rm-deckmarks', M.deckMarks], ['rm-deckbits', M.deckBits], ['rm-obj', M.objs], ['rm-lens', M.lens]];
+    const running = jobs.length > 0; jobs = fresh;
+    const step = () => { const t = performance.now();
+      while (jobs.length && (performance.now() - t < 4)) { let [id, d] = jobs.shift();
+        if (d instanceof ArrayBuffer || typeof d === 'string') { const u = URL.createObjectURL(new Blob([d], { type: 'application/json' })); const old = urls.get(id); urls.set(id, u); d = u; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); }
+        map.getSource(id).setData(d); if (id === 'rm-lens') lit = ''; }
+      if (jobs.length) requestAnimationFrame(step); };
+    if (!running) step(); };
   const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-deckside', 'rm-decks', 'rm-deckside-end', 'rm-decks-end', 'rm-deckmarks', 'rm-deckbits', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
   function build() {
     timer = 0; show(on());
@@ -633,18 +661,42 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
     const full = f => f._z === undefined || f._z >= 15; roads = roads.filter(full); points = points.filter(full);
     const O = osm(), city = cityTiles(ctr, radius), n = 'c' + city.length + '|' + roads.length + '|' + [...new Set(roads.map(f => f._z + '/' + f._x + '/' + f._y))].sort().join(), moved = built ? Math.hypot((ctr[0] - built.c[0]) * 101000, (ctr[1] - built.c[1]) * 111000) : 1e9;
     if (built && moved < radius * .25 && Math.abs(z - built.z) < .12 && n === built.n && O.length === built.o) return;
+    if (worker) {
+      if (busy) { again = true; return; }
+      // Plain copies of what buildMarks reads (properties and geometry), grouped by map tile: a tile the worker already
+      // has is not decoded or sent again, so the main thread's share of a rebuild stays small
+      const plain = f => ({ properties: f.properties, geometry: f.geometry }), byTile = new Map();
+      const tk = f => f._z === undefined ? null : f._z + '/' + f._x + '/' + f._y;
+      // (a feature's geometry is decoded only for tiles being sent)
+      const put = (f, isRoad) => { const k = tk(f) || 'x' + seq; let t = byTile.get(k); if (!t) byTile.set(k, t = { r: [], p: [], fresh: k[0] === 'x' || !tileSent.has(k) });
+        if (!t.fresh) return; const q = plain(f); if (isRoad) { t.r.push(q); if (q.geometry.type === 'Point') t.p.push(q); } else t.p.push(q); };
+      for (const f of roads) put(f, true); for (const f of points) put(f, false);
+      const tileAdd = []; for (const [k, t] of byTile) if (t.fresh) { tileAdd.push([k, t.r, t.p]); if (k[0] !== 'x') tileSent.add(k); }
+      let prune = false; if (tileSent.size > 600) { prune = true; for (const k of tileSent) if (!byTile.has(k)) tileSent.delete(k); }
+      const cityAdd = []; for (const v of city) if (!citySent.has(v._k)) { citySent.add(v._k); cityAdd.push([v._k, v]); }
+      const id = ++seq; busy = true;
+      worker.postMessage({ id, tileAdd, tileKeys: [...byTile.keys()], prune, osm: O.length !== osmSent ? O : null, cityAdd, cityKeys: city.map(v => v._k),
+        fit, center: ctr, zoom: Math.min(22, z), radius, near: 350 });
+      osmSent = O.length;
+      built = { id, c: ctr, z, n, o: O.length, stats: null, ms: 0 };
+      return;
+    }
     if (city.length !== nCity) { nCity = city.length; widths.clear(); }
-    const t = performance.now(), M = buildMarks({ roads, points: points.concat(roads.filter(f => f.geometry.type === 'Point')), osm: O, city, fit, cache: widths, center: ctr, zoom: Math.min(22, z), radius });
-    map.getSource('rm-lines').setData(M.lines); map.getSource('rm-fills').setData(M.fills); map.getSource('rm-surface').setData(M.surface); map.getSource('rm-walks').setData(M.walks);
-    for (const f of M.objs.features) model(f.properties.m);
-    map.getSource('rm-bays').setData(M.bays); map.getSource('rm-decks').setData(M.decks); map.getSource('rm-deckmarks').setData(M.deckMarks); map.getSource('rm-deckbits').setData(M.deckBits); map.getSource('rm-obj').setData(M.objs); map.getSource('rm-lens').setData(M.lens); lit = '';
+    const pts = points.concat(roads.filter(f => f.geometry.type === 'Point'));
+    const t = performance.now(), M = buildMarks({ roads, points: pts, osm: O, city, fit, cache: widths, center: ctr, zoom: Math.min(22, z), radius });
+    apply(M);
     built = { c: ctr, z, n, o: O.length, stats: M.stats, ms: performance.now() - t }; if (debug) debug(built);
   }
   // Trailing throttle: keeps up during a follow-camera ride without rebuilding every frame
   const refresh = () => { if (!timer) timer = setTimeout(build, 300); };
   // Tiles that come back from Mapbox's cache raise no event, so look again after the view settles
   let s1 = 0, s2 = 0;
-  const moved = () => { refresh(); clearTimeout(s1); clearTimeout(s2); s1 = setTimeout(refresh, 1200); s2 = setTimeout(refresh, 3500); };
+  // A move that ends on its own (a drag, a zoom) starts the rebuild right away; a camera that keeps moving (the follow
+  // camera ends a move every frame) keeps the trailing throttle above.
+  let lastEnd = 0;
+  const moved = () => { const t = performance.now(), steady = t - lastEnd < 400; lastEnd = t;
+    if (steady) refresh(); else { clearTimeout(timer); timer = setTimeout(build, 0); }
+    clearTimeout(s1); clearTimeout(s2); s1 = setTimeout(refresh, 1200); s2 = setTimeout(refresh, 3500); };
   map.on('moveend', moved);
   map.on('sourcedata', e => { if (e.sourceId === 'rm-road' && e.tile) refresh(); });
   refresh();

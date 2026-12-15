@@ -138,7 +138,9 @@ export function attachAirspace(host: AirspaceHost): Airspace {
     setSelectedAirport(host, iata);
     drawAirport(ap);
     void loadFids(ap);
-    fidsTimer = window.setInterval(() => void loadFids(ap), 60_000);
+    fidsTimer = window.setInterval(() => {
+      if (!document.hidden) void loadFids(ap);
+    }, 60_000);
     if (fly) map.flyTo({ center: [ap.lon, ap.lat], zoom: Math.max(map.getZoom(), 11), duration: 1200 });
   }
 
@@ -168,16 +170,27 @@ export function attachAirspace(host: AirspaceHost): Airspace {
     pointer = hit;
   });
 
+  // Polls only while the page is visible: a background tab can't show the planes, and each poll is a Worker request.
+  // Coming back polls at once, so the planes are current the moment the page shows again.
+  let pollTimer = 0;
+  let polling = false;
   async function poll(): Promise<void> {
+    if (polling) return;
+    polling = true;
+    window.clearTimeout(pollTimer);
     try {
       sim.ingest(await api.flights(), Date.now());
       setSource();
     } catch (err) {
       console.warn('[airspace] poll failed', err);
     } finally {
-      setTimeout(() => void poll(), POLL_FLIGHTS_MS);
+      polling = false;
+      if (!document.hidden) pollTimer = window.setTimeout(() => void poll(), POLL_FLIGHTS_MS);
     }
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void poll();
+  });
   void poll();
 
   let last = performance.now();

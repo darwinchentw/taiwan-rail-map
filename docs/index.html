@@ -728,7 +728,7 @@ function runs(g,pred){const r=[];let a=null;
 const TRACK=2.1,gauge=sys=>sys==='tra'?1.067:1.435,RAILTOP=.48;
 
 const KX=111.32*Math.cos(23.7*Math.PI/180),KY=110.57;
-const TRK={idx:null,tiles:new Map(),loading:new Set(),ways:[],grid:new Map(),ends:new Map()};
+const TRK={idx:null,tiles:new Map(),loading:new Set(),ways:[],grid:new Map(),ends:new Map(),dirty:[]};
 const endKey=p=>Math.round(p[0]*1e5)+','+Math.round(p[1]*1e5);
 
 const RGRID=new Map();
@@ -744,7 +744,8 @@ function needTiles(){if(!TRK.idx||!ready||map.getZoom()<13.2)return;const B=map.
   const k=x+'_'+y;if(!have.has(k)||TRK.tiles.has(k)||TRK.loading.has(k))continue;TRK.loading.add(k);
   fetch('data/tracks/'+k+'.json').then(r=>r.ok?r.json():null).then(j=>{TRK.loading.delete(k);TRK.tiles.set(k,true);if(j)addTrackWays(j.w);rebuildStatic(80,false)}).catch(()=>TRK.loading.delete(k))}}
 
-function addTrackWays(list){for(const [ty,st,svc,gmm,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
+function addTrackWays(list){const n0=TRK.ways.length;try{addTrackWays0(list)}finally{for(let i=n0;i<TRK.ways.length;i++)TRK.dirty.push(TRK.ways[i].bb)}}
+function addTrackWays0(list){for(const [ty,st,svc,gmm,e,hd,gd] of list){const co=[];let x=0,y=0;for(let i=0;i<e.length;i+=2){x+=e[i];y+=e[i+1];co.push([x/1e5,y/1e5])}
   if(co.length<2)continue;const g=prep(co,null),n=co.length;let nearCnt=0;
   if(hd&&hd.length===n){for(let i=0;i<n;i++){g.hv[i]=hd[i]/10;g.ug[i]=g.hv[i]<-2;const r=nearRoute(co[i]);if(r&&r.d<15)nearCnt++}}
   else for(let i=0;i<n;i++){if(st==='u'){g.ug[i]=true;g.hv[i]=0;continue}
@@ -922,16 +923,23 @@ function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
  STEMPTY=false;
  needTiles();needRoadTiles();
  const B=map.getBounds(),ex=(B.getEast()-B.getWest())*.8,ey=(B.getNorth()-B.getSouth())*.8,bb=[B.getWest()-ex,B.getSouth()-ey,B.getEast()+ex,B.getNorth()+ey];
- BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length+ROAD.ways.length*1e6,lz:map.getZoom()>=RD3.laneZoom};
+ BUILT={bb,z:map.getZoom(),tiles:TRK.ways.length+ROAD.ways.length*1e6,lz:map.getZoom()>=RD3.laneZoom,done:false};
  const inView=a=>!(a[2]<bb[0]||a[0]>bb[2]||a[3]<bb[1]||a[1]>bb[3]);
  const EARTH=hex(dk?'#3a4640':'#d3d9cc'),CON=hex(dk?'#4b585e':'#c6cbce'),GIR=hex(dk?'#3e4a50':'#b1b8bb'),PIER=hex(dk?'#434f55':'#bcc2c5'),DARK=hex('#121719'),LAMP=hex('#ffd36b');
  const COVER=hex('#d4d8cf'),BANK=hex(dk?'#4a4f4c':'#c9cbc2'),WALL=hex(dk?'#46525a':'#bfc4c6'),BAL=hex(dk?'#4d4a44':'#a29c91'),SLAB=hex(dk?'#58646a':'#b7bcbf'),RAIL=hex(dk?'#9aa4aa':'#6a7277'),YARD=hex(dk?'#45423d':'#958f85');
  const haveTracks=TRK.ways.length>0;portalGroups();
- const SKEY=(dk?'k':'l')+EV+':'+TRK.ways.length,stamp=++SC_T,cache=(id,fn)=>{const c=SC.get(id);if(c&&c.k===SKEY){mb.add(c.a);mu.add(c.u);c.t=stamp;return}
-  const a0=mb.n,u0=mu.n;fn();SC.set(id,{k:SKEY,a:mb.b.slice(a0,mb.n),u:mu.b.slice(u0,mu.n),t:stamp})};
+ // Cached pieces stay valid when more tracks load; only those within ~300 m of the new tracks are rebuilt, since what a
+ // piece draws depends on tracks that close (shared viaducts, portals, covers). The first tracks change every piece.
+ if(TRK.dirty.length){const D=TRK.dirty.map(b=>[b[0]-.003,b[1]-.003,b[2]+.003,b[3]+.003]);TRK.dirty=[];
+  for(const [k,v] of SC)if(v.bb&&D.some(d=>!(v.bb[2]<d[0]||v.bb[0]>d[2]||v.bb[3]<d[1]||v.bb[1]>d[3])))SC.delete(k)}
+ // Pieces not built yet are made within a few milliseconds per pass; the rest come on the next passes, so no frame waits
+ const DEAD=performance.now()+(map.isMoving()||state.follow?4:8);let more=false;
+ const SKEY=(dk?'k':'l')+EV+':'+(haveTracks?1:0),stamp=++SC_T,cache=(id,bb,fn)=>{const c=SC.get(id);if(c&&c.k===SKEY){mb.add(c.a);mu.add(c.u);c.t=stamp;return}
+  if(performance.now()>DEAD){more=true;return}
+  const a0=mb.n,u0=mu.n;fn();SC.set(id,{k:SKEY,bb,a:mb.b.slice(a0,mb.n),u:mu.b.slice(u0,mu.n),t:stamp})};
  for(const [si,s] of NET.segs.entries()){const L=NET.lines[s.l];if(state.sys!=='all'&&L.sys!==state.sys)continue;
   if(!s.bb){let a=[180,90,-180,-90];for(const p of s.co){a[0]=Math.min(a[0],p[0]);a[1]=Math.min(a[1],p[1]);a[2]=Math.max(a[2],p[0]);a[3]=Math.max(a[3],p[1])}s.bb=a}
-  if(!inView(s.bb))continue;cache('s'+si,()=>{
+  if(!inView(s.bb))continue;cache('s'+si,s.bb,()=>{
   const g=segGeo(s),hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x),G=gauge(L.sys)/2,ty=sysTy[L.sys];
   // Where real tracks of this type are loaded close by, they draw the viaduct, rails and portals already: leave those spots out here so nothing is drawn twice
   const dup=haveTracks&&!s.o?g.co.map(p=>nearTrack(p,ty,20)):null,own=i=>!(dup&&dup[i]);
@@ -968,7 +976,7 @@ function buildStatic(){const mb=SBUF.a,mu=SBUF.u,dk=dark();mb.n=mu.n=0;
     box(0,out1*.015,-hw-2.6,-hw-1.8,0,3,CON);box(0,out1*.015,hw+1.8,hw+2.6,0,3,CON)}}})}
 
  const tyOn=ty=>state.sys==='all'||sysTy[state.sys]===ty;
- for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;cache('w'+W.id,()=>{const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
+ for(const W of TRK.ways){if(!inView(W.bb)||!tyOn(W.ty))continue;cache('w'+W.id,W.bb,()=>{const g=W.g,G=W.gauge/2,hv=x=>hvAt(g,x),hz=x=>hvAt(g,x)+eAt(g,x);
 
   const isVia=i=>W.st!=='u'&&g.hv[i]>.25&&(W.st==='e'||g.hv[i]>=6);
   const COV=W.cov;
@@ -999,7 +1007,7 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
    sweep(M,g,S,{o0:()=>-bw,o1:()=>bw,base:x=>hv(x)+(W.id%4)*.004,levels:[[0,.3,null]],caps:false,color:x=>under?SLAB:hv(x)>.25?SLAB:W.svc?YARD:BAL});
    for(const r of[-G,G])sweep(M,g,S,{o0:()=>r-.04,o1:()=>r+.04,base:x=>hv(x),levels:[[.3,RAILTOP,RAIL]],caps:false})}})}
 
- if(!isMB()&&state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,()=>markMesh(mb,W,dk))}
+ if(!isMB()&&state.is3d&&map.getZoom()>=RD3.laneZoom)for(const W of ROAD.ways){if(W.lf==null||!inView(W.bb))continue;cache('r'+W.id,W.bb,()=>markMesh(mb,W,dk))}
 
  for(const {F:A,lo,hi,mem} of portalGroups()){if(!mem.some(P=>inView(P.W.bb)&&tyOn(P.W.ty)))continue;const g=A.g,sb=A.sb,inw=A.inw;
 
@@ -1015,7 +1023,8 @@ sweep(mb,g,samples(g,a,b,hz,.005),{o0:()=>-2.6,o1:()=>2.6,base:x=>hv(x),levels:[
   const topM=Math.max(6.4,-h+.3);if(topM>6.4)box(0,.0016,q0-F,q1+F,6.4,topM,CON);
   if(h>.3)box(0,.0016,q0-F,q1+F,-h+Math.min(0,gapAt(g,sb))-.3,-.3,CON)}
  if(SC.size>1500)for(const [k,v] of SC)if(v.k!==SKEY||stamp-v.t>30)SC.delete(k);
- R3.upload('st',mb.f32);R3.upload('stu',mu.f32)}
+ R3.upload('st',mb.f32);R3.upload('stu',mu.f32);
+ if(more){clearTimeout(staticT);staticT=setTimeout(()=>{staticT=0;if(ready&&R3.gl)buildStatic()},16)}else BUILT.done=true}
 
 function trainMesh(T,w,mbA,mbU,mbE){const C=consist(T);let g,s,k;const night=SUNL.night>.45;
  if(w.at>=0){if(w.at>0){k=w.at-1;g=hopGeom(T,k);s=g.len}else{k=0;g=hopGeom(T,0);s=0}}
@@ -1237,9 +1246,11 @@ function pickFlat(pt){let best=null,bd=25*25;
  return best}
 function pickTrain(pt){let p3=null;try{p3=pick3D(pt)}catch(e){}if(p3!=null)return p3;try{p3=pickFlat(pt)}catch(e){}if(p3!=null)return p3;let best=null,bd=28*28;for(const [id,p] of LASTPOS){const q=map.project(p),d=(q.x-pt.x)**2+(q.y-pt.y)**2;if(d<bd){bd=d;best=id}}return best}
 
-let staticT,BUILT=null;
-function rebuildStatic(delay=0,fresh=true){if(ROADMARKS)ROADMARKS.refresh();clearTimeout(staticT);staticT=setTimeout(()=>{if(!ready||!R3.gl)return;
- if(!fresh&&BUILT&&map.getZoom()>=13.2){const B=map.getBounds(),z=map.getZoom();
+let staticT=0,BUILT=null;
+function rebuildStatic(delay=0,fresh=true){if(ROADMARKS)ROADMARKS.refresh();
+ if(!fresh&&staticT)return;
+ clearTimeout(staticT);staticT=setTimeout(()=>{staticT=0;if(!ready||!R3.gl)return;
+ if(!fresh&&BUILT&&BUILT.done&&map.getZoom()>=13.2){const B=map.getBounds(),z=map.getZoom();
   if(B.getWest()>=BUILT.bb[0]&&B.getSouth()>=BUILT.bb[1]&&B.getEast()<=BUILT.bb[2]&&B.getNorth()<=BUILT.bb[3]&&Math.abs(z-BUILT.z)<1.2&&BUILT.tiles===TRK.ways.length+ROAD.ways.length*1e6&&BUILT.lz===(z>=RD3.laneZoom))return}
  if(fresh){EV++;elevMiss=false}buildStatic()},delay)}
 const hasStruct=()=>NET.segs.some(s=>s.z&&/[euk]/.test(s.z));
@@ -1266,7 +1277,7 @@ const PERF={ema:16.7,low:false,slowFor:0,fastFor:0,prev:0,dpr:0,
   if(!isMB()&&map.setPixelRatio){if(!this.dpr)this.dpr=map.getPixelRatio?map.getPixelRatio():Math.min(devicePixelRatio||1,1.5);map.setPixelRatio(on?1:this.dpr)}},
  animIv(z,speed){if(state.follow)return 0;
   const mpp=40075016.7*Math.cos(map.getCenter().lat*Math.PI/180)/(512*2**z),iv=500*mpp/(83*speed);
-  return Math.max(this.low?33:16,Math.min(100,iv))},
+  return Math.max(16,Math.min(100,iv))},
  budget(moving){return moving?1:this.low?1.5:3}};
 const TCACHE=new Map();
 
@@ -1403,7 +1414,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())loadRoadMarks();if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())whenIdle(loadRoadMarks,1500);if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1426,10 +1437,13 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('
  {let lastHover=0,over=false;map.on('mousemove',e=>{const now=performance.now();if(now-lastHover<60)return;lastHover=now;
   const hit=map.getZoom()<13.6&&pickDot(e.point)!=null;if(hit!==over){over=hit;map.getCanvas().style.cursor=hit?'pointer':''}})}
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
- loadAirspace();
- loadRain();
+ whenIdle(loadAirspace,800);
+ whenIdle(loadRain,1200);
  refresh()}
 
+// The aircraft, rain and road-marking modules start when the browser has a free moment after the map is up (at the
+// latest after `ms`), one at a time, so the first seconds go to the map and the trains
+const whenIdle=(fn,ms)=>window.requestIdleCallback?requestIdleCallback(()=>fn(),{timeout:ms}):setTimeout(fn,ms/4);
 function loadAirspace(){
  import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,requestPaint:ms=>PAINT.want(ms),
    visible:()=>state.sys==='all'||state.sys==='air',
@@ -1440,7 +1454,7 @@ function loadAirspace(){
 // Live rain (radar): only while the clock is on now, as Mini Tokyo 3D does; moved off now it hides.
 const isLiveNow=()=>{const d=Math.abs(state.t-nowMin());return Math.min(d,1440-d)<=2};
 function loadRain(){if(!online)return;
- import('./rain.js').then(m=>{RAIN=m.attachRain({map,apiBase:AIRSPACE_BASE,isMapbox:isMB(),dark,live:isLiveNow,fps:()=>PERF.low?15:30,requestPaint:ms=>PAINT.want(ms),
+ import('./rain.js').then(m=>{RAIN=m.attachRain({map,apiBase:AIRSPACE_BASE,isMapbox:isMB(),dark,live:isLiveNow,fps:()=>30,requestPaint:ms=>PAINT.want(ms),
    status:t=>setText($('#wx'),t?' · '+t:'')})}).catch(e=>console.warn('Rain layer unavailable:',e))}
 
 function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>state.is3d&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass,h:W.hd})),cityUrl:'data/taipei/',color:()=>RD_MB[RD_MB[MBP]?MBP:'day'].colorRoads,debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
@@ -1481,12 +1495,13 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
   {id:'coast',type:'line',source:'land',paint:{'line-color':dark()?'#2a3a41':'#b3c7cc','line-width':1.2}}]});
 
 (async()=>{
- const real=await loadReal();
+ // The timetable and the map library load at the same time; the map is only set up (init) once both are in
+ const dataP=loadReal().then(real=>{
  if(real&&real.trips.length){finalize(real);SRC='tdx';SRC_DATE=real.date;loadTrackIndex();loadRoadIndex()}else finalize(buildDemo());
  const today=new Date(Date.now()+8*3600e3).toISOString().slice(0,10);
  $('#src').textContent=SRC==='tdx'?`資料來源：交通部 TDX · 時刻表 ${SRC_DATE}${SRC_DATE&&SRC_DATE!==today?'（不是今天的時刻表）':''} · 捷運班次依班距推算`
   :'示範資料：車站座標為近似值，時刻表依班距推算，非官方時刻。';
- if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）';
+ if(hasStruct())$('#src').textContent+=' · 深色外框＝高架／路堤、虛線＝地下（OpenStreetMap）'});
  const narrow=innerWidth<700;
 
  const TW_ALL=[[118.13,21.86],[122.12,26.42]];
@@ -1494,7 +1509,8 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
   fitBoundsOptions:{padding:narrow?{top:64,bottom:110,left:12,right:12}:{top:72,bottom:96,left:40,right:72}},
 
   minZoom:4.5,maxZoom:20,attributionControl:false,maxPitch:82,localIdeographFontFamily:'"Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif',maxBounds:[[113.5,17],[126.5,30]]};
- if(await tryMapbox(opts)){ENGINE='mapbox';GL=window.mapboxgl;online=true;
+ const mbOk=await tryMapbox(opts);await dataP;
+ if(mbOk){ENGINE='mapbox';GL=window.mapboxgl;online=true;
   $('#attr').innerHTML='底圖：<a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">© Mapbox</a> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://apps.mapbox.com/feedback/" target="_blank" rel="noopener">改善這張地圖</a> · 地形 © Mapterhorn · 橋隧結構：國土測繪中心 · 臺北市道路與標線：臺北市政府';
   init()}
  else{
