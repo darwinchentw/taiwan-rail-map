@@ -150,7 +150,7 @@
 
 ## 關於資料
 
-- **時刻表**來自交通部 TDX 運輸資料流通服務，**每天早上 4:20 自動更新**。
+- **時刻表**來自交通部 TDX 運輸資料流通服務，**每天早上 4:25 自動更新**（由 Cloudflare Worker 準時觸發 GitHub Actions）。
 - **頁面底部會顯示時刻表日期。** 如果出現「不是今天的時刻表」，表示當天的更新還沒執行或失敗了，地圖顯示的是較早日期的時刻表。
 - **列車位置依時刻表推算，不是即時定位。** 列車會被放在時刻表上應在的位置，所以不會顯示誤點或停駛。
 - **捷運時間是推算的**（捷運班次依班距推算），因為 TDX 沒有提供捷運每班的確切發車時間。
@@ -333,7 +333,7 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 
 ## About the data
 
-- **Timetables** come from the Ministry of Transportation and Communications' TDX open data platform and are **updated automatically every morning at 04:20**.
+- **Timetables** come from the Ministry of Transportation and Communications' TDX open data platform and are **updated automatically every morning at 04:25** (started on time by the Cloudflare Worker).
 - **The footer shows the timetable date.** If it says 不是今天的時刻表 (not today's timetable), the daily update hasn't run yet or failed, and the map is showing an older day's schedule.
 - **Positions follow the timetable, not live tracking.** Trains are placed where the schedule says they should be, so delays and cancellations aren't shown.
 - **Metro times are estimated** from each line's published service intervals (捷運班次依班距推算), because TDX doesn't publish exact metro departure times.

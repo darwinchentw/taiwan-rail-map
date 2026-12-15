@@ -2,12 +2,13 @@ import { TW_AIRPORT_BY_IATA } from '../../airspace/shared/reference';
 import { handleFids, handleFlights, loadFids, refreshFidsSnapshot, tdxCallsToday, type BudgetEnv } from './flights';
 import { hasTdx } from './tdx';
 import { handleRadar, hasCwa, type RadarEnv } from './radar';
+import { DATA_CRON, dispatchDataUpdate, type DispatchEnv } from './dispatch';
 
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-export interface Env extends BudgetEnv, RadarEnv {
+export interface Env extends BudgetEnv, RadarEnv, DispatchEnv {
 
   ALLOWED_ORIGINS?: string;
   API_LIMITER?: RateLimiter;
@@ -108,7 +109,17 @@ export default {
     }
   },
 
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // 04:25 Taipei: start the daily train-data build on GitHub (see dispatch.ts)
+    if (event.cron === DATA_CRON) {
+      ctx.waitUntil(
+        dispatchDataUpdate(env).then((r) => {
+          if (r.ok) console.log('[cron] train-data build started');
+          else console.error('[cron] train-data build not started:', r);
+        }),
+      );
+      return;
+    }
     ctx.waitUntil(
       refreshFidsSnapshot(env).then((r) => {
         console.log('[cron] TDX boards:', r);

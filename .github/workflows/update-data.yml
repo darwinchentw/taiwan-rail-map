@@ -1,12 +1,16 @@
 name: Update train data
 
+# Started every day at 04:25 Asia/Taipei by the Cloudflare Worker's cron (worker/src/dispatch.ts), which fires on
+# time; GitHub's own schedule ran this 8–14 hours late. It can also be run by hand from the Actions page.
 on:
-  schedule:
-    - cron: '20 20 * * *'
   workflow_dispatch:
     inputs:
       roads_only:
         description: 'Only rebuild the 3D road data (skip the TDX timetable)'
+        type: boolean
+        default: false
+      only_if_stale:
+        description: "Stop at once if today's timetable is already built (set by the Worker's daily start)"
         type: boolean
         default: false
 
@@ -18,7 +22,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Is today's (Asia/Taipei) timetable already in docs/data/trips.json? Only asked when only_if_stale is set.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.fresh.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ inputs.only_if_stale == true || inputs.only_if_stale == 'true' }}
+        with:
+          sparse-checkout: docs/data/trips.json
+          sparse-checkout-cone-mode: false
+      - id: fresh
+        if: ${{ inputs.only_if_stale == true || inputs.only_if_stale == 'true' }}
+        run: |
+          built=$(head -c 400 docs/data/trips.json | grep -o '"date":"[0-9-]*"' | head -1 | cut -d'"' -f4)
+          today=$(TZ=Asia/Taipei date +%F)
+          echo "Timetable in the repository: ${built:-none}; today: $today"
+          if [ "$built" = "$today" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Already up to date, nothing to do."; fi
+
   build:
+    needs: check
+    if: ${{ needs.check.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

@@ -28,9 +28,11 @@ ALLOWED_ORIGINS = "https://darwinchentw.github.io"
 # Key shared with the train-data job (~18 calls/day): 32 + 18 = 50.
 TDX_DAILY_LIMIT = "32"
 
-# 07:05-21:05 Asia/Taipei, 2 TDX calls per run.
+# "5 23,0-13 * * *": airport boards, 07:05-21:05 Asia/Taipei, 2 TDX calls per run.
+# "25 20 * * *": 04:25 Asia/Taipei, starts the daily train-data build on GitHub (needs the GH_DISPATCH_TOKEN secret;
+#   see src/dispatch.ts). Must match DATA_CRON there.
 [env.production.triggers]
-crons = ["5 23,0-13 * * *"]
+crons = ["5 23,0-13 * * *", "25 20 * * *"]
 
 [[env.production.kv_namespaces]]
 binding = "EDGE_KV"
