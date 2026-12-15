@@ -1279,6 +1279,16 @@ const PERF={ema:16.7,low:false,slowFor:0,fastFor:0,prev:0,dpr:0,
   const mpp=40075016.7*Math.cos(map.getCenter().lat*Math.PI/180)/(512*2**z),iv=500*mpp/(83*speed);
   return Math.max(16,Math.min(100,iv))},
  budget(moving){return moving?1:this.low?1.5:3}};
+// Street-furniture shadows (路燈、號誌) are the costliest part of a moving 3D street view. They stay as they are unless the
+// page is running slowly (PERF.low) while the camera moves or follows a train or plane; then they're switched off for the
+// rest of that movement and come back once the camera has been still for a moment, so they don't flicker on and off.
+const SHADOW={off:false,still:0,cam:'',
+ tick(now){if(!isMB()||!map.getLayer('rm-obj'))return;
+  // The camera counts as moving when it changed since the last frame: drags, zooms and the train and plane follow cameras
+  const c=map.getCenter(),k=c.lng.toFixed(7)+','+c.lat.toFixed(7)+','+map.getZoom().toFixed(3)+','+map.getBearing().toFixed(2)+','+map.getPitch().toFixed(2),moving=k!==this.cam;this.cam=k;
+  if(moving){this.still=0;if(!this.off&&PERF.low)this.set(true)}
+  else if(this.off){if(!this.still)this.still=now;else if(now-this.still>400)this.set(false)}},
+ set(v){this.off=v;try{map.setPaintProperty('rm-obj','model-cast-shadows',!v)}catch(e){}}};
 const TCACHE=new Map();
 
 const SCR={a:new MB(1<<14),u:new MB(1<<12),e:new MB(1<<12)},MBUF={A:new MB(1<<17),U:new MB(1<<13),E:new MB(1<<13),last:''};
@@ -1528,7 +1538,7 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
  const frame=now=>{const dt=Math.min(1,(now-last)/1000);last=now;
   if(state.play){state.t+=dt*state.speed/60;if(state.t>=1440)state.t-=1440}
 
-  const moving=ready&&map.isMoving();PERF.track(now,moving);
+  const moving=ready&&map.isMoving();PERF.track(now,moving);if(ready)SHADOW.tick(now);
   if(ready&&state.play){const z=map.getZoom(),near=z>=13.2,iv=PERF.animIv(z,state.speed);
    if(now-lastAnim>=iv){lastAnim=now;if(near){update();lastUp=now}}
    if(DOTS.n||near)PAINT.want(iv)
