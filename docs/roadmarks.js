@@ -622,7 +622,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   let built = null, timer = 0, active = null, shown = false, tint = '', nCity = 0; const widths = new Map();
   // The markings are built in a worker (roadmarks-worker.js) so the map never waits for them; if the browser can't run it,
   // they're built here as before.
-  let worker = null, busy = false, again = false, seq = 0, osmSent = -1; const citySent = new Set();
+  let worker = null, busy = false, again = false, seq = 0, osmSent = -1; const citySent = new Set(), tileSent = new Set();
   try {
     worker = new Worker(new URL('./roadmarks-worker.js', import.meta.url), { type: 'module' });
     worker.onerror = e => { console.warn('roadmarks worker unavailable, building on the main thread:', e.message || e); worker = null; busy = false; built = null; refresh(); };
@@ -644,7 +644,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
     const running = jobs.length > 0; jobs = fresh;
     const step = () => { const t = performance.now();
       while (jobs.length && (performance.now() - t < 4)) { let [id, d] = jobs.shift();
-        if (typeof d === 'string') { const u = URL.createObjectURL(new Blob([d], { type: 'application/json' })); const old = urls.get(id); urls.set(id, u); d = u; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); }
+        if (d instanceof ArrayBuffer || typeof d === 'string') { const u = URL.createObjectURL(new Blob([d], { type: 'application/json' })); const old = urls.get(id); urls.set(id, u); d = u; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); }
         map.getSource(id).setData(d); if (id === 'rm-lens') lit = ''; }
       if (jobs.length) requestAnimationFrame(step); };
     if (!running) step(); };
@@ -661,20 +661,28 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
     const full = f => f._z === undefined || f._z >= 15; roads = roads.filter(full); points = points.filter(full);
     const O = osm(), city = cityTiles(ctr, radius), n = 'c' + city.length + '|' + roads.length + '|' + [...new Set(roads.map(f => f._z + '/' + f._x + '/' + f._y))].sort().join(), moved = built ? Math.hypot((ctr[0] - built.c[0]) * 101000, (ctr[1] - built.c[1]) * 111000) : 1e9;
     if (built && moved < radius * .25 && Math.abs(z - built.z) < .12 && n === built.n && O.length === built.o) return;
-    const pts = points.concat(roads.filter(f => f.geometry.type === 'Point'));
     if (worker) {
       if (busy) { again = true; return; }
-      // Plain copies of what buildMarks reads (properties and geometry) can go to the worker
-      const plain = f => ({ properties: f.properties, geometry: f.geometry });
+      // Plain copies of what buildMarks reads (properties and geometry), grouped by map tile: a tile the worker already
+      // has is not decoded or sent again, so the main thread's share of a rebuild stays small
+      const plain = f => ({ properties: f.properties, geometry: f.geometry }), byTile = new Map();
+      const tk = f => f._z === undefined ? null : f._z + '/' + f._x + '/' + f._y;
+      // (a feature's geometry is decoded only for tiles being sent)
+      const put = (f, isRoad) => { const k = tk(f) || 'x' + seq; let t = byTile.get(k); if (!t) byTile.set(k, t = { r: [], p: [], fresh: k[0] === 'x' || !tileSent.has(k) });
+        if (!t.fresh) return; const q = plain(f); if (isRoad) { t.r.push(q); if (q.geometry.type === 'Point') t.p.push(q); } else t.p.push(q); };
+      for (const f of roads) put(f, true); for (const f of points) put(f, false);
+      const tileAdd = []; for (const [k, t] of byTile) if (t.fresh) { tileAdd.push([k, t.r, t.p]); if (k[0] !== 'x') tileSent.add(k); }
+      let prune = false; if (tileSent.size > 600) { prune = true; for (const k of tileSent) if (!byTile.has(k)) tileSent.delete(k); }
       const cityAdd = []; for (const v of city) if (!citySent.has(v._k)) { citySent.add(v._k); cityAdd.push([v._k, v]); }
       const id = ++seq; busy = true;
-      worker.postMessage({ id, roads: roads.map(plain), points: pts.map(plain), osm: O.length !== osmSent ? O : null, cityAdd, cityKeys: city.map(v => v._k),
+      worker.postMessage({ id, tileAdd, tileKeys: [...byTile.keys()], prune, osm: O.length !== osmSent ? O : null, cityAdd, cityKeys: city.map(v => v._k),
         fit, center: ctr, zoom: Math.min(22, z), radius, near: 350 });
       osmSent = O.length;
       built = { id, c: ctr, z, n, o: O.length, stats: null, ms: 0 };
       return;
     }
     if (city.length !== nCity) { nCity = city.length; widths.clear(); }
+    const pts = points.concat(roads.filter(f => f.geometry.type === 'Point'));
     const t = performance.now(), M = buildMarks({ roads, points: pts, osm: O, city, fit, cache: widths, center: ctr, zoom: Math.min(22, z), radius });
     apply(M);
     built = { c: ctr, z, n, o: O.length, stats: M.stats, ms: performance.now() - t }; if (debug) debug(built);
