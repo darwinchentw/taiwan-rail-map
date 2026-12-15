@@ -1414,7 +1414,7 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())loadRoadMarks();if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())whenIdle(loadRoadMarks,1500);if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1437,10 +1437,13 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('
  {let lastHover=0,over=false;map.on('mousemove',e=>{const now=performance.now();if(now-lastHover<60)return;lastHover=now;
   const hit=map.getZoom()<13.6&&pickDot(e.point)!=null;if(hit!==over){over=hit;map.getCanvas().style.cursor=hit?'pointer':''}})}
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
- loadAirspace();
- loadRain();
+ whenIdle(loadAirspace,800);
+ whenIdle(loadRain,1200);
  refresh()}
 
+// The aircraft, rain and road-marking modules start when the browser has a free moment after the map is up (at the
+// latest after `ms`), one at a time, so the first seconds go to the map and the trains
+const whenIdle=(fn,ms)=>window.requestIdleCallback?requestIdleCallback(()=>fn(),{timeout:ms}):setTimeout(fn,ms/4);
 function loadAirspace(){
  import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,requestPaint:ms=>PAINT.want(ms),
    visible:()=>state.sys==='all'||state.sys==='air',
