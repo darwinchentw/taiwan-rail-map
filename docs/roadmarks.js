@@ -628,21 +628,24 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
     worker.onerror = e => { console.warn('roadmarks worker unavailable, building on the main thread:', e.message || e); worker = null; busy = false; built = null; refresh(); };
     worker.onmessage = ({ data }) => {
       // A first, partial answer (the marks near the camera) shows at once; the full one follows from the same request
-      if (data.partial) { if (built && built.id === data.id && shown) apply(data.M); return; }
+      if (data.partial) { if (built && built.id === data.id && shown) apply(data.J, data.models); return; }
       busy = false;
       if (data.error) { console.warn('roadmarks worker:', data.error); worker = null; built = null; refresh(); return; }
-      if (built && built.id === data.id && shown) { apply(data.M); built.stats = data.M.stats; built.ms = data.ms; if (debug) debug(built); }
+      if (built && built.id === data.id && shown) { apply(data.J, data.models); built.stats = data.stats; built.ms = data.ms; if (debug) debug(built); }
       if (again) { again = false; refresh(); } };
   } catch (e) { worker = null; }
-  // New data goes to the map a few sources per frame, so no single frame carries all of it
-  let jobs = [];
-  const apply = M => {
-    for (const f of M.objs.features) model(f.properties.m);
+  // New data goes to the map a few sources per frame, so no single frame carries all of it. From the worker each source
+  // comes as JSON text, handed to Mapbox as a blob URL so Mapbox's own worker parses it; the URL a source used before is freed.
+  let jobs = []; const urls = new Map();
+  const apply = (M, models) => {
+    if (models) for (const m of models) model(m); else for (const f of M.objs.features) model(f.properties.m);
     const fresh = [['rm-lines', M.lines], ['rm-fills', M.fills], ['rm-surface', M.surface], ['rm-walks', M.walks], ['rm-bays', M.bays], ['rm-decks', M.decks],
       ['rm-deckmarks', M.deckMarks], ['rm-deckbits', M.deckBits], ['rm-obj', M.objs], ['rm-lens', M.lens]];
     const running = jobs.length > 0; jobs = fresh;
     const step = () => { const t = performance.now();
-      while (jobs.length && (performance.now() - t < 4)) { const [id, d] = jobs.shift(); map.getSource(id).setData(d); if (id === 'rm-lens') lit = ''; }
+      while (jobs.length && (performance.now() - t < 4)) { let [id, d] = jobs.shift();
+        if (typeof d === 'string') { const u = URL.createObjectURL(new Blob([d], { type: 'application/json' })); const old = urls.get(id); urls.set(id, u); d = u; if (old) setTimeout(() => URL.revokeObjectURL(old), 10000); }
+        map.getSource(id).setData(d); if (id === 'rm-lens') lit = ''; }
       if (jobs.length) requestAnimationFrame(step); };
     if (!running) step(); };
   const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-deckside', 'rm-decks', 'rm-deckside-end', 'rm-decks-end', 'rm-deckmarks', 'rm-deckbits', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };

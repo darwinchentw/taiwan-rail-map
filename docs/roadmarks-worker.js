@@ -29,6 +29,14 @@ function join(N, P, c, r) {
   return out;
 }
 
+// The result goes back as JSON text: the page wraps it in a blob URL for Mapbox, whose own worker parses it, so the
+// main thread neither unpacks nor repacks the features. The model ids are sent alongside, since the page loads models.
+function pack(M) {
+  const J = {}; for (const k of KEYS) J[k] = JSON.stringify(M[k]);
+  const models = [...new Set(M.objs.features.map(f => f.properties.m))];
+  return { J, models, stats: M.stats };
+}
+
 onmessage = ({ data: d }) => {
   if (d.osm) osm = d.osm;
   if (d.cityAdd) for (const [k, v] of d.cityAdd) city.set(k, v);
@@ -40,11 +48,11 @@ onmessage = ({ data: d }) => {
   try {
     if (d.near && prev && d.near < d.radius * .7) {
       const N = buildMarks({ ...args, radius: d.near });
-      postMessage({ id: d.id, M: join(N, prev, d.center, d.near), partial: true });
+      postMessage({ id: d.id, ...pack(join(N, prev, d.center, d.near)), partial: true });
     }
     const t = performance.now(), M = buildMarks({ ...args, radius: d.radius });
     prev = M;
-    postMessage({ id: d.id, M, ms: performance.now() - t });
+    postMessage({ id: d.id, ...pack(M), ms: performance.now() - t });
   } catch (e) {
     postMessage({ id: d.id, error: String(e && e.stack || e) });
   }
