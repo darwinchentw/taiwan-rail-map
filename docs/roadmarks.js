@@ -626,7 +626,10 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   try {
     worker = new Worker(new URL('./roadmarks-worker.js', import.meta.url), { type: 'module' });
     worker.onerror = e => { console.warn('roadmarks worker unavailable, building on the main thread:', e.message || e); worker = null; busy = false; built = null; refresh(); };
-    worker.onmessage = ({ data }) => { busy = false;
+    worker.onmessage = ({ data }) => {
+      // A first, partial answer (the marks near the camera) shows at once; the full one follows from the same request
+      if (data.partial) { if (built && built.id === data.id && shown) apply(data.M); return; }
+      busy = false;
       if (data.error) { console.warn('roadmarks worker:', data.error); worker = null; built = null; refresh(); return; }
       if (built && built.id === data.id && shown) { apply(data.M); built.stats = data.M.stats; built.ms = data.ms; if (debug) debug(built); }
       if (again) { again = false; refresh(); } };
@@ -663,7 +666,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
       const cityAdd = []; for (const v of city) if (!citySent.has(v._k)) { citySent.add(v._k); cityAdd.push([v._k, v]); }
       const id = ++seq; busy = true;
       worker.postMessage({ id, roads: roads.map(plain), points: pts.map(plain), osm: O.length !== osmSent ? O : null, cityAdd, cityKeys: city.map(v => v._k),
-        fit, center: ctr, zoom: Math.min(22, z), radius });
+        fit, center: ctr, zoom: Math.min(22, z), radius, near: 350 });
       osmSent = O.length;
       built = { id, c: ctr, z, n, o: O.length, stats: null, ms: 0 };
       return;
@@ -677,7 +680,12 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   const refresh = () => { if (!timer) timer = setTimeout(build, 300); };
   // Tiles that come back from Mapbox's cache raise no event, so look again after the view settles
   let s1 = 0, s2 = 0;
-  const moved = () => { refresh(); clearTimeout(s1); clearTimeout(s2); s1 = setTimeout(refresh, 1200); s2 = setTimeout(refresh, 3500); };
+  // A move that ends on its own (a drag, a zoom) starts the rebuild right away; a camera that keeps moving (the follow
+  // camera ends a move every frame) keeps the trailing throttle above.
+  let lastEnd = 0;
+  const moved = () => { const t = performance.now(), steady = t - lastEnd < 400; lastEnd = t;
+    if (steady) refresh(); else { clearTimeout(timer); timer = setTimeout(build, 0); }
+    clearTimeout(s1); clearTimeout(s2); s1 = setTimeout(refresh, 1200); s2 = setTimeout(refresh, 3500); };
   map.on('moveend', moved);
   map.on('sourcedata', e => { if (e.sourceId === 'rm-road' && e.tile) refresh(); });
   refresh();
