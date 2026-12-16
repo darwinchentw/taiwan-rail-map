@@ -1109,12 +1109,14 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
    gl.depthMask(depthWrite);if(alpha<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
    gl.drawArrays(gl.TRIANGLES,0,R3.n[k])};
   draw('st',state.xr?.25:1,!state.xr,!state.xr);
-  if(state.xr)draw('stu',.9,true,false);
+  // Underground track at its true depth. In x-ray it is solid; otherwise a faint ghost seen through the ground, so an
+  // underground train has a visible track under it and reads as being at depth, not floating over the streets above.
+  draw('stu',state.xr?.9:.22,state.xr,false);
   draw('dy',.22,false,false);
   draw('dy',1,true,true);
   gl.uniform3fv(R3.loc.l,[1,1,1]);
   draw('em',1,true,true);
-  draw('ug',state.xr?1:.6,false,false);
+  draw('ug',state.xr?1:.45,false,false);
   gl.depthMask(true);gl.disable(gl.BLEND)}};
 
 const APT={C:[121.232,25.078],KX:111320*Math.cos(25.078*Math.PI/180),KY:110574,buf:null,n:0,key:'',
