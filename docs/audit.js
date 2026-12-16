@@ -72,7 +72,7 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   map.addSource('au-sel', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'au-fill', type: 'fill', source: 'au-bays', minzoom: 15, ...slot, paint: { 'fill-color': ['get', 'c'], 'fill-opacity': .45 } });
   map.addLayer({ id: 'au-edge', type: 'line', source: 'au-bays', minzoom: 15, ...slot, paint: { 'line-color': ['get', 'c'], 'line-width': 1.5 } });
-  map.addLayer({ id: 'au-pt', type: 'circle', source: 'au-bays', maxzoom: 16.5, ...slot, filter: ['==', ['geometry-type'], 'Polygon'],
+  map.addLayer({ id: 'au-pt', type: 'circle', source: 'au-bays', maxzoom: 16.5, ...slot, filter: ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]],
     paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 5], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, .5, 16, 1.5],
       'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16.5, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16.5, 0] } });
   map.addLayer({ id: 'au-sel-bay', type: 'line', source: 'au-sel', filter: ['==', ['get', 'k'], 'bay'], ...slot, paint: { 'line-color': '#0a84ff', 'line-width': 4 } });
@@ -116,10 +116,10 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
 
   // One finding: [id, check, tier, kind, lon, lat, outline deltas, distance cm (F4: age days), ref index, overlap dm2]
   const unpack = (f, refs) => {
-    const ring = []; let x = f[4], y = f[5];
-    for (let i = 0; i + 1 < f[6].length; i += 2) { x += f[6][i]; y += f[6][i + 1]; ring.push([x / 1e6, y / 1e6]); }
+    const dec = D => { const R = []; let x = f[4], y = f[5]; for (let i = 0; i + 1 < D.length; i += 2) { x += D[i]; y += D[i + 1]; R.push([x / 1e6, y / 1e6]); } return R; };
+    const multi = f[6].length && Array.isArray(f[6][0]), rings = multi ? f[6].map(dec) : null, ring = multi ? rings[0] : dec(f[6]);
     const r = refs[f[8]];
-    return { id: f[0], check: f[1], tier: f[2], cat: f[3], ll: [f[4] / 1e6, f[5] / 1e6], ring, raw: f[7], dist: f[7] / 100, area: f[9] / 100,
+    return { id: f[0], check: f[1], tier: f[2], cat: f[3], ll: [f[4] / 1e6, f[5] / 1e6], ring, rings, raw: f[7], dist: f[7] / 100, area: f[9] / 100,
       ref: { ...r, ll: [r.ll[0] / 1e6, r.ll[1] / 1e6] } };
   };
   const load = (m, part) => {
@@ -143,10 +143,13 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     const n = {}; for (const k of C.checks) for (const f of pool(k)) if (f.check === k && passes(f)) n[k] = (n[k] || 0) + 1;
     return n;
   }
+  // An item's outline: one ring, or several (a road section's band in pieces)
+  const shapeOf = f => f.rings ? { type: 'MultiPolygon', coordinates: f.rings.map(R => [[...R, R[0]]]) }
+    : f.ring.length > 2 ? { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } : { type: 'Point', coordinates: f.ll };
   function paintMap() {
     map.getSource('au-bays').setData({ type: 'FeatureCollection', features: LIST.map((f, i) => ({ type: 'Feature', id: i,
       properties: { i, c: marks[f.id] === 'fp' ? '#8e8e93' : tiercOf(f.check)[f.tier] },
-      geometry: f.ring.length > 2 ? { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } : { type: 'Point', coordinates: f.ll } })) });
+      geometry: shapeOf(f) })) });
   }
 
   // The nearest point of the bay's outline to the hydrant / stop, for the measured line
@@ -166,7 +169,7 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     if (!f) { map.getSource('au-sel').setData(EMPTY); render(); return; }
     const feats = [];
     if (!['xw', 'seg', 'lane', 'walk', 'bay'].includes(f.ref.k)) feats.push({ type: 'Feature', properties: { k: 'ref', c: f.ref.k === 'hydrant' ? '#ff3b30' : f.ref.k === 'stop' ? '#34c759' : '#af52de' }, geometry: { type: 'Point', coordinates: f.ref.ll } });
-    if (f.ring.length > 2) feats.push({ type: 'Feature', properties: { k: 'bay' }, geometry: { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } });
+    if (f.rings || f.ring.length > 2) feats.push({ type: 'Feature', properties: { k: 'bay' }, geometry: shapeOf(f) });
     if ((f.check === 'P1' || f.check === 'P2') && f.dist > 0) feats.push({ type: 'Feature', properties: { k: 'link', d: fmtM(f.dist) }, geometry: { type: 'LineString', coordinates: [f.ref.ll, nearest(f)] } });
     map.getSource('au-sel').setData({ type: 'FeatureCollection', features: feats });
     render();
