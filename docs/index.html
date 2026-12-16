@@ -92,7 +92,41 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 .empty{padding:16px;color:var(--mute)}
 #msg{left:50%;top:50%;transform:translate(-50%,-50%);padding:16px 20px;max-width:360px;text-align:center}
 #msg[hidden]{display:none}
+.modes{display:flex;gap:2px;background:var(--chip);padding:3px;border-radius:10px}
+.modes button{border:0;background:none;border-radius:8px;min-height:36px;padding:0 10px;color:var(--mute);font-weight:500;font-size:14px;white-space:nowrap}
+.modes button[aria-pressed=true]{background:var(--acc);color:#fff}
+body.mgmt .tabs,body.mgmt .clock,body.mgmt .bar,body.mgmt #card,body.mgmt .lbl,body.mgmt #xr,body.mgmt #lt{display:none!important}
+#audit{left:12px;top:var(--hdr,80px);width:370px;max-height:calc(100% - var(--hdr,80px) - 12px);display:flex;flex-direction:column;overflow:hidden;font-size:14px}
+#audit[hidden]{display:none}#audit>*{flex-shrink:0}
+#audit .ah{padding:12px 16px 10px;border-bottom:1px solid var(--line)}#audit .ah h2{margin:0;font-size:19px}#audit .ah p{margin:2px 0 0;color:var(--mute);font-size:12px}
+#audit .achk{display:flex;gap:4px;padding:10px 12px 6px}
+#audit .achk button{flex:1;border:1px solid var(--line);background:none;border-radius:9px;min-height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;font-weight:500}
+#audit .achk small{font-size:11px;color:var(--mute);font-weight:400}
+#audit .achk button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}#audit .achk button[aria-pressed=true] small{color:#fff;opacity:.85}
+#audit .aflt{padding:4px 14px 8px;display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--line);font-size:13px}
+#audit .aflt div{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}#audit .aflt label{display:flex;gap:4px;align-items:center;cursor:pointer}
+#audit .aflt select,#audit .aflt button,#audit .amark button,#audit .anav button{border:1px solid var(--line);background:none;border-radius:8px;min-height:32px;padding:0 10px;font-size:13px;color:inherit}
+#audit .aflt button{margin-left:auto}
+#audit .mute{color:var(--mute)}
+#audit .adet{padding:10px 14px;border-bottom:1px solid var(--line);background:var(--chip)}
+#audit .arow{display:flex;gap:8px;align-items:center}#audit .arow .mute{flex:1;font-size:13px}
+#audit .ax{border:0;background:none;width:32px;height:32px;font-size:18px;color:var(--mute)}
+#audit .tier{color:#fff;border-radius:6px;padding:0 7px;font-size:12px;font-weight:700}#audit .tier.t0{background:#d92d20}#audit .tier.t1{background:#e08a00}
+#audit dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:8px 0;font-size:12.5px}#audit dt{color:var(--mute)}#audit dd{margin:0}
+#audit .amark,#audit .anav{display:flex;gap:6px;align-items:center}#audit .anav{justify-content:space-between;margin-top:8px;font-size:12px;color:var(--mute)}
+#audit .amark button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+#audit .alist{list-style:none;margin:0;padding:4px 0;overflow:auto;flex:1 1 auto;min-height:80px}
+#audit .alist li[data-i]{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:10px;padding:6px 14px;align-items:center;cursor:pointer}
+#audit .alist li[data-i]:hover{background:var(--chip)}#audit .alist li.cur{background:var(--chip);box-shadow:inset 3px 0 var(--acc)}
+#audit .alist li i{width:10px;height:10px;border-radius:50%}#audit .alist li>span{display:flex;flex-direction:column}
+#audit .alist li small{color:var(--mute);font-size:12px}#audit .alist li em{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--mute)}
+#audit .alist li.m-fp{opacity:.55}#audit .alist .more{padding:8px 14px}#audit .alist .more button{width:100%;border:1px dashed var(--line);background:none;border-radius:8px;min-height:34px}
+#audit .alist.plan li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:8px;padding:8px 16px;align-items:start}
+#audit .alist.plan li span{display:flex;flex-direction:column}#audit .alist.plan em{font-style:normal;font-size:11px;color:var(--mute);white-space:nowrap}
+#audit .anote{margin:0;padding:8px 14px 10px;font-size:11.5px;color:var(--mute);border-top:1px solid var(--line)}
 @media(max-width:700px){
+ #audit{left:12px;right:68px;width:auto;top:auto;bottom:12px;max-height:52vh;overflow:auto}#audit .alist{overflow:visible;flex:none}#audit .ah{padding:8px 14px 6px}#audit .ah h2{font-size:16px}
+ .modes button{padding:0 7px;font-size:13px}
  .top{gap:8px;right:12px}.sign small{display:none}.clock b{font-size:18px}
  .tabs button{padding:0 9px}
  .zoom{top:auto;bottom:var(--bar,150px)}
@@ -107,6 +141,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 
 <header class="pnl top">
  <div class="sign"><b>列車地圖</b><small>TAIWAN RAIL · 原型</small></div>
+ <div class="modes" role="group" aria-label="模式"><button data-mode="live" aria-pressed="true" title="列車、飛機與天氣的即時動態">即時交通</button><button data-mode="facility" aria-pressed="false" title="道路設施管理（臺北市）">道路設施</button><button data-mode="parking" aria-pressed="false" title="停車管理（臺北市）">停車管理</button></div>
  <div class="tabs" role="group" aria-label="系統">
   <button data-sys="all" aria-pressed="true" aria-label="全部" title="全部"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></button>
   <button data-sys="tra" class="s-tra" aria-pressed="false" aria-label="台鐵" title="台鐵"><svg class="icf" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.44 2.97L4.44 3.88L4.15 4.97L4.15 16.26L4.47 17.32L5.26 18.00L6.09 18.35L6.32 18.65L6.35 18.91L4.97 21.29L4.41 22.00L4.32 22.50L4.44 22.76L4.82 23.00L5.26 22.94L5.85 22.65L6.74 21.88L7.41 21.68L13.79 21.68L16.59 21.76L17.18 22.00L18.35 22.88L18.94 22.91L19.21 22.79L19.47 22.44L19.41 22.00L18.24 20.15L17.71 19.53L17.53 18.97L17.74 18.59L18.68 18.15L19.00 17.85L19.65 16.76L19.85 15.97L19.82 4.97L19.50 3.97L18.32 2.85L16.21 2.29L15.09 1.32L14.38 1.03L9.21 1.09L8.68 1.35L7.76 2.18ZM7.53 19.71L7.85 19.26L8.47 19.06L15.32 19.03L16.06 19.41L16.21 20.00L15.91 20.32L15.26 20.50L8.65 20.50L7.76 20.29L7.53 20.00ZM6.35 14.03L7.06 13.76L7.91 13.91L8.32 14.47L8.15 15.24L7.85 15.53L7.44 15.68L6.71 15.44L6.12 14.68L6.15 14.29ZM16.50 13.71L17.29 13.71L17.82 14.21L17.82 14.88L17.62 15.26L17.24 15.59L16.53 15.59L16.00 15.00L16.00 14.15ZM6.00 6.00L6.35 5.74L7.06 5.62L10.12 5.65L10.97 5.79L11.24 6.12L11.32 6.59L11.29 9.47L11.09 10.29L10.79 10.50L10.26 10.59L7.91 10.62L6.88 10.59L6.12 10.32L5.88 9.91L5.79 8.97L5.79 6.76ZM12.88 5.91L13.32 5.65L16.94 5.62L17.85 5.85L18.18 6.29L18.29 7.00L18.29 9.56L18.15 10.18L17.74 10.50L17.09 10.62L13.56 10.62L13.09 10.47L12.76 10.06L12.68 9.62L12.65 6.88ZM9.91 3.00L10.24 2.62L10.76 2.44L13.18 2.41L13.91 2.65L14.15 2.91L14.18 3.26L14.00 3.53L13.53 3.74L10.74 3.76L10.18 3.59L9.91 3.26Z"/></svg></button>
@@ -125,6 +160,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 <div id="toast" class="pnl" hidden></div>
 
 <aside id="card" class="pnl" hidden aria-live="polite"></aside>
+<aside id="audit" class="pnl" hidden aria-label="檢核"></aside>
 
 <footer class="pnl bar">
  <button class="play" id="play" aria-label="暫停"></button>
@@ -384,7 +420,7 @@ const lineName=T=>NET.lines[T.ln]?.name||SYSN[T.sys];
 const title=T=>T.sys==='mrt'?(/線$/.test(T.kind||'')?lineName(T).replace(/\s.*$/,'')+' '+T.kind:lineName(T).replace(/^.*?(捷運|輕軌)\s*/,'')+(T.kind&&T.kind!=='捷運'?' '+T.kind:' 列車')):(T.kind+(T.num?' '+T.num+' 次':''));
 const dirName=T=>(T.sys==='thsr'?(T.dir?'北上':'南下')+' · ':'')+'往 '+T.term;
 
-const state={fm:'position',light:false,terrain:true,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false};
+const state={fm:'position',light:false,terrain:true,xr:false,t:nowMin(),speed:1,play:true,sys:'all',sel:null,st:null,follow:false,drag:false,lastNext:-1,is3d:false,mode:'live'};
 let DARKC=null;const dark=()=>DARKC??(DARKC=(()=>{const a=document.documentElement.dataset.theme;return a?a==='dark':matchMedia('(prefers-color-scheme: dark)').matches})());
 const ck=()=>dark()?'cd':'c';
 let map,ready=false,online=false;
@@ -1432,7 +1468,42 @@ function addLabels(){const labs=labelList();
 
 function setZ(){const z=map.getZoom(),b=String(z<8.2?1:z<11.5?2:3),el=$('#map');if(el.dataset.z!==b)el.dataset.z=b}
 
-function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())whenIdle(loadRoadMarks,1500);if(window.__RAIL_DEBUG||location.hash==='#debug')window.__rail={map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
+// Modes. 'live' is the moving map; 'facility' and 'parking' are Taipei management views: trains, aircraft and rain stop
+// (no simulation, no polling, no repaints of their own), the rail layers hide, the map is held over Taipei and starts flat.
+// Coming back puts the clock on now and restores the view; aircraft away for over 10 s are fetched afresh (see airspace).
+const MODES={live:'即時交通',facility:'道路設施管理',parking:'停車管理'};
+const TP_VIEW=[[121.46,24.99],[121.62,25.11]],TP_MAX=[[121.3,24.88],[121.8,25.32]];
+const RAIL_LAYERS=['lines-case','lines-el','lines','lines-ug','stations','stations-mrt','dots','lbl1','lbl2','lbl3','rail3d'];
+let AUDIT=null,AUDITP=null,LIVE=null;
+const loadAudit=()=>AUDITP||=import('./audit.js').then(m=>AUDIT=m.attachAudit({map,panel:$('#audit'),isMapbox:isMB(),toast,onCheck:c=>setHash(state.mode,c)}));
+function setHash(m,c){const q=new URLSearchParams(location.hash.slice(1));q.delete('mode');q.delete('check');
+ if(m!=='live'){q.set('mode',m);if(c)q.set('check',c)}const h=q.toString().replace(/=(?=&|$)/g,'');
+ history.replaceState(null,'',location.pathname+location.search+(h?'#'+h:''))}
+function railLayers(on){for(const id of RAIL_LAYERS)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',on?'visible':'none')}
+async function setMode(m,check){if(!MODES[m]||!ready)return;const was=state.mode;
+ document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
+ document.body.classList.toggle('mgmt',m!=='live');
+ if(m===was){if(AUDIT&&m!=='live')AUDIT.show(m,check);setHash(m,check||AUDIT&&AUDIT.check);return}
+ state.mode=m;
+ if(was==='live'){const c=map.getCenter();
+  LIVE={play:state.play,is3d:state.is3d,view:{center:[c.lng,c.lat],zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()},max:map.getMaxBounds()};
+  closeCard();state.play=false;setPlay();AIR&&AIR.pause();railLayers(false);if(state.xr)setXray(false);
+  if(state.is3d)set3d(false,false);
+  map.setMaxBounds(TP_MAX);const v=LIVE.view;
+  if(v.zoom<12||v.center[0]<TP_VIEW[0][0]||v.center[0]>TP_VIEW[1][0]||v.center[1]<TP_VIEW[0][1]||v.center[1]>TP_VIEW[1][1])map.fitBounds(TP_VIEW,{padding:{top:80,bottom:20,left:innerWidth<700?20:400,right:70},pitch:0,bearing:0,duration:0});
+  else map.jumpTo({pitch:0,bearing:0})}
+ if(m==='live'){AUDIT&&AUDIT.hide();railLayers(true);
+  if(LIVE){map.setMaxBounds(LIVE.max);map.jumpTo(LIVE.view);if(LIVE.is3d!==state.is3d)set3d(LIVE.is3d,false)}
+  state.t=nowMin();state.play=true;setPlay();AIR&&AIR.resume();rebuildStatic(0);refresh()}
+ else{if(!AUDIT){const P=$('#audit');P.hidden=false;P.innerHTML=`<div class="ah"><h2>${MODES[m]}</h2><p>載入中…</p></div>`}
+  try{await loadAudit()}catch(e){console.warn('audit unavailable',e);toast('檢核模組載入失敗')}
+  if(state.mode===m&&AUDIT)AUDIT.show(m,check)}
+ RAIN&&RAIN.refresh();ROADMARKS&&ROADMARKS.refresh();map.triggerRepaint();
+ setHash(m,m==='live'?null:check||AUDIT&&AUDIT.check);
+ if(was!==m)toast(m==='live'?'回到即時交通：列車、飛機與天氣恢復更新':`${MODES[m]}：已暫停列車、飛機和天氣，地圖鎖定臺北市`)}
+document.querySelectorAll('.modes button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+
+function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('render',()=>{PAINT.last=performance.now()});if(isMB())whenIdle(loadRoadMarks,1500);if(window.__RAIL_DEBUG||/(^#|&)debug\b/.test(location.hash))window.__rail={setMode,get AUDIT(){return AUDIT},AIRX:()=>AIR,map,state,TRIPS,NET,where,update,TRK,tracksAt,hopGeom,pointAt,dirAt,R3,eAt,openTrip,setFollow,DOTS,pickDot,PERF};
  applyFilter();themeMap();setZ();map.on('zoom',setZ);
  map.on('rotate',()=>{$('#north svg').style.transform=`rotate(${-map.getBearing()}deg)`});
  map.on('pitchend',()=>{const p=map.getPitch()>5;if(p!==state.is3d){state.is3d=p;$('#d3').setAttribute('aria-pressed',p);apply3d(p)}});
@@ -1442,21 +1513,22 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('
  {const fm=store.get('railfm');if(fm&&FMODES.some(x=>x[0]===fm))state.fm=fm}
  setTimeout(applyLight,0);
 
- map.on('moveend',()=>{if(!state.play)update()});
+ map.on('moveend',()=>{if(!state.play&&state.mode==='live')update()});
 
- map.on('idle',()=>{if(terrainOn()&&elevMiss)rebuildStatic(200)});
- map.on('moveend',()=>rebuildStatic(120,false));
+ map.on('idle',()=>{if(state.mode==='live'&&terrainOn()&&elevMiss)rebuildStatic(200)});
+ map.on('moveend',()=>{if(state.mode==='live')rebuildStatic(120,false)});
  $('#msg').hidden=true;
- map.on('click',e=>{if(AIR&&AIR.click(e.point))return;const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
+ map.on('click',e=>{if(state.mode!=='live'){AUDIT&&AUDIT.click(e.point);return}if(AIR&&AIR.click(e.point))return;const b=[[e.point.x-9,e.point.y-9],[e.point.x+9,e.point.y+9]];
   if(map.getZoom()<13.6){const id=pickDot(e.point);if(id!=null)return openTrip(id)}
   if(map.getZoom()>=13.2){const id=pickTrain(e.point);if(id!=null)return openTrip(id)}
   const st=map.queryRenderedFeatures(b,{layers:['stations','stations-mrt']});if(st.length)return openStation(st[0].properties.i)});
  for(const id of['stations','stations-mrt']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');
   map.on('mouseleave',id,()=>map.getCanvas().style.cursor='')}
  {let lastHover=0,over=false;map.on('mousemove',e=>{const now=performance.now();if(now-lastHover<60)return;lastHover=now;
-  const hit=map.getZoom()<13.6&&pickDot(e.point)!=null;if(hit!==over){over=hit;map.getCanvas().style.cursor=hit?'pointer':''}})}
+  const hit=state.mode==='live'&&map.getZoom()<13.6&&pickDot(e.point)!=null;if(hit!==over){over=hit;map.getCanvas().style.cursor=hit?'pointer':''}})}
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
  whenIdle(loadAirspace,800);
+ {const q=new URLSearchParams(location.hash.slice(1)),m=q.get('mode');if(m&&m!=='live'&&MODES[m])setMode(m,q.get('check'))}
  whenIdle(loadRain,1200);
  refresh()}
 
@@ -1465,18 +1537,18 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('
 const whenIdle=(fn,ms)=>window.requestIdleCallback?requestIdleCallback(()=>fn(),{timeout:ms}):setTimeout(fn,ms/4);
 function loadAirspace(){
  import('./airspace/airspace.js').then(m=>{AIR=m.attachAirspace({map,card,apiBase:AIRSPACE_BASE,isMapbox:isMB(),online,dark,requestPaint:ms=>PAINT.want(ms),
-   visible:()=>state.sys==='all'||state.sys==='air',
+   visible:()=>state.mode==='live'&&(state.sys==='all'||state.sys==='air'),
    onOpen:()=>{state.sel=null;state.st=null;state.follow=false},
-   close:closeCard,toast,is3d:()=>state.is3d});update()})
+   close:closeCard,toast,is3d:()=>state.is3d});if(state.mode!=='live')AIR.pause();update()})
   .catch(e=>console.warn('Airspace layer unavailable:',e))}
 
 // Live rain (radar): only while the clock is on now, as Mini Tokyo 3D does; moved off now it hides.
 const isLiveNow=()=>{const d=Math.abs(state.t-nowMin());return Math.min(d,1440-d)<=2};
 function loadRain(){if(!online)return;
- import('./rain.js').then(m=>{RAIN=m.attachRain({map,apiBase:AIRSPACE_BASE,isMapbox:isMB(),dark,live:isLiveNow,fps:()=>30,requestPaint:ms=>PAINT.want(ms),
+ import('./rain.js').then(m=>{RAIN=m.attachRain({map,apiBase:AIRSPACE_BASE,isMapbox:isMB(),dark,live:()=>state.mode==='live'&&isLiveNow(),fps:()=>30,requestPaint:ms=>PAINT.want(ms),
    status:t=>setText($('#wx'),t?' · '+t:'')})}).catch(e=>console.warn('Rain layer unavailable:',e))}
 
-function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>state.is3d&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass,h:W.hd})),cityUrl:'data/taipei/',color:()=>RD_MB[RD_MB[MBP]?MBP:'day'].colorRoads,debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
+function loadRoadMarks(){import('./roadmarks.js').then(m=>{ROADMARKS=m.attachRoadMarks({map,on:()=>(state.is3d||state.mode!=='live')&&!state.xr,osm:()=>ROAD.ways.map(W=>W.osm||(W.osm={co:W.g.co,one:W.one,lf:W.lf,lb:W.lb,tf:W.tf,tb:W.tb,nopass:W.nopass,h:W.hd})),cityUrl:'data/taipei/',color:()=>RD_MB[RD_MB[MBP]?MBP:'day'].colorRoads,debug:b=>{if(window.__rail)window.__rail.marks=b}})}).catch(e=>console.warn('Road markings unavailable:',e))}
 
 const loadScript=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
 const loadCss=href=>new Promise(ok=>{const e=document.createElement('link');e.rel='stylesheet';e.href=href;e.onload=e.onerror=()=>ok();document.head.appendChild(e)});
@@ -1552,7 +1624,7 @@ const offlineStyle=()=>({version:8,sources:{land:{type:'geojson',data:{type:'Fea
    if(now-lastAnim>=iv){lastAnim=now;if(near){update();lastUp=now}}
    if(DOTS.n||near)PAINT.want(iv)
    if(!near&&now-lastUp>=250){update();lastUp=now}}
-  else if(now-lastUp>=1000){update();lastUp=now}
+  else if(state.mode==='live'&&now-lastUp>=1000){update();lastUp=now}
   if(state.follow)followCam(now,dt);
   if(state.light&&now-(CAM.lt||0)>1000){applyLight();CAM.lt=now}
   if(now-lastUi>250){tickCard();setText($('#clk'),fmtS(state.t));if(!state.drag){const v=String(Math.floor(state.t));if(tl.value!==v)tl.value=v}lastUi=now}

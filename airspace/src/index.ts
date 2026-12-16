@@ -27,6 +27,13 @@ export interface Airspace {
   theme(): void;
 
   refresh(): void;
+
+  /** Stop polling and drawing (the page's management modes). Planes, cards and follow camera are put away. */
+  pause(): void;
+
+  /** Start again. After more than 10 s away the old estimates are dropped and every aircraft starts afresh at its
+   *  current fix, as on page load, instead of gliding or jumping across from where it was when paused. */
+  resume(): void;
 }
 
 type Sel = { kind: 'aircraft'; id: string } | { kind: 'airport'; id: string } | null;
@@ -174,6 +181,8 @@ export function attachAirspace(host: AirspaceHost): Airspace {
   // Coming back polls at once, so the planes are current the moment the page shows again.
   let pollTimer = 0;
   let polling = false;
+  let paused = false;
+  let pausedAt = 0;
   async function poll(): Promise<void> {
     if (polling) return;
     polling = true;
@@ -185,11 +194,11 @@ export function attachAirspace(host: AirspaceHost): Airspace {
       console.warn('[airspace] poll failed', err);
     } finally {
       polling = false;
-      if (!document.hidden) pollTimer = window.setTimeout(() => void poll(), POLL_FLIGHTS_MS);
+      if (!document.hidden && !paused) pollTimer = window.setTimeout(() => void poll(), POLL_FLIGHTS_MS);
     }
   }
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void poll();
+    if (!document.hidden && !paused) void poll();
   });
   void poll();
 
@@ -197,6 +206,7 @@ export function attachAirspace(host: AirspaceHost): Airspace {
   let lastPaint = 0;
   let lastUi = 0;
   const frame = (now: number) => {
+    if (paused) return;
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     sim.update(Date.now(), dt);
@@ -275,6 +285,26 @@ export function attachAirspace(host: AirspaceHost): Airspace {
       shown = host.visible();
       setAirportsVisible(host, shown);
       map.triggerRepaint();
+    },
+    pause() {
+      if (paused) return;
+      paused = true;
+      pausedAt = Date.now();
+      window.clearTimeout(pollTimer);
+      deselect();
+      shown = false;
+      setAirportsVisible(host, false);
+      map.triggerRepaint();
+    },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      if (Date.now() - pausedAt > 10_000) sim.aircraft.clear();
+      last = performance.now();
+      shown = host.visible();
+      setAirportsVisible(host, shown);
+      void poll();
+      requestAnimationFrame(frame);
     },
   };
 }
