@@ -159,9 +159,13 @@ from shapely.geometry import LineString, MultiPoint, shape as gshape
 from shapely.ops import unary_union
 def item(check, tier, cat, c, ring, raw, ref, area=0, key=''):
     """c, ring in local metres; ref['ll'] in lng/lat"""
-    lo, la = (round(v * 1e6) for v in back(*c)); d = []; px, py = lo, la
-    for x, y in ring:
-        X, Y = (round(v * 1e6) for v in back(x, y)); d += [X - px, Y - py]; px, py = X, Y
+    lo, la = (round(v * 1e6) for v in back(*c))
+    def enc(R):
+        d = []; px, py = lo, la
+        for x, y in R:
+            X, Y = (round(v * 1e6) for v in back(x, y)); d += [X - px, Y - py]; px, py = X, Y
+        return d
+    d = [enc(R) for R in ring] if ring and isinstance(ring[0][0], (list, tuple)) else enc(ring)   # several rings: a list of them
     sid = hashlib.sha1(f"{check}|{lo}|{la}|{key}".encode()).hexdigest()[:10]
     return [sid, check, tier, cat, lo, la, d, round(raw), ref_index(ref), round(area * 100)]
 def ring_of(g, tol=.1):
@@ -203,7 +207,7 @@ if SRC:
     adiff = lambda a, b: min(abs(a - b) % 180, 180 - abs(a - b) % 180)
 
     # P5, P6 from the parking records
-    groups = collections.defaultdict(lambda: {'n': [0, 0], 'd': [0, 0], 'pts': [], 'road': ''})
+    groups = collections.defaultdict(lambda: {'n': [0, 0], 'd': [0, 0], 'pts': [], 'road': ''}); PKR = []
     for s_, r in src_read('park01_*.shp'):
         if len(s_.points) < 4: continue
         g = local_geom(s_).buffer(0)
@@ -223,9 +227,8 @@ if SRC:
         load = not dis and (t in ('07', '08', '21', '70') or any(w in lab for w in ('裝卸', '卸貨', '計程')))
         ismoto = (t == '04' or '機' in lab) if dis else (a_ < 2.6 and b_ < 1.25)
         if load: continue
-        c = g.centroid; key = str(r['rdcode'] or '').strip() or str(r['roadname'] or r['pkroad'] or '').strip()
-        if key:
-            G = groups[key]; v = 1 if ismoto else 0; G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append((c.x, c.y)); G['road'] = G['road'] or str(r['roadname'] or r['pkroad'] or '')
+        c = g.centroid; code = str(r['rdcode'] or '').strip(); name = str(r['roadname'] or r['pkroad'] or '').strip()
+        if code or name: PKR.append((code, name, 1 if ismoto else 0, n, dis, (c.x, c.y)))
         if dis:
             ang = math.degrees(math.atan2(e0[1], e0[0])) % 180
             if ismoto:
@@ -239,6 +242,25 @@ if SRC:
             FAC.append(('parking', item('P6', tier, 1 if ismoto else 0, (c.x, c.y), ring_of(g, .05), b_ * 100,
                        {'k': 'bay', 'll': back(c.x, c.y), 'label': f"身障{'機車' if ismoto else '汽車'}格 {r['pkid'] or r['keyid']}", 'w': round(b_, 2), 'l': round(a_, 2),
                         'need': '2.3 × 2.0' if ismoto else '3.3'}, key=str(r['keyid']))))
+    # A road section (路段碼) is one car park. Bays with no section code are grouped by road name, and a name is split
+    # into separate groups wherever its bays are more than 60 m apart, so one name across the city is not one car park.
+    byname = collections.defaultdict(list)
+    for code, name, v, n, dis, p in PKR:
+        if code: G = groups[code]; G['road'] = G['road'] or name
+        else: byname[name].append((v, n, dis, p)); continue
+        G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append(p)
+    for name, L in byname.items():
+        P = [Point(*q[3]) for q in L]; TT = STRtree(P); comp = [-1] * len(L); k = 0
+        for i in range(len(L)):
+            if comp[i] >= 0: continue
+            comp[i] = k; stack = [i]
+            while stack:
+                a = stack.pop()
+                for b in TT.query(P[a].buffer(60)):
+                    if comp[b] < 0 and P[a].distance(P[b]) <= 60: comp[b] = k; stack.append(b)
+            k += 1
+        for (v, n, dis, p), c_ in zip(L, comp):
+            G = groups[f'{name}#{c_ + 1}' if k > 1 else name]; G['road'] = name; G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append(p)
     for key, G in groups.items():
         for v in (0, 1):
             n, d = G['n'][v], G['d'][v]
@@ -246,9 +268,13 @@ if SRC:
             need = 1 if n < 50 else math.ceil(n * .02)
             if d >= need: continue
             tier = 0 if n >= 50 else 1
-            hull = MultiPoint(G['pts']).convex_hull.buffer(4); c = hull.centroid
-            FAC.append(('parking', item('P5', tier, v, (c.x, c.y), ring_of(hull, 2), n,
-                       {'k': 'seg', 'll': back(c.x, c.y), 'label': f"{G['road'] or '路段'} {key}", 'n': n, 'dis': d, 'need': need}, key=f'{key}|{v}')))
+            band = unary_union([Point(*q).buffer(5, 4) for q in G['pts']]).simplify(1.5)
+            parts = [q for q in getattr(band, 'geoms', [band]) if q.area > 1]
+            c = max(parts, key=lambda q: q.area).representative_point()
+            rings = [list(q.exterior.coords)[:-1] for q in parts]
+            label = (G['road'] or '路段') + ('' if key == G['road'] else ' ' + key.split('#')[0] if '#' not in key else ' 第 ' + key.split('#')[1] + ' 段')
+            FAC.append(('parking', item('P5', tier, v, (c.x, c.y), rings, n,
+                       {'k': 'seg', 'll': back(c.x, c.y), 'label': label, 'n': n, 'dis': d, 'need': need}, key=f'{key}|{v}')))
 
     # P7: bays (as drawn) crossed by red / yellow lines
     LN = []
