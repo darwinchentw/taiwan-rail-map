@@ -1536,7 +1536,8 @@ const MODES={live:'即時交通',facility:'道路設施管理',parking:'停車�
 const TP_VIEW=[[121.46,24.99],[121.62,25.11]],TP_MAX=[[121.3,24.88],[121.8,25.32]];
 const RAIL_LAYERS=['lines-case','lines-el','lines','lines-ug','stations','stations-mrt','dots','lbl1','lbl2','lbl3','rail3d'];
 let AUDIT=null,AUDITP=null,LIVE=null;
-const loadAudit=()=>AUDITP||=import('./audit.js').then(m=>AUDIT=m.attachAudit({map,panel:$('#audit'),isMapbox:isMB(),toast,onCheck:c=>setHash(state.mode,c)}));
+// The page's own Last-Modified changes with every deploy: tie the module to it, so a cached old audit.js is never kept
+const loadAudit=()=>AUDITP||=import('./audit.js?v='+encodeURIComponent(Date.parse(document.lastModified)||'')).then(m=>AUDIT=m.attachAudit({map,panel:$('#audit'),isMapbox:isMB(),toast,onCheck:c=>setHash(state.mode,c)}));
 function setHash(m,c){const q=new URLSearchParams(location.hash.slice(1));q.delete('mode');q.delete('check');
  if(m!=='live'){q.set('mode',m);if(c)q.set('check',c)}const h=q.toString().replace(/=(?=&|$)/g,'');
  history.replaceState(null,'',location.pathname+location.search+(h?'#'+h:''))}
