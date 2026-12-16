@@ -333,6 +333,34 @@ def plate_(M, front, back, P, y0):
     P = [(x, y) for x, y in P]
     plate(M, front, back, P, y0, -.0, .025)
 
+# ---- parking mode: hydrants and bus stops ----
+def hydrant():
+    """地上式消防栓, about 0.9 m: red barrel, dome cap and two side outlets, on a grey base. Drawn for every hydrant in the
+    city's data, whatever its type, so it can be found in 3D."""
+    M = Model(); red = M.mat('red', hexc('#d4231b'), .1, .45); cap = M.mat('cap', hexc('#b51c15'), .2, .4)
+    band = M.mat('band', (1, 1, 1, 1), 0, .5, emissive=(.35, .35, .35)); base = M.mat('base', hexc('#8e8e93'), 0, .9)
+    cyl(M, base, (0, 0, 0), (0, .06, 0), .2, .2, 16)
+    cyl(M, red, (0, .06, 0), (0, .7, 0), .12, .11, 16)
+    cyl(M, band, (0, .6, 0), (0, .65, 0), .118, .118, 16)
+    cyl(M, cap, (0, .7, 0), (0, .8, 0), .13, .1, 16); cyl(M, cap, (0, .8, 0), (0, .9, 0), .1, .03, 16)
+    for s in (1, -1): cyl(M, cap, (0, .45, 0), (.2 * s, .45, 0), .05, .05, 10)
+    return M
+
+def bus_stop():
+    """公車站牌: a 3 m post with a blue panel, facing north at rotation 0 (the layer turns it to face oncoming buses)."""
+    from PIL import Image, ImageDraw
+    M = Model(); post = M.mat('post', hexc('#8e8e93'), .6, .4); back = M.mat('back', hexc('#c7c7cc'), .3, .5)
+    im = Image.new('RGB', (256, 384), (10, 92, 200)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle([40, 52, 216, 196], 20, fill=WHITE)                    # bus: body, windows, wheels
+    d.rectangle([58, 74, 198, 132], fill=(10, 92, 200)); d.line([128, 74, 128, 132], fill=WHITE, width=6)
+    for x in (80, 176): d.ellipse([x - 16, 180, x + 16, 212], fill=(20, 20, 20))
+    fit_text(d, '公車', (30, 232, 226, 352), WHITE, 120)
+    face = M.mat('panel', (1, 1, 1, 1), 0, .5, png=png(im))
+    w, h, y0 = .6, .9, 2.0
+    plate(M, face, back, [(-w / 2, 0), (w / 2, 0), (w / 2, h), (-w / 2, h)], y0, 0, .03)
+    cyl(M, post, (0, 0, .07), (0, y0 + h + .05, .07), .045, n=10)
+    return M
+
 def statics():
     out = {'sig-pole': signal_pole(), 'sig-arm': signal_arm(), 'sig-head': signal_head(), 'lamp-post': lamp_post(), 'lamp-1': lamp_arm(), 'lamp-2': lamp_arm(True)}
     for k in LENS: out['sig-lens-' + k] = signal_lens(k)

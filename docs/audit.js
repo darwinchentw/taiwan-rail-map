@@ -12,16 +12,33 @@ const CHECKS = {
         dist: f => f.dist === 0 ? '站位點在格位內' : `距站位 ${fmtM(f.dist)}` },
   P4: { name: '壓到斑馬線或人行道', short: '標線', law: '安全規則 111-1-1', rule: '道路交通安全規則第 111 條第 1 項第 1 款：人行道、行人穿越道不得臨時停車。',
         dist: f => `重疊 ${f.area.toFixed(1)} m²` },
-  F4: { name: '斑馬線設置年份', short: '年份', law: '無法定重劃週期', rule: '道路交通標誌標線號誌設置規則沒有規定標線的重劃週期；依設置日期（rddate）分級，只供養護排程參考。',
+  P5: { name: '身障車位比例', short: '身障比例', law: '身權法 56、管理辦法 2', tiers: ['≥50 格', '<50 格'], cats: ['汽車', '機車'],
+        rule: '身心障礙者權益保障法第 56 條：公共停車場應保留 2% 停車位為身障專用，未滿 50 個至少 1 個；身心障礙者專用停車位設置管理辦法第 2 條：路邊停車場屬公共停車場，比率汽車、機車分別計算。這裡以路段碼為一個停車場計算，是本系統的假設。',
+        dist: f => `身障 ${f.ref.dis}／應 ${f.ref.need} 格 · 共 ${f.ref.n}` },
+  P6: { name: '身障車位尺寸', short: '身障尺寸', law: '設置規則 190、管理辦法 4', cats: ['汽車', '機車'], tiers: ['高', '中', '資料可疑'], tierc: ['#ff3b30', '#ff9500', '#8e8e93'],
+        rule: '道路交通標誌標線號誌設置規則第 190 條：身障停車位除平行停車外，寬度應在 3.3 公尺以上；身心障礙者專用停車位設置管理辦法第 4 條：身障機車位寬 2.3 公尺以上、長 2 公尺以上。平行與否以格位長邊和所在道路區塊方向判斷。',
+        dist: f => f.cat ? `寬 ${f.ref.w} × 長 ${f.ref.l} m · 應 ${f.ref.need}` : `寬 ${f.ref.w} m · 應 ≥${f.ref.need}` },
+  P7: { name: '停車格在紅黃線上', short: '紅黃線', law: '設置規則 168、169', tiers: ['紅線', '黃線', '格位過大'], tierc: ['#ff3b30', '#ff9500', '#8e8e93'],
+        rule: '道路交通標誌標線號誌設置規則第 169 條：紅線（禁止臨時停車）全日禁止；第 168 條：黃線（禁止停車）每日 7 時至 20 時禁止。格位內有超過 1 公尺的紅黃線即列出。',
+        dist: f => `${f.tier === 1 ? '黃線' : '紅線'}穿過 ${fmtM(f.dist)}` },
+  F2: { name: '車道寬度', short: '車道寬', cats: ['快速', '主次要', '其他'], law: '設計規範 2.2.1', tiers: ['差 ≥0.3 m', '略低', '資料不符'], tierc: ['#ff3b30', '#ff9500', '#8e8e93'],
+        rule: '市區道路及附屬工程設計規範 2.2.1：快速道路每車道 3.25 公尺以上，主要及次要道路不得小於 3.0 公尺，服務道路不得小於 2.8 公尺。道路等級取自 OpenStreetMap，路寬為整個路面平分，標出的是連全寬都不夠的路段。',
+        dist: f => `每車道 ${f.ref.per} m · 應 ≥${f.ref.th}` },
+  F3: { name: '標線型人行道寬度', short: '人行道寬', cats: ['路寬≤12', '路寬>12'], law: '設計規範 6.1', tiers: ['<0.9 m', '略窄', '形狀可疑'], tierc: ['#ff3b30', '#ff9500', '#8e8e93'],
+        rule: '市區道路及附屬工程設計規範 6.1：人行道淨寬一般不得小於 1.5 公尺；道路寬度 12 公尺以下者不得小於 1.2 公尺，受現況限制經主管機關同意者不得小於 0.9 公尺。寬度由標線外框面積推算。',
+        dist: f => `寬 ${f.ref.w} m · 應 ≥${f.ref.th}` },
+  F5: { name: '消防栓旁無紅線', short: '消防栓', cats: ['型態1', '型態2', '其他'], law: '安全規則 111、消防水源計畫', tiers: ['路緣 ≤1 m', '1–3 m'],
+        rule: '道路交通安全規則第 111 條：消防栓 5 公尺內不得臨時停車；臺北市消防水源充實維護管理計畫：無法劃設紅色禁停標線時，由北水處召開消防栓遷移會勘。列出路緣旁、5 公尺內沒有紅線的使用中消防栓。',
+        dist: f => `5 m 內無紅線 · 距路緣 ${f.ref.edge} m` },
+  F4: { name: '斑馬線設置年份', short: '年份', tiers: ['≥20 年', '10–19 年', '5–9 年', '<5 年', '無日期'], tierc: ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#8e8e93'], cats: ['枕木 40', '枕木 80', '斑馬'], law: '無法定重劃週期', rule: '道路交通標誌標線號誌設置規則沒有規定標線的重劃週期；依設置日期（rddate）分級，只供養護排程參考。',
         dist: f => f.tier === 4 ? '無設置日期' : `${years(f)} 年` },
 };
 const MODES = {
-  parking: { title: '停車管理', files: { main: 'parking', extra: 'parking-moto' }, extraCat: 1, checks: ['P1', 'P2', 'P4'], first: 'P1',
+  parking: { title: '停車管理', files: { main: 'parking', extra: 'parking-moto' }, extraCat: 1, checks: ['P1', 'P2', 'P4', 'P5', 'P6', 'P7'], first: 'P1', furniture: true,
     tiers: ['高', '中'], tierc: ['#ff3b30', '#ff9500'], cats: ['汽車', '機車', '裝卸', '身障'], catsOn: [true, false, true, true], csv: '停車檢核',
     note: '依圖資計算的疑似項目，不代表違規：圖資有誤差，主管機關也可能另行規定，需現場確認。標記只存在這個瀏覽器。' },
-  facility: { title: '道路設施管理', files: { main: 'facility' }, checks: ['F1', 'F4'], first: 'F1',
-    tiers: ['≥20 年', '10–19 年', '5–9 年', '<5 年', '無日期'], tierc: ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#8e8e93'], cats: ['枕木 40', '枕木 80', '斑馬'],
-    catsOn: [true, true, true], csv: '斑馬線年份', note: '依設置日期分級，只供養護排程參考。標記只存在這個瀏覽器。' },
+  facility: { title: '道路設施管理', files: { main: 'facility', also: ['facility-checks'] }, checks: ['F1', 'F2', 'F3', 'F4', 'F5'], first: 'F1',
+    tiers: ['高', '中'], tierc: ['#ff3b30', '#ff9500'], cats: [], catsOn: [], csv: '斑馬線年份', note: '依設置日期分級，只供養護排程參考。標記只存在這個瀏覽器。' },
 };
 const F1 = { short: '清冊', name: '設施清冊：點選地圖上的設施查看原始屬性' };
 const ICON = { info: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01"/></svg>',
@@ -39,7 +56,11 @@ const street = ll => `https://www.google.com/maps/@?api=1&map_action=pano&viewpo
 
 export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   const EMPTY = { type: 'FeatureCollection', features: [] };
-  const ST = {}; for (const [m, c] of Object.entries(MODES)) ST[m] = { check: c.first, tiers: c.tiers.map(() => true), cats: [...c.catsOn], status: 'all', sel: null, shown: 300 };
+  const ST = {}; for (const [m, c] of Object.entries(MODES)) ST[m] = { check: c.first, f: {}, status: 'all', sel: null, shown: 300 };
+  // Grades and kinds are each check's own (falling back to the mode's), and so are their on/off states
+  const tiersOf = k => (CHECKS[k] && CHECKS[k].tiers) || C.tiers, tiercOf = k => (CHECKS[k] && CHECKS[k].tierc) || C.tierc;
+  const catsOf = k => (CHECKS[k] && CHECKS[k].cats) || C.cats, usesModeCats = k => !(CHECKS[k] && CHECKS[k].cats);
+  const F = k => S.f[k] ||= { tiers: tiersOf(k).map(() => true), cats: usesModeCats(k) ? [...C.catsOn] : catsOf(k).map(() => true) };
   const DATA = {}; const LOADING = {};
   let mode = null, S = null, C = null, LIST = [];
   let marks = store.get('audit-marks') || {};
@@ -61,6 +82,29 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   if (map.getStyle().glyphs) map.addLayer({ id: 'au-sel-lbl', type: 'symbol', source: 'au-sel', filter: ['==', ['get', 'k'], 'link'], ...slot,
     layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'd'], 'text-size': 13, 'text-offset': [0, -.9], 'text-allow-overlap': true },
     paint: { 'text-color': '#0a84ff', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+  // Parking mode: every hydrant and bus stop, as dots from zoom 13 and as 3D models (Mapbox only) from zoom 16
+  map.addSource('au-furn', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'au-furn-dot', type: 'circle', source: 'au-furn', minzoom: 13, maxzoom: 17, ...slot,
+    paint: { 'circle-color': ['match', ['get', 'm'], 'hydrant', '#ff3b30', '#0a84ff'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 4],
+      'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, .3, 16, 1],
+      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, 0] } });
+  if (isMapbox && map.addModel) try {
+    const url = n => new URL(`models/taipei/${n}.glb`, location.href).href;
+    map.addModel('au-hydrant', url('hydrant')); map.addModel('au-bus-stop', url('bus-stop'));
+    map.addLayer({ id: 'au-furn-3d', type: 'model', source: 'au-furn', minzoom: 16, slot: 'middle', layout: { 'model-id': ['match', ['get', 'm'], 'hydrant', 'au-hydrant', 'au-bus-stop'] },
+      paint: { 'model-rotation': ['array', 'number', 3, ['get', 'rot']], 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-cast-shadows': true, 'model-receive-shadows': true } });
+  } catch (e) { console.warn('3D hydrants and bus stops unavailable', e); }
+  const FURN = ['au-furn-dot', 'au-furn-3d'];
+  let furnP = null;
+  const furniture = on => {
+    for (const id of FURN) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    if (on && !furnP) furnP = fetch('data/audit/furniture.json').then(r => r.json()).then(j => map.getSource('au-furn').setData({ type: 'FeatureCollection', features: [
+      ...j.hy.map(([x, y, no]) => ({ type: 'Feature', properties: { m: 'hydrant', no, rot: [0, 0, 0], sc: [1.6, 1.6, 1.6] }, geometry: { type: 'Point', coordinates: [x / 1e6, y / 1e6] } })),
+      // a stop's bearing is the buses' direction of travel: the panel faces the buses coming in
+      ...j.st.map(([x, y, name, b]) => ({ type: 'Feature', properties: { m: 'stop', name, rot: [0, 0, b < 0 ? 0 : (b + 180) % 360], sc: [1.2, 1.2, 1.2] }, geometry: { type: 'Point', coordinates: [x / 1e6, y / 1e6] } }))] }))
+      .catch(e => { furnP = null; console.warn('furniture', e); });
+  };
+  furniture(false);
   const IDS = ['au-fill', 'au-edge', 'au-pt', 'au-sel-bay', 'au-sel-link', 'au-sel-ref', 'au-sel-lbl'];
   const showLayers = on => { for (const id of IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   showLayers(false);
@@ -79,25 +123,29 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
       ref: { ...r, ll: [r.ll[0] / 1e6, r.ll[1] / 1e6] } };
   };
   const load = (m, part) => {
+    if (part === 'main' && MODES[m].files.also) return Promise.all([load(m, 'main0'), ...MODES[m].files.also.map(n => load(m, n))]).then(r => DATA[m + ':main'] = r[0]);
     const key = m + ':' + part; if (DATA[key]) return Promise.resolve(DATA[key]);
-    return LOADING[key] ||= fetch(`data/audit/${MODES[m].files[part]}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    const file = part === 'main0' ? MODES[m].files.main : MODES[m].files[part] || part;
+    return LOADING[key] ||= fetch(`data/audit/${file}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(j => { DATA[key] = { ...j, items: j.items.map(f => unpack(f, j.refs)) }; return DATA[key]; });
   };
   const main = () => DATA[mode + ':main'];
-  const extraOn = () => C.files.extra && S.cats[C.extraCat];
-  const pool = () => [...(main() ? main().items : []), ...(extraOn() && DATA[mode + ':extra'] ? DATA[mode + ':extra'].items : [])];
+  const extraOn = k => C.files.extra && usesModeCats(k) && F(k).cats[C.extraCat];
+  const base = () => [...(main() ? main().items : []), ...(C.files.also || []).flatMap(n => DATA[mode + ':' + n] ? DATA[mode + ':' + n].items : [])];
+  const pool = (k = S.check) => [...base(), ...(extraOn(k) && DATA[mode + ':extra'] ? DATA[mode + ':extra'].items : [])];
+  const passes = f => { const q = F(f.check); return q.tiers[f.tier] && q.cats[f.cat]; };
   function filtered() {
     if (S.check === 'F1') return [];
-    return pool().filter(f => f.check === S.check && S.tiers[f.tier] && S.cats[f.cat] &&
+    return pool().filter(f => f.check === S.check && passes(f) &&
       (S.status === 'all' || (S.status === 'open' ? !marks[f.id] : marks[f.id] === S.status)));
   }
   function counts() {
-    const n = {}; for (const f of pool()) if (S.tiers[f.tier] && S.cats[f.cat]) n[f.check] = (n[f.check] || 0) + 1;
+    const n = {}; for (const k of C.checks) for (const f of pool(k)) if (f.check === k && passes(f)) n[k] = (n[k] || 0) + 1;
     return n;
   }
   function paintMap() {
     map.getSource('au-bays').setData({ type: 'FeatureCollection', features: LIST.map((f, i) => ({ type: 'Feature', id: i,
-      properties: { i, c: marks[f.id] === 'fp' ? '#8e8e93' : C.tierc[f.tier] },
+      properties: { i, c: marks[f.id] === 'fp' ? '#8e8e93' : tiercOf(f.check)[f.tier] },
       geometry: f.ring.length > 2 ? { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } : { type: 'Point', coordinates: f.ll } })) });
   }
 
@@ -117,7 +165,7 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     S.sel = i; const f = LIST[i];
     if (!f) { map.getSource('au-sel').setData(EMPTY); render(); return; }
     const feats = [];
-    if (f.ref.k !== 'xw') feats.push({ type: 'Feature', properties: { k: 'ref', c: f.ref.k === 'hydrant' ? '#ff3b30' : f.ref.k === 'stop' ? '#34c759' : '#af52de' }, geometry: { type: 'Point', coordinates: f.ref.ll } });
+    if (!['xw', 'seg', 'lane', 'walk', 'bay'].includes(f.ref.k)) feats.push({ type: 'Feature', properties: { k: 'ref', c: f.ref.k === 'hydrant' ? '#ff3b30' : f.ref.k === 'stop' ? '#34c759' : '#af52de' }, geometry: { type: 'Point', coordinates: f.ref.ll } });
     if (f.ring.length > 2) feats.push({ type: 'Feature', properties: { k: 'bay' }, geometry: { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } });
     if ((f.check === 'P1' || f.check === 'P2') && f.dist > 0) feats.push({ type: 'Feature', properties: { k: 'link', d: fmtM(f.dist) }, geometry: { type: 'LineString', coordinates: [f.ref.ll, nearest(f)] } });
     map.getSource('au-sel').setData({ type: 'FeatureCollection', features: feats });
@@ -134,10 +182,10 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   function csv() {
     const m = main(), F = S.check === 'F4';
     const rows = [F ? ['編號', '檢核', '分級', '種類', '經度', '緯度', '設置日期', '年數', '對象', '標記', '街景']
-                    : ['編號', '檢核', '等級', '格位種類', '經度', '緯度', '距離或重疊', '對象', '對象編號或地址', '標記', '街景']];
+                    : ['編號', '檢核', '等級', '種類', '經度', '緯度', '說明', '對象', '對象編號或地址', '標記', '街景']];
     for (const f of LIST) rows.push(F
-      ? [f.id, CHECKS[f.check].name, C.tiers[f.tier], C.cats[f.cat], f.ll[0].toFixed(6), f.ll[1].toFixed(6), f.ref.date || '', f.tier === 4 ? '' : years(f), f.ref.label, MARKS[marks[f.id]] || '', street(f.ll)]
-      : [f.id, CHECKS[f.check].name, C.tiers[f.tier], m.cats[f.cat], f.ll[0].toFixed(6), f.ll[1].toFixed(6), CHECKS[f.check].dist(f), f.ref.label, f.ref.no || f.ref.addr || '', MARKS[marks[f.id]] || '', street(f.ll)]);
+      ? [f.id, CHECKS[f.check].name, tiersOf('F4')[f.tier], catsOf('F4')[f.cat], f.ll[0].toFixed(6), f.ll[1].toFixed(6), f.ref.date || '', f.tier === 4 ? '' : years(f), f.ref.label, MARKS[marks[f.id]] || '', street(f.ll)]
+      : [f.id, CHECKS[f.check].name, tiersOf(f.check)[f.tier], catsOf(f.check)[f.cat] || '', f.ll[0].toFixed(6), f.ll[1].toFixed(6), CHECKS[f.check].dist(f), f.ref.label, f.ref.no || f.ref.addr || '', MARKS[marks[f.id]] || '', street(f.ll)]);
     const text = '﻿' + rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     a.download = `${C.csv}_${S.check}_${m.built.slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -219,9 +267,10 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     const f = S.sel != null ? LIST[S.sel] : null, K = CHECKS[S.check];
     const chip = (grp, i, label, on, dot) => `<button class="chip" data-${grp}="${i}" aria-pressed="${on}">${dot ? `<i style="background:${dot}"></i>` : ''}${label}</button>`;
     const loadingExtra = C.files.extra && LOADING[mode + ':extra'] && !DATA[mode + ':extra'];
-    const badge = f => `<span class="tier" style="background:${C.tierc[f.tier]}${f.tier === 2 && S.check === 'F4' ? ';color:#1d1d1f' : ''}">${esc(C.tiers[f.tier])}</span>`;
+    const T = tiersOf(S.check), TC = tiercOf(S.check), CA = catsOf(S.check), q = F(S.check);
+    const badge = f => `<span class="tier" style="background:${TC[f.tier]}${f.tier === 2 && S.check === 'F4' ? ';color:#1d1d1f' : ''}">${esc(T[f.tier])}</span>`;
     const detail = f ? `<section class="adet">
-        <div class="arow">${badge(f)}<b>${esc(C.cats[f.cat])}</b><span class="mute">${esc(K.dist(f))}</span>
+        <div class="arow">${badge(f)}<b>${esc(CA[f.cat] || '')}</b><span class="mute">${esc(K.dist(f))}</span>
           <button class="ax" data-close aria-label="關閉">×</button></div>
         <dl><dt>對象</dt><dd>${esc(f.ref.label)}${f.ref.addr ? ' · ' + esc(f.ref.addr) : ''}</dd>
           ${f.ref.k === 'hydrant' ? `<dt>代碼</dt><dd>${esc(f.ref.id)} · 型態 ${esc(f.ref.form)} · 狀態 ${esc(f.ref.ds)}</dd>` : ''}
@@ -232,9 +281,9 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
         <div class="anav"><button data-step="-1" aria-label="上一筆" ${S.sel > 0 ? '' : 'disabled'}>‹</button><span>${S.sel + 1} / ${LIST.length}</span><button data-step="1" aria-label="下一筆" ${S.sel < LIST.length - 1 ? '' : 'disabled'}>›</button></div>
       </section>` : '';
     const rows = LIST.slice(0, S.shown).map((f, i) => `<li data-i="${i}" class="${i === S.sel ? 'cur' : ''}${marks[f.id] ? ' m-' + marks[f.id] : ''}">
-        <i style="background:${C.tierc[f.tier]}"></i><span><span><b>${esc(C.cats[f.cat])}</b> · ${esc(f.ref.label)}</span><small>${esc(K.dist(f))}${f.ref.date ? ' · ' + esc(f.ref.date) : ''}</small></span>${marks[f.id] ? `<em>${MARKS[marks[f.id]]}</em>` : ''}</li>`).join('');
+        <i style="background:${TC[f.tier]}"></i><span><span><b>${esc(CA[f.cat] || '')}</b> · ${esc(f.ref.label)}</span><small>${esc(K.dist(f))}${f.ref.date ? ' · ' + esc(f.ref.date) : ''}</small></span>${marks[f.id] ? `<em>${MARKS[marks[f.id]]}</em>` : ''}</li>`).join('');
     panel.innerHTML = `${head}${seg}
-      <div class="chips">${C.tiers.map((t, i) => chip('tier', i, t, S.tiers[i], C.tierc[i])).join('')}${C.cats.map((c, i) => chip('cat', i, c + (i === C.extraCat && loadingExtra ? '…' : ''), S.cats[i])).join('')}</div>
+      <div class="chips">${T.map((t, i) => chip('tier', i, t, q.tiers[i], TC[i])).join('')}${CA.map((c, i) => chip('cat', i, c + (usesModeCats(S.check) && i === C.extraCat && loadingExtra ? '…' : ''), q.cats[i])).join('')}</div>
       <div class="tools"><select data-status aria-label="標記狀態">${[['all', '全部'], ['open', '未標記'], ...Object.entries(MARKS)].map(([k, v]) => `<option value="${k}" ${k === S.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <span class="sp"></span><button class="csv" data-csv ${LIST.length ? '' : 'disabled'}>${ICON.dl}CSV</button></div>
       ${detail}
@@ -252,9 +301,10 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     const t = e.target.closest('button,li[data-i]'); if (!t || t.disabled || t.classList.contains('ib')) return;
     if (t.dataset.kind != null) { INS.on[+t.dataset.kind] = !INS.on[+t.dataset.kind]; render(); return; }
     if (t.dataset.tier != null || t.dataset.cat != null) {
-      if (t.dataset.tier != null) S.tiers[+t.dataset.tier] = !S.tiers[+t.dataset.tier];
-      else { const i = +t.dataset.cat; S.cats[i] = !S.cats[i];
-        if (C.files.extra && i === C.extraCat && S.cats[i] && !DATA[mode + ':extra']) { const m0 = mode; load(m0, 'extra').then(() => { if (mode === m0) refreshList(); }).catch(() => toast('資料載入失敗')); } }
+      const q = F(S.check);
+      if (t.dataset.tier != null) q.tiers[+t.dataset.tier] = !q.tiers[+t.dataset.tier];
+      else { const i = +t.dataset.cat; q.cats[i] = !q.cats[i];
+        if (extraOn(S.check) && i === C.extraCat && !DATA[mode + ':extra']) { const m0 = mode; load(m0, 'extra').then(() => { if (mode === m0) refreshList(); }).catch(() => toast('資料載入失敗')); } }
       S.shown = 300; refreshList(); return;
     }
     if (t.dataset.check) { useCheck(t.dataset.check); onCheck && onCheck(S.check); }
@@ -273,11 +323,11 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
 
   return {
     show(m, check) {
-      const again = m === mode; mode = m; S = ST[m]; C = MODES[m]; panel.hidden = false; showLayers(true);
+      const again = m === mode; mode = m; S = ST[m]; C = MODES[m]; panel.hidden = false; showLayers(true); furniture(!!C.furniture);
       const k = check && C.checks.includes(check) ? check : S.check;
       if (!again || k !== S.check || !LIST.length) useCheck(k); else render();
     },
-    hide() { mode = null; panel.hidden = true; showLayers(false); },
+    hide() { mode = null; panel.hidden = true; showLayers(false); furniture(false); },
     click(point) {
       if (!mode) return false;
       if (S.check === 'F1') { if (map.getZoom() < INSPECT_Z) return false; const p = map.unproject(point); inspect([p.lng, p.lat]); return true; }
@@ -288,7 +338,7 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     focus(id) {
       const f = pool().find(x => x.id === id) || Object.values(DATA).flatMap(d => d.items).find(x => x.id === id);
       if (!f) return false;
-      S.check = f.check; S.tiers[f.tier] = true; S.cats[f.cat] = true; S.status = 'all'; refreshList(false);
+      S.check = f.check; F(f.check).tiers[f.tier] = true; F(f.check).cats[f.cat] = true; S.status = 'all'; refreshList(false);
       const i = LIST.findIndex(x => x.id === id); if (i < 0) return false;
       S.shown = Math.max(S.shown, i + 1); select(i); return true;
     },
