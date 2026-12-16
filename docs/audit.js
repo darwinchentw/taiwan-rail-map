@@ -120,11 +120,12 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
       ref: { ...r, ll: [r.ll[0] / 1e6, r.ll[1] / 1e6] } };
   };
   const load = (m, part) => {
-    if (part === 'main' && MODES[m].files.also) return Promise.all([load(m, 'main0'), ...MODES[m].files.also.map(n => load(m, n))]).then(r => DATA[m + ':main'] = r[0]);
+    if (part === 'main' && MODES[m].files.also) return Promise.all([load(m, 'main0'), ...MODES[m].files.also.map(n => load(m, n))]).then(r => (mode === m ? DATA[m + ':main'] = r[0] : r[0]));
     const key = m + ':' + part; if (DATA[key]) return Promise.resolve(DATA[key]);
     const file = part === 'main0' ? MODES[m].files.main : MODES[m].files[part] || part;
-    return LOADING[key] ||= fetch(`data/audit/${file}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(j => { DATA[key] = { ...j, items: j.items.map(f => unpack(f, j.refs)) }; return DATA[key]; });
+    const p = LOADING[key] ||= fetch(`data/audit/${file}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(j => { const d = { ...j, items: j.items.map(f => unpack(f, j.refs)) }; if (LOADING[key] === p) DATA[key] = d; return d; });
+    return p;
   };
   const main = () => DATA[mode + ':main'];
   const extraOn = k => C.files.extra && usesModeCats(k) && F(k).cats[C.extraCat];
@@ -327,7 +328,14 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
       const k = check && C.checks.includes(check) ? check : S.check;
       if (!again || k !== S.check || !LIST.length) useCheck(k); else render();
     },
-    hide() { mode = null; panel.hidden = true; showLayers(false); furniture(false); },
+    // Back in live mode nothing of this module should stay behind: the panel's list, the map sources and the parsed
+    // findings are dropped (a later visit reads them again from the browser's cache).
+    hide() {
+      mode = null; panel.hidden = true; panel.innerHTML = ''; showLayers(false); furniture(false);
+      LIST = []; INS.hit = null; INS.tiles.clear(); furnP = null;
+      for (const k in DATA) delete DATA[k]; for (const k in LOADING) delete LOADING[k];
+      for (const id of ['au-bays', 'au-sel', 'au-furn']) if (map.getSource(id)) map.getSource(id).setData(EMPTY);
+    },
     click(point) {
       if (!mode) return false;
       if (S.check === 'F1') { if (map.getZoom() < INSPECT_Z) return false; const p = map.unproject(point); inspect([p.lng, p.lat]); return true; }
