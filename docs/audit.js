@@ -85,8 +85,9 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   // Parking mode: every hydrant and bus stop, as dots from zoom 13 and as 3D models (Mapbox only) from zoom 16
   map.addSource('au-furn', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'au-furn-dot', type: 'circle', source: 'au-furn', minzoom: 13, maxzoom: 17, ...slot,
-    paint: { 'circle-color': ['match', ['get', 'm'], 'hydrant', '#ff3b30', '#0a84ff'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 4],
-      'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, .3, 16, 1],
+    // hollow rings, so they read apart from the findings' filled dots
+    paint: { 'circle-color': '#fff', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 3.5],
+      'circle-stroke-color': ['match', ['get', 'm'], 'hydrant', '#ff3b30', '#0a84ff'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, 2],
       'circle-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, 0] } });
   if (isMapbox && map.addModel) try {
     const url = n => new URL(`models/taipei/${n}.glb`, location.href).href;
