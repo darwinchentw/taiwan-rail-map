@@ -481,7 +481,7 @@ function fadeBase(on){for(const L of map.getStyle().layers){if(OWN.has(L.id))con
 // The dashed underground line lies on the ground surface. Zoomed in on the 3D map it keeps its line colour but turns as
 // translucent as the ghost track drawn at true depth below it (.22), so neither reads as the main route.
 function ugLineOp(){if(!map||!map.getLayer('lines-ug'))return;
- map.setPaintProperty('lines-ug','line-opacity',state.xr?.95:state.is3d?['interpolate',['linear'],['zoom'],14,.6,15.5,.22]:.6)}
+ map.setPaintProperty('lines-ug','line-opacity',state.xr?1:state.is3d?['interpolate',['linear'],['zoom'],14,.6,15.5,.22]:.6)}
 function setXray(on){state.xr=on;store.set('railxr',on?'1':'0');$('#xr').setAttribute('aria-pressed',on);
  if(!ready)return;ugLineOp();try{fadeBase(on)}catch(e){}if(isMB()){mbCfg('theme',on?'faded':'default');mbCfg('show3dObjects',!on&&state.is3d);applyRoads3d(state.is3d)}if(ROADMARKS)ROADMARKS.refresh();map.triggerRepaint()}
 
@@ -1113,14 +1113,22 @@ const RAIL3D={id:'rail3d',type:'custom',renderingMode:'3d',
    gl.depthMask(depthWrite);if(alpha<1){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)}else gl.disable(gl.BLEND);
    gl.drawArrays(gl.TRIANGLES,0,R3.n[k])};
   draw('st',state.xr?.25:1,!state.xr,!state.xr);
-  // Underground track at its true depth. In x-ray it is solid; otherwise a faint ghost seen through the ground, so an
-  // underground train has a visible track under it and reads as being at depth, not floating over the streets above.
-  draw('stu',state.xr?.9:.22,state.xr,false);
+  // Normal mode: the underground track is a faint ghost at its true depth, seen through the ground, so an underground
+  // train has a visible track under it and reads as being at depth, not floating over the streets above.
+  if(!state.xr)draw('stu',.22,false,false);
   draw('dy',.22,false,false);
   draw('dy',1,true,true);
   gl.uniform3fv(R3.loc.l,[1,1,1]);
   draw('em',1,true,true);
-  draw('ug',state.xr?1:.45,false,false);
+  if(!state.xr)draw('ug',.45,false,false);
+  else{
+   // X-ray: underground track and trains solid, still at true depth. Squeezing their depth into the front sliver of the
+   // depth range draws them through the faded ground and buildings, yet still depth-sorts them among themselves, so
+   // car sides and crossing tunnels hide each other correctly instead of drawing over one another in buffer order.
+   gl.depthRange(0,.0005);
+   draw('stu',1,true,true);
+   draw('ug',1,true,true);
+   gl.depthRange(0,1)}
   gl.depthMask(true);gl.disable(gl.BLEND)}};
 
 const APT={C:[121.232,25.078],KX:111320*Math.cos(25.078*Math.PI/180),KY:110574,buf:null,n:0,key:'',
