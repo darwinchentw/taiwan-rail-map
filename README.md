@@ -168,7 +168,7 @@
   - **身障尺寸**：非平行的身障汽車位寬 3.3 公尺以上（設置規則第 190 條），身障機車位寬 2.3、長 2 公尺以上（管理辦法第 4 條）。
   - **紅黃線**：格位裡有紅線或黃線穿過。
 
-  量測值明顯不合理的（例如寬度不到 1.2 公尺的格位），另外列為「資料可疑」，排在最後。這個模式也會畫出全市的消防栓和公車站牌：遠看是紅點和藍點，放大到 16 級以上是 3D 模型。
+  量測值明顯不合理的（例如寬度不到 1.2 公尺的格位），另外列為「資料可疑」，排在最後。兩個管理模式都會畫出全市的消防栓和公車站牌：和路燈、號誌一樣，放大到街道層級（16 級以上）才以 3D 模型出現。
 
   機車格預設不列出，勾選「機車」才會載入。點清單或地圖上的格位，會顯示距離、依據條文和 街景連結；可以標記「已確認」「誤判」「待現勘」（只存在你的瀏覽器），也能把目前的清單匯出成 CSV。
 
@@ -380,7 +380,7 @@ The switch at the top left has three modes:
   - **身障尺寸 (disabled size)**: disabled car bays under 3.3 m wide unless parallel (設置規則 §190), motorcycle bays under 2.3 × 2 m (管理辦法 §4).
   - **紅黃線 (red / yellow)**: bays with a red or yellow line through them.
 
-  Measurements no real bay could have (such as a bay under 1.2 m wide) are graded 資料可疑 and listed last. This mode also draws every hydrant and bus stop: red and blue dots from afar, 3D models from zoom 16.
+  Measurements no real bay could have (such as a bay under 1.2 m wide) are graded 資料可疑 and listed last. Both management modes draw every hydrant and bus stop like the lamps and signals: 3D models at street level (zoom 16 and up).
 
   Motorcycle bays are left out until you tick 機車. Clicking a finding shows the distance, the rule and a street-level imagery link; findings can be marked confirmed, false positive or needs a site visit (kept in your browser only), and the current list exports as CSV.
 

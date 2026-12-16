@@ -37,7 +37,7 @@ const MODES = {
   parking: { title: '停車管理', files: { main: 'parking', extra: 'parking-moto' }, extraCat: 1, checks: ['P1', 'P2', 'P4', 'P5', 'P6', 'P7'], first: 'P1', furniture: true,
     tiers: ['高', '中'], tierc: ['#ff3b30', '#ff9500'], cats: ['汽車', '機車', '裝卸', '身障'], catsOn: [true, false, true, true], csv: '停車檢核',
     note: '依圖資計算的疑似項目，不代表違規：圖資有誤差，主管機關也可能另行規定，需現場確認。標記只存在這個瀏覽器。' },
-  facility: { title: '道路設施管理', files: { main: 'facility', also: ['facility-checks'] }, checks: ['F1', 'F2', 'F3', 'F4', 'F5'], first: 'F1',
+  facility: { title: '道路設施管理', files: { main: 'facility', also: ['facility-checks'] }, checks: ['F1', 'F2', 'F3', 'F4', 'F5'], first: 'F1', furniture: true,
     tiers: ['高', '中'], tierc: ['#ff3b30', '#ff9500'], cats: [], catsOn: [], csv: '斑馬線年份', note: '依設置日期分級，只供養護排程參考。標記只存在這個瀏覽器。' },
 };
 const F1 = { short: '清冊', name: '設施清冊：點選地圖上的設施查看原始屬性' };
@@ -82,27 +82,23 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   if (map.getStyle().glyphs) map.addLayer({ id: 'au-sel-lbl', type: 'symbol', source: 'au-sel', filter: ['==', ['get', 'k'], 'link'], ...slot,
     layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'd'], 'text-size': 13, 'text-offset': [0, -.9], 'text-allow-overlap': true },
     paint: { 'text-color': '#0a84ff', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
-  // Parking mode: every hydrant and bus stop, as dots from zoom 13 and as 3D models (Mapbox only) from zoom 16
+  // Management modes: every hydrant and bus stop as a 3D model at street level (zoom 16 and up, as the road marks'
+  // lamps and signals), at true size and with no marker dots. Mapbox only: the MapLibre fallback has no model layers.
   map.addSource('au-furn', { type: 'geojson', data: EMPTY });
-  map.addLayer({ id: 'au-furn-dot', type: 'circle', source: 'au-furn', minzoom: 13, maxzoom: 17, ...slot,
-    // hollow rings, so they read apart from the findings' filled dots
-    paint: { 'circle-color': '#fff', 'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 16, 3.5],
-      'circle-stroke-color': ['match', ['get', 'm'], 'hydrant', '#ff3b30', '#0a84ff'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 1, 16, 2],
-      'circle-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, 0] } });
   if (isMapbox && map.addModel) try {
     const url = n => new URL(`models/taipei/${n}.glb`, location.href).href;
     map.addModel('au-hydrant', url('hydrant')); map.addModel('au-bus-stop', url('bus-stop'));
     map.addLayer({ id: 'au-furn-3d', type: 'model', source: 'au-furn', minzoom: 16, slot: 'middle', layout: { 'model-id': ['match', ['get', 'm'], 'hydrant', 'au-hydrant', 'au-bus-stop'] },
       paint: { 'model-rotation': ['array', 'number', 3, ['get', 'rot']], 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-cast-shadows': true, 'model-receive-shadows': true } });
   } catch (e) { console.warn('3D hydrants and bus stops unavailable', e); }
-  const FURN = ['au-furn-dot', 'au-furn-3d'];
+  const FURN = ['au-furn-3d'];
   let furnP = null;
   const furniture = on => {
     for (const id of FURN) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
     if (on && !furnP) furnP = fetch('data/audit/furniture.json').then(r => r.json()).then(j => map.getSource('au-furn').setData({ type: 'FeatureCollection', features: [
-      ...j.hy.map(([x, y, no]) => ({ type: 'Feature', properties: { m: 'hydrant', no, rot: [0, 0, 0], sc: [1.6, 1.6, 1.6] }, geometry: { type: 'Point', coordinates: [x / 1e6, y / 1e6] } })),
+      ...j.hy.map(([x, y, no]) => ({ type: 'Feature', properties: { m: 'hydrant', no, rot: [0, 0, 0], sc: [1, 1, 1] }, geometry: { type: 'Point', coordinates: [x / 1e6, y / 1e6] } })),
       // a stop's bearing is the buses' direction of travel: the panel faces the buses coming in
-      ...j.st.map(([x, y, name, b]) => ({ type: 'Feature', properties: { m: 'stop', name, rot: [0, 0, b < 0 ? 0 : (b + 180) % 360], sc: [1.2, 1.2, 1.2] }, geometry: { type: 'Point', coordinates: [x / 1e6, y / 1e6] } }))] }))
+      ...j.st.map(([x, y, name, b]) => ({ type: 'Feature', properties: { m: 'stop', name, rot: [0, 0, b < 0 ? 0 : (b + 180) % 360], sc: [1, 1, 1] }, geometry: { type: 'Point', coordinates: [x / 1e6, y / 1e6] } }))] }))
       .catch(e => { furnP = null; console.warn('furniture', e); });
   };
   furniture(false);
