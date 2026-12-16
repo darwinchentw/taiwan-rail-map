@@ -5,6 +5,8 @@
 //   Taipei City: real crosswalks and red/yellow lines, from data/taipei (scripts/build-taipei.py). fit 'survey' (the default on the
 //   map) keeps everything at the coordinates of the city's data, takes each road's width from the 銑鋪區塊 road surface
 //   blocks and draws that surface; where there is no block, Mapbox's road and width stay. fit 'mapbox' moves the city's marks onto Mapbox's roads
+//   In 'survey' fit, lane lines, centre lines, stop lines and arrows on a block that OpenStreetMap has lanes for follow the
+//   block's own centre line (part l, scripts/taipei_lanes.py, worked out when the tiles are built), not Mapbox's line
 //   Taipei City street furniture, from the same tiles: parking bays (停管處), signalled junctions, street lamps and traffic
 //   signs (交工處, 公燈處), all at their data's coordinates in 'survey' fit (in 'mapbox' fit bays move to the road edge and lamps
 //   and signs to its kerb). Lamp arms and sign faces turn to the nearest road; signal poles are placed from the junction's roads,
@@ -86,7 +88,7 @@ const swapDir = a => a && { lf: a.lb, lb: a.lf, tf: a.tb, tb: a.tf, nopass: a.no
 
 /**
  * roads/points: GeoJSON-like features from Mapbox; osm: list of {co:[[lng,lat]], one, lf, lb, tf, tb, nopass}
- * city: list of Taipei tiles { s: [[outer, ...holes]], c: [[kind, bar angle, ring]], r: [line], y: [line], w: [[width, ring]],
+ * city: list of Taipei tiles { s: [[outer, ...holes]], l: [{ cls, one, lf, lb, w, tf, tb, co }], c: [[kind, bar angle, ring]], r: [line], y: [line], w: [[width, ring]],
  *   p: [{ c: cat, ll, ang, a, b } or { c, ring }], L: [{ k, h, ll }], g: [ll], n: [{ m, ll }] } in lng/lat, or empty
  * Returns GeoJSON { lines, fills, surface, walks, bays, objs, lens } in lng/lat.
  */
@@ -103,6 +105,17 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       R.push({ ...g, key, cls: p.class, gr: group(p.class), one: String(p.oneway) === 'true', lv: br ? Math.max(1, +p.layer || 1) : 0, w: surfacePx(p.class, zoom) * mpp, paint: group(p.class) !== 4 });
     }
   }
+  // Taipei, 'survey' fit: each surveyed block with lanes is a road of its own, on the block's centre line and at its width.
+  // Mapbox's roads draw no lane lines, centre lines or stop lines where one of these covers them.
+  const TCLS = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'], TL = [], tGrid = new Grid();
+  if (!snap) for (const t of city) for (const b of t.l || []) {
+    const pts = b.co.map(T.to); if (!pts.some(([x, y]) => Math.hypot(x, y) < radius + 60)) continue; const g = path(pts); if (!g || g.len < 6) continue;
+    const cls = TCLS[b.cls] || 'tertiary';
+    const r = { ...g, key: 'tl' + b.co[0], cls, gr: group(cls), one: b.one, lv: 0, w: b.w, c0: 0, city: true, paint: true,
+      tp: { lf: b.lf, lb: b.one ? 0 : b.lb, tf: b.tf, tb: b.one ? null : b.tb, nopass: false } };
+    R.push(r); TL.push(r); segsOf(tGrid, r, r); }
+  // Is this point (heading dx, dy) on one of those blocks' roads, or within m metres past its sides or ends?
+  const covered = (x, y, dx, dy, m = 1.5) => { for (const S of tGrid.near(x, y, 20 + m)) { if (Math.abs(S.dx * dx + S.dy * dy) < .8) continue; if (project(S, x, y).d < S.r.w / 2 + m) return true; } return false; };
   const grid = new Grid(); for (const r of R) segsOf(grid, r, r);
 
   // Taipei: road shapes, crosswalks and lines in local metres
@@ -122,7 +135,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   const paved = (x, y) => { for (const o of sGrid.near(x, y, 0)) if (x >= o.bb[0] && x <= o.bb[2] && y >= o.bb[1] && y <= o.bb[3] && inRing(o.L[0], x, y) && !o.L.slice(1).some(h => inRing(h, x, y))) return true; return false; };
   // Real width of a road: step out to the edge of the paved shape, or halfway to the carriageway running alongside
   if (S0.length && !snap) for (const r of R) {
-    if (r.lv) continue;
+    if (r.lv || r.tp) continue;
     const hitC = cache && cache.get(r.key); if (hitC !== undefined && cache) { if (hitC) Object.assign(r, hitC); continue; }
     if (cache && Math.min(...r.p.map(([x, y]) => Math.hypot(x, y))) < radius - r.len) cache.set(r.key, null);
     const st = r.len / Math.max(1, Math.round(r.len / 15)), l = [], rr = []; let n = 0, hit = 0;
@@ -147,7 +160,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   // Which road's surface owns a point: among roads on the same level, the one it lies deepest inside. Bridges are drawn as
   // decks at their height, so a road under one keeps its markings.
   const owns = (r, x, y) => {
-    let mine = Infinity; const N = grid.near(x, y, 20);
+    let mine = Infinity; const N = (r.tp ? tGrid : grid).near(x, y, 20);      // a surveyed block's road only gives way to another
     for (const S of N) if (S.r === r) { const d = project(S, x, y).d; if (d < mine) mine = d; }
     const rel = mine / r.w;
     for (const S of N) { const o = S.r; if (o === r || o.lv !== r.lv) continue; const d = project(S, x, y).d; if (d > o.w / 2) continue; if (d / o.w < rel - .02) return false; }
@@ -157,13 +170,16 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   // Junctions
   for (const a of R) {
     a.cuts = [];
+    // A surveyed block runs from one junction block to the next: its junctions are its two ends, signalled if a signal is near
+    if (a.tp) { const e0 = at(a, 0), e1 = at(a, a.len); a.cw = [];
+      a.zones = [[-6, 0, signal(e0.x - e0.dx * 8, e0.y - e0.dy * 8, 30)], [a.len, a.len + 6, signal(e1.x + e1.dx * 8, e1.y + e1.dy * 8, 30)]]; continue; }
     const tested = new Set();
     for (let i = 1; i < a.p.length; i++) {
       const [x0, y0] = a.p[i - 1], [x1, y1] = a.p[i], l = a.cum[i] - a.cum[i - 1], dx = (x1 - x0) / l, dy = (y1 - y0) / l;
       const N = new Set(); for (let t = 0; t <= l; t += 20) for (const S of grid.near(x0 + dx * t, y0 + dy * t, 22)) N.add(S);
       for (const S of grid.near(x1, y1, 4)) N.add(S);
       for (const S of N) {
-        const b = S.r; if (b === a || b.lv !== a.lv) continue;
+        const b = S.r; if (b === a || b.lv !== a.lv || b.tp) continue;      // Mapbox's roads keep their own junctions
         const sn = Math.abs(dx * S.dy - dy * S.dx); if (sn < .35) continue;
         const den = dx * S.dy - dy * S.dx, ex = S.x0 - x0, ey = S.y0 - y0, u = (ex * S.dy - ey * S.dx) / den, v = (ex * dy - ey * dx) / den;
         if (u < -1.5 || u > l + 1.5 || v < -1.5 || v > S.l + 1.5) continue;
@@ -249,17 +265,22 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       const d = project(S, c.x, c.y).d; if (d < 14 && (!best || d < best.d)) best = { d, W, rev: dot < 0 }; }
     return best ? { id: best.W, rev: best.rev } : null; };
   // Runs of a road with one lane layout. Where OpenStreetMap has no count, l is null: no lane lines, centre line or arrows there.
-  const runsOf = r => { const st = Math.max(4, r.len / Math.max(1, Math.round(r.len / 12))), raw = [], out = [];
-    for (let s = 0; s < r.len - .01; s += st) raw.push({ a: s, b: Math.min(r.len, s + st), m: laneAt(r, Math.min(r.len, s + st / 2)) });
+  const COV = { id: {}, rev: false };           // a stretch a surveyed block's road draws instead
+  const runsOf = r => { if (r.tp) return [{ a: 0, b: r.len, l: r.tp }];
+    const st = Math.max(4, r.len / Math.max(1, Math.round(r.len / 12))), raw = [], out = [];
+    for (let s = 0; s < r.len - .01; s += st) { const m = Math.min(r.len, s + st / 2), c = TL.length ? at(r, m) : null;
+      raw.push({ a: s, b: Math.min(r.len, s + st), m: c && covered(c.x, c.y, c.dx, c.dy) ? COV : laneAt(r, m) }); }
     const same = (p, q) => p && q && p.id === q.id && p.rev === q.rev;
     // Bridge a matching gap of up to 24 m between two pieces of the same road
     for (let i = 1; i < raw.length; i++) if (!raw[i].m) { let k = i; while (k < raw.length && !raw[k].m) k++; if (raw[i - 1].m && raw[k] && same(raw[i - 1].m, raw[k].m) && raw[k].a - raw[i].a <= 24.5) for (let q = i; q < k; q++) raw[q].m = raw[i - 1].m; i = k; }
     for (const q of raw) { const l = out[out.length - 1]; if (l && (same(l.m, q.m) || (!l.m && !q.m))) l.b = q.b; else out.push({ ...q }); }
-    for (const q of out) { let A = null; if (q.m) { const W = q.m.id; A = { lf: W.lf, lb: W.one ? 0 : W.lb || 0, tf: W.tf, tb: W.tb, nopass: W.nopass }; if (q.m.rev) A = swapDir(A); }
+    for (const q of out) { let A = null; q.cov = !!q.m && q.m.id === COV.id; if (q.m && !q.cov) { const W = q.m.id; A = { lf: W.lf, lb: W.one ? 0 : W.lb || 0, tf: W.tf, tb: W.tb, nopass: W.nopass }; if (q.m.rev) A = swapDir(A); }
       q.l = A && A.lf && (r.one || A.lb) ? A : null; }
     // An unknown stretch of up to 30 m between two known ones (where one OpenStreetMap way hands over to the next) is split
     // between its neighbours, so the lines run on through it
-    for (let i = 1; i < out.length - 1; i++) if (!out[i].l && out[i - 1].l && out[i + 1].l && out[i].b - out[i].a <= 30) {
+    // A short stretch between two surveyed blocks is the junction between them: theirs too, so nothing is drawn there
+    for (let i = 1; i < out.length - 1; i++) if (!out[i].cov && out[i - 1].cov && out[i + 1].cov && out[i].b - out[i].a <= 25) { out[i].cov = true; out[i].l = null; }
+    for (let i = 1; i < out.length - 1; i++) if (!out[i].l && !out[i].cov && out[i - 1].l && out[i + 1].l && out[i].b - out[i].a <= 30) {
       const mid = (out[i].a + out[i].b) / 2; out[i - 1].b = mid; out[i + 1].a = mid; out.splice(i, 1); i--; }
     return out; };
 
@@ -270,7 +291,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   // Roads that run on into each other: this one's end meets the other's start (same way round) or its end (drawn backwards)
   for (const r of R) { if (!r.paint) continue;
     for (const [end, key] of [[true, 'next'], [false, 'prev']]) { const c = at(r, end ? r.len : 0), dx = end ? c.dx : -c.dx, dy = end ? c.dy : -c.dy; let best = null;
-      for (const S of grid.near(c.x, c.y, 2)) { const q = S.r; if (q === r || !q.paint || q.lv !== r.lv) continue;
+      for (const S of grid.near(c.x, c.y, 2)) { const q = S.r; if (q === r || !q.paint || q.lv !== r.lv || !q.tp !== !r.tp) continue;
         for (const qe of [false, true]) { const e = at(q, qe ? q.len : 0); if (Math.hypot(e.x - c.x, e.y - c.y) > 1.5) continue;
           const ox = qe ? -e.dx : e.dx, oy = qe ? -e.dy : e.dy; if (ox * dx + oy * dy < .9) continue;          // carries straight on
           if (end !== qe) { if (!best) best = { q, rev: false }; } else if (!best) best = { q, rev: true }; } }
@@ -391,6 +412,8 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       for (const c of r.cw) if (c.sig && !r.zones.some(([a, b]) => c.s > a - 35 && c.s < b + 35)) for (const d of r.one ? [1] : [1, -1]) { const s = c.s - d * ((c.hb || hb) + RULE.stopGap); if (s > 4 && s < r.len - 4) stops.push({ s, d, to: c.s }); }
       // Traffic leaving a junction doesn't stop at the crosswalk right after it
       for (let i = stops.length - 1; i >= 0; i--) { const t = stops[i]; if (r.zones.some(([a, b]) => { const q = t.d > 0 ? t.s - b : a - t.s; return q > -1 && q < 20; })) stops.splice(i, 1); }
+      // A surveyed block's road draws its own stop lines; Mapbox's road doesn't add one at its mouth
+      if (!r.tp && TL.length) for (let i = stops.length - 1; i >= 0; i--) { const c = at(r, stops[i].s); if (covered(c.x, c.y, c.dx, c.dy, 8)) stops.splice(i, 1); }
       const cross = [...r.zones.map(([a, b]) => [a, b]), ...r.cw.map(c => [c.s - (c.hb || hb) - .5, c.s + (c.hb || hb) + .5])];
       const RS = r.RS, LY = r.LY, in_ = RULE.edge + .1, full = Math.max(1, r.w - 2 * in_), c0r = r.c0 || 0;
       // Where the layout changes from one run to the next (or from this road to the one it runs on into), lines that carry
@@ -409,7 +432,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         return s => { let v = cur; if (pv != null && s < run.a + TAPER) v = pv + (cur - pv) * ease((s - run.a + TAPER) / (2 * TAPER));
           if (nv != null && s > run.b - TAPER) v = cur + (nv - cur) * ease((s - run.b + TAPER) / (2 * TAPER)); return v; }; };
       const at0 = (o, run) => typeof o === 'function' ? o((run.a + run.b) / 2) : o;
-      for (let ri = 0; ri < RS.length; ri++) { const run = RS[ri];
+      for (let ri = 0; ri < RS.length; ri++) { const run = RS[ri]; if (run.cov) continue;
         const { known, lf, lb, lo, hi, L, yc } = LY[ri], { tf, tb, nopass } = known || {}, yF = yc, yB = yc;
         const base = cut([[run.a, run.b]], cross).filter(([a, b]) => b - a > 10 || b - a > (run.b - run.a) * .9);
         // 路面邊線
@@ -472,7 +495,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   // 號誌: a pole on the far right corner of each approach, its arm over the approach lanes, the head facing the traffic
   let nSig = 0; const poles = [];
   for (const J of JN) { if (Math.hypot(J[0], J[1]) > radius) continue;
-    for (const r of R) { if (r.lv) continue;
+    for (const r of R) { if (r.lv || r.tp) continue;          // poles stand by Mapbox's roads, which run through the junction
       // all of this road's junction ranges at this junction as one span (a wide median makes one range per carriageway)
       const zs = r.zones.filter(([a, b]) => { const c = at(r, (a + b) / 2); return Math.hypot(c.x - J[0], c.y - J[1]) <= 35; });
       for (const [a, b] of zs.length ? [[Math.min(...zs.map(z => z[0])), Math.max(...zs.map(z => z[1]))]] : []) {
@@ -540,7 +563,7 @@ export function arrow(kinds) {
 export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, y = 0, i0 = 0) => { const o = []; for (let i = i0; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; o.push([x / K, y / K]); } return o; };
     // chained items: each one's position is a delta from the previous one's, starting at the tile's corner
     const [tx, ty] = key.split('_').map(Number), chain = (A, n, f) => { let x = Math.round(tx * idx.tile * K), y = Math.round(ty * idx.tile * K); return (A || []).map(it => { x += it[n]; y += it[n + 1]; return f(it, [x / K, y / K], x, y); }); };
-    return { s: (t.s || []).map(p => p.map(e => pts(e))), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
+    return { s: (t.s || []).map(p => p.map(e => pts(e))), l: (t.l || []).map(([cls, f, lf, lb, w, tf, tb, e]) => ({ cls, one: !!(f & 1), lf, lb, w: w / 100, tf: tf || null, tb: tb || null, co: pts(e) })), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
       p: chain(t.p, 1, (it, ll, x, y) => it[0] < 10 ? { c: it[0], ll, ang: it[3] / 10, a: it[4] / 100, b: it[5] / 100 } : { c: it[0] - 10, ring: pts(it, x, y, 3) }),
       L: chain(t.L, 2, (it, ll) => ({ k: it[0], h: it[1] / 10, ll })), g: chain(t.g, 0, (it, ll) => ll), n: chain(t.n, 1, (it, ll) => ({ m: (idx.signs || [])[it[0]], ll })).filter(n => n.m) };
 }

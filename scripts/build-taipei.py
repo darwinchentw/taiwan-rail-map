@@ -5,6 +5,8 @@
   pip install pyshp pyproj shapely pillow numpy
   python3 scripts/build-taipei.py FOLDER     FOLDER holds the unpacked files (any depth):
       road_pave.shp    臺北市道路銑鋪區塊圖資           (工務局新建工程處): the road surface      -> s
+                       and, with the lane counts in docs/data/roads (scripts/build-roads.mjs, run that first),
+                       each block's centre line with its OpenStreetMap lane layout (scripts/taipei_lanes.py) -> l
       grapline_*.shp   臺北市標線型人行道（含行穿線）   (交通管制工程處); the newest grapline_YYYYMMDDHHMM.shp wins,
                        else the separate 臺北市行穿線 files                                         -> c, w
       noparkin_*.shp   臺北市禁停紅黃線路段分布圖       (交通管制工程處)                        -> r, y
@@ -23,6 +25,10 @@ Only shapes, types and sizes are kept; the staff and petitioner names in the sou
 Tile format, per 0.01° tile (integers are 1e-6 degrees; "chained" means each item's first point is a delta from the
 previous item's, starting at the tile's south-west corner):
   s [[outer ring, holes...]] road surface (銑鋪區塊)
+  l [[cls, flags, lanes forward, lanes backward, width cm, turn:lanes forward or 0, backward or 0, line]]
+                             a block's centre line (delta-coded), forward = the line's direction; cls as in data/roads
+                             (0 motorway … 4 tertiary); flags 1 one-way, 2 two carriageways in one block, 4 the lanes are
+                             wider than the block allows (drawn squeezed); only blocks that OpenStreetMap gives lanes for
   c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
   p [cat, dx, dy, angle*10, length cm, width cm]   chained bay centres; angle of the long side, from east, anticlockwise
     [cat + 10, dx, dy, ...]                          a bay that is not a rectangle: its corners, delta-coded on from the centre
@@ -46,7 +52,7 @@ LL = Transformer.from_crs(3826, 4326, always_xy=True).transform; XY = Transforme
 find = lambda p: sorted(glob.glob(os.path.join(SRC, '**', p), recursive=True))
 read = lambda f: [(x.shape, x.record.as_dict()) for x in shapefile.Reader(f, encoding='utf-8').iterShapeRecords()]
 geom = lambda s: shape(s.__geo_interface__).buffer(0)
-PARTS = ('s', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
+PARTS = ('s', 'l', 'c', 'w', 'r', 'y', 'p', 'L', 'g', 'n')
 tiles = collections.defaultdict(lambda: {k: [] for k in PARTS})
 old = {}
 if os.path.exists(os.path.join(OUT, 'index.json')):           # start from what is published, part by part
@@ -89,6 +95,18 @@ if find('road_pave.shp'):
             if p.geom_type != 'Polygon' or p.is_empty or p.area < 2: continue
             m = p.representative_point(); tile(m.x, m.y)['s'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); ns += 1
     log.append(f'{ns} road surface blocks')
+
+# Lane layout on each block's own centre line, from OpenStreetMap's lane counts
+if find('road_pave.shp') and os.path.exists(os.path.join(HERE, '..', 'docs', 'data', 'roads', 'index.json')):
+    import taipei_lanes as TL
+    fresh('l'); blocks = TL.read_blocks(find('road_pave.shp')[0]); tree, segs = TL.index(blocks); cnt = collections.Counter()
+    for g, r in blocks:
+        kind, line, m = TL.lanes(g, r, tree, segs); cnt[kind] += 1
+        if not m: continue
+        line = line.simplify(.15); p = line.interpolate(.5, normalized=True)
+        flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0)
+        tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round((r['WIDTH'] or 0) * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords)])
+    log.append(f"lanes on {cnt['lanes'] + cnt['tight']} of {sum(cnt.values()) - cnt['junction']} blocks ({cnt['tight']} squeezed)")
 
 # Crosswalks. 08/A8 枕木紋 40 cm gaps, 18/B8 枕木紋 80 cm gaps, 09/A9 斑馬紋; 08 and 18 run east-west, A8 and B8 north-south
 if find('grapline_*.shp'):
