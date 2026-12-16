@@ -148,6 +148,25 @@
 
 ---
 
+## 管理模式（臺北市）
+
+畫面左上角可以在三種模式間切換：
+
+- **即時交通**：原本的列車、飛機與天氣動態。
+- **道路設施**：臺北市道路設施檢視。列車、飛機和天氣暫停，地圖鎖在臺北市並改成正上方俯視，放大到街道就能看到標線、號誌、標誌和路燈。設施檢核功能還在開發中。
+- **停車管理**：依《道路交通安全規則》第 111 條，用圖資距離找出疑似要確認的路邊停車格：
+  - **消防栓**：消防栓 5 公尺內的格位。消防栓在格位內，或汽車、裝卸、身障格列為「高」；機車格列為「中」。
+  - **公車站**：公車站位 10 公尺內的格位。
+  - **標線**：格位畫到斑馬線（高）或標線型人行道（中）上。
+
+  機車格預設不列出，勾選「機車」才會載入。點清單或地圖上的格位，會顯示距離、依據條文和 街景連結；可以標記「已確認」「誤判」「待現勘」（只存在你的瀏覽器），也能把目前的清單匯出成 CSV。
+
+這些是依圖資計算的**疑似項目，不代表違規**：圖資有誤差，主管機關也可能另行規定，需要現場確認。切回即時交通時，時鐘會回到現在；離開超過 10 秒的話，飛機會重新抓取位置，直接出現在目前的位置。
+
+網址會記住模式和檢核項目（例如 `#mode=parking&check=P2`），可以直接把連結傳給別人。
+
+---
+
 ## 關於資料
 
 - **時刻表**來自交通部 TDX 運輸資料流通服務，**每天早上 4:25 自動更新**（由 Cloudflare Worker 準時觸發 GitHub Actions）。
@@ -166,7 +185,7 @@
 - 航班位置：adsb.lol（ODbL）
 - 底圖、實際軌道、隧道／橋樑：OpenFreeMap、OpenStreetMap © OpenStreetMap contributors（ODbL）
 - 橋樑與隧道結構：內政部國土測繪中心（政府資料開放授權條款－第 1 版）
-- 臺北市道路、行人穿越道、紅黃線、路邊停車格、號誌路口、路燈、交通標誌：臺北市政府（政府資料開放授權條款－第 1 版）
+- 臺北市道路、行人穿越道、紅黃線、路邊停車格、號誌路口、路燈、交通標誌、消防栓、公車站位：臺北市政府（政府資料開放授權條款－第 1 版）
 - 地形：Mapterhorn
 
 ---
@@ -331,6 +350,25 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 
 ---
 
+## Management modes (Taipei)
+
+The switch at the top left has three modes:
+
+- **即時交通 (live)**: the moving trains, aircraft and weather.
+- **道路設施 (road facilities)**: trains, aircraft and weather pause, the map is held over Taipei and viewed straight down, and zooming in to street level shows the markings, signals, signs and street lamps. Facility checks are still being built.
+- **停車管理 (parking)**: kerbside bays that may need checking under Article 111 of the Road Traffic Safety Rules, found by distance in the city's data:
+  - **消防栓 (hydrant)**: bays within 5 m of a hydrant. A hydrant inside the bay, or a car, loading or disabled bay, is rated high; motorcycle bays are rated mid.
+  - **公車站 (bus stop)**: bays within 10 m of a bus stop.
+  - **標線 (markings)**: bays painted over a crosswalk (high) or a painted walkway (mid).
+
+  Motorcycle bays are left out until you tick 機車. Clicking a finding shows the distance, the rule and a street-level imagery link; findings can be marked confirmed, false positive or needs a site visit (kept in your browser only), and the current list exports as CSV.
+
+These are **leads from the data, not violations**: the data has errors and the road authority may have set the parking itself, so each needs checking on site. Back in live mode the clock returns to now, and after more than 10 seconds away the aircraft are fetched afresh and appear where they are now.
+
+The address keeps the mode and check (for example `#mode=parking&check=P2`), so a link opens straight into it.
+
+---
+
 ## About the data
 
 - **Timetables** come from the Ministry of Transportation and Communications' TDX open data platform and are **updated automatically every morning at 04:25** (started on time by the Cloudflare Worker).
@@ -349,7 +387,7 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 - Aircraft positions: adsb.lol (ODbL)
 - Base map, real tracks, tunnels/bridges: OpenFreeMap, OpenStreetMap © OpenStreetMap contributors (ODbL)
 - Bridge and tunnel structures: National Land Surveying and Mapping Center, Ministry of the Interior (Open Government Data License, version 1.0)
-- Taipei City roads, crosswalks, red/yellow lines, roadside parking bays, signalled junctions, street lamps and traffic signs: Taipei City Government (Open Government Data License, version 1.0)
+- Taipei City roads, crosswalks, red/yellow lines, roadside parking bays, signalled junctions, street lamps, traffic signs, fire hydrants and bus stops: Taipei City Government (Open Government Data License, version 1.0)
 - Terrain: Mapterhorn
 
 ---
