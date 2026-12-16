@@ -15,7 +15,8 @@ test('train map loads with the airspace layer', async ({ page }) => {
   await expect(page.locator('#asrc')).toContainText('航班', { timeout: 30_000 });
 
   await page.locator('.tabs button[data-sys="air"]').click({ timeout: 20_000 });
-  await expect(page.locator('#cnt')).toHaveText(/空中 [1-9]\d* 架/, { timeout: 30_000 });
+  // Aircraft only: just the count, e.g. "7 架"
+  await expect(page.locator('#cnt')).toHaveText(/^[1-9]\d* 架$/, { timeout: 30_000 });
 
   await page.locator('#asearch-btn').click();
   const input = page.locator('.air-search input');
@@ -39,7 +40,8 @@ test('train map loads with the airspace layer', async ({ page }) => {
   await expect(card.locator('#afm')).toBeVisible();
 
   await page.locator('.tabs button[data-sys="all"]').click();
-  await expect(page.locator('#cnt')).toContainText('航空', { timeout: 20_000 });
+  // Everything: trains then aircraft, e.g. "305 列 · 7 架"
+  await expect(page.locator('#cnt')).toHaveText(/^\d+ 列 · [1-9]\d* 架$/, { timeout: 20_000 });
 
   await page.waitForTimeout(3000);
   expect(errors, errors.join('\n')).toEqual([]);
