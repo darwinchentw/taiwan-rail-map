@@ -2,7 +2,7 @@
 """Parking checks for the management mode -> docs/data/audit (run by hand after build-taipei.py, or when the inputs change).
 
   pip install shapely pyproj
-  python3 scripts/build-audit.py HYDRANTS.xml STOPS.gz
+  python3 scripts/build-audit.py HYDRANTS.xml STOPS.gz [FOLDER]
       HYDRANTS.xml  臺北市公共管線圖資_自來水系統消防栓 (工務局, data.gov.tw/dataset/146006), GML in TWD97 (EPSG:3826)
       STOPS.gz      臺北市公車站位資訊 GetStopLocation.gz (公運處, https://tcgbusfs.blob.core.windows.net/blobbus/GetStopLocation.gz)
 
@@ -17,6 +17,28 @@ parking inside these distances itself, and every source here is marked as refere
   P4  bay painted over a crosswalk                 high (all bay kinds)
       bay painted over a painted walkway           mid:  car / loading / disabled; motorcycle bays -> parking-moto.json
 Distances are measured from the hydrant or stop point to the nearest edge of the bay (0 when the point is inside it).
+
+With FOLDER (the unpacked sources of build-taipei.py: park01_*.shp, noparkin_*.shp, grapline_*.shp, road_pave.shp):
+  P5  路段 (路段碼) whose disabled bays fall short of 身心障礙者權益保障法 §56: 2 % of the bays, at least one under 50,
+      cars and motorcycles counted apart (身心障礙者專用停車位設置管理辦法 §2)
+                                                   high: 50 bays or more; mid: fewer than 50 and none at all
+  P6  disabled bays under size: car 3.3 m wide unless parallel to the road (設置規則 §190), motorcycle 2.3 m wide and
+      2 m long (管理辦法 §4); parallel = the bay's long side within 30° of its road block's long axis
+                                                   high: car under 3.0 m / motorcycle under 2.0 m wide; mid: the rest
+  P7  bays crossed by a red or yellow line (more than 1 m of line inside the bay, 20 cm in from its edges)
+                                                   high: red (禁止臨時停車, all day); mid: yellow (禁止停車 7-20); a third grade for "bays" over 12 m long
+  For P6, F2 and F3 a third grade holds measurements no real bay, lane or walkway has (under 1.2 m, under 2 m a lane,
+  under 0.5 m): drawing errors or lane counts that belong to another road, listed last.
+and docs/data/audit/facility-checks.json:
+  F2  lane width under 市區道路及附屬工程設計規範 2.2.1 for the road's class (OpenStreetMap class: motorway / trunk
+      3.25 m, primary / secondary 3.0 m, tertiary 2.8 m), from the lane blocks in docs/data/taipei (part l); the whole
+      surveyed width is shared out, so a flag means even that is not enough   high: 0.3 m or more short; mid: less
+  F3  painted walkways narrower than 規範 6.1 (1.5 m, or 1.2 m where the road is 12 m wide or less)
+                                                   high: under 0.9 m; mid: the rest
+  F5  in-use hydrants at the kerb (within 3 m of the surveyed road edge, not out in the carriageway) with no red line
+      within 5 m                                   high: within 1 m of the edge; mid: 1-3 m
+Every list is a set of leads from the city's data, to be checked on site.
+Also writes the hydrants and bus stops drawn in 3D in the parking mode (furniture.json, models/taipei/{hydrant,bus-stop}.glb).
 """
 import sys, os, json, math, gzip, glob, hashlib, collections, datetime
 import xml.etree.ElementTree as ET
@@ -24,7 +46,7 @@ from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
 from pyproj import Transformer
 
-HYD, STOPS = sys.argv[1], sys.argv[2]
+HYD, STOPS = sys.argv[1], sys.argv[2]; SRC = sys.argv[3] if len(sys.argv) > 3 else None
 HERE = os.path.dirname(os.path.abspath(__file__))
 TILES = os.path.join(HERE, '..', 'docs', 'data', 'taipei'); OUT = os.path.join(HERE, '..', 'docs', 'data', 'audit')
 IDX = json.load(open(os.path.join(TILES, 'index.json'))); K, TILE = IDX['scale'], IDX['tile']
@@ -131,6 +153,176 @@ for o in items.values():
     (moto if moto_only else main).append(out(o))
 for L in (main, moto): L.sort(key=lambda f: (f[1], f[2], f[7], -f[9], f[0]))
 
+# ---- checks that read the sources themselves (FOLDER) ----
+import shapefile
+from shapely.geometry import LineString, MultiPoint, shape as gshape
+from shapely.ops import unary_union
+def item(check, tier, cat, c, ring, raw, ref, area=0, key=''):
+    """c, ring in local metres; ref['ll'] in lng/lat"""
+    lo, la = (round(v * 1e6) for v in back(*c)); d = []; px, py = lo, la
+    for x, y in ring:
+        X, Y = (round(v * 1e6) for v in back(x, y)); d += [X - px, Y - py]; px, py = X, Y
+    sid = hashlib.sha1(f"{check}|{lo}|{la}|{key}".encode()).hexdigest()[:10]
+    return [sid, check, tier, cat, lo, la, d, round(raw), ref_index(ref), round(area * 100)]
+def ring_of(g, tol=.1):
+    g = g.simplify(tol)
+    if g.geom_type != 'Polygon': g = max(getattr(g, 'geoms', [g]), key=lambda q: q.area)
+    return list(g.exterior.coords)[:-1]
+TW = lambda x, y: loc(*tr.transform(x, y))
+def src_read(pat):
+    fs = sorted(glob.glob(os.path.join(SRC, '**', pat), recursive=True)) if SRC else []
+    dated = [f for f in fs if len(os.path.basename(f)) > 20]
+    f = (dated or fs)[-1:] 
+    for x in (shapefile.Reader(f[0], encoding='utf-8').iterShapeRecords() if f else []):
+        if x.shape.shapeType == 0 or len(x.shape.points) < 2: continue
+        yield x.shape, x.record.as_dict()
+def local_geom(s_):
+    gj = s_.__geo_interface__
+    def conv(c):
+        if isinstance(c[0], (int, float)): return TW(c[0], c[1])
+        return [conv(q) for q in c]
+    gj = dict(gj); gj['coordinates'] = conv(gj['coordinates']); return gshape(gj)
+FAC = []
+if SRC:
+    PAVE = []
+    for s_, r in src_read('road_pave.shp'):
+        if len(s_.points) < 3: continue
+        g = local_geom(s_).buffer(0)
+        if g.is_empty: continue
+        m = list(g.minimum_rotated_rectangle.exterior.coords); e = [(m[1][0] - m[0][0], m[1][1] - m[0][1]), (m[2][0] - m[1][0], m[2][1] - m[1][1])]
+        e.sort(key=lambda v: -math.hypot(*v)); ratio = math.hypot(*e[0]) / max(.1, math.hypot(*e[1]))
+        PAVE.append({'g': g, 'w': r['WIDTH'] or 0, 'road': r['ROAD'] or '', 'junction': str(r['NFCL_CODE']).endswith('路口'),
+                     'axis': math.degrees(math.atan2(e[0][1], e[0][0])) % 180 if ratio > 1.5 else None})
+    PT = STRtree([p['g'] for p in PAVE])
+    def block(pt, within=10):
+        best = None
+        for j in PT.query(pt.buffer(within)):
+            d = PAVE[j]['g'].distance(pt)
+            if d <= within and (best is None or d < best[0] or (d == 0 and PAVE[j]['junction'] is False)): best = (d, PAVE[j])
+        return best and best[1]
+    adiff = lambda a, b: min(abs(a - b) % 180, 180 - abs(a - b) % 180)
+
+    # P5, P6 from the parking records
+    groups = collections.defaultdict(lambda: {'n': [0, 0], 'd': [0, 0], 'pts': [], 'road': ''})
+    for s_, r in src_read('park01_*.shp'):
+        if len(s_.points) < 4: continue
+        g = local_geom(s_).buffer(0)
+        if g.is_empty or g.area < .5: continue
+        if hasattr(g, 'geoms'): g = max(g.geoms, key=lambda q: q.area)
+        t, lab = str(r['pktype']), str(r['pktype1'] or '')
+        R = g.minimum_rotated_rectangle; m = list(R.exterior.coords)
+        e0, e1 = (m[1][0] - m[0][0], m[1][1] - m[0][1]), (m[2][0] - m[1][0], m[2][1] - m[1][1])
+        if math.hypot(*e0) < math.hypot(*e1): e0, e1 = e1, e0
+        L, W = math.hypot(*e0), math.hypot(*e1)
+        if L > 40 or W > 8 or W < .3: continue
+        try: n = max(1, int(r['pknum'] or 1))
+        except ValueError: n = 1
+        l1 = L / n if n > 1 and L / n > .5 else L
+        a_, b_ = max(l1, W), min(l1, W)
+        dis = t in ('03', '04') or any(w in lab for w in ('身心', '殘障', '博愛', '身障'))
+        load = not dis and (t in ('07', '08', '21', '70') or any(w in lab for w in ('裝卸', '卸貨', '計程')))
+        ismoto = (t == '04' or '機' in lab) if dis else (a_ < 2.6 and b_ < 1.25)
+        if load: continue
+        c = g.centroid; key = str(r['rdcode'] or '').strip() or str(r['roadname'] or r['pkroad'] or '').strip()
+        if key:
+            G = groups[key]; v = 1 if ismoto else 0; G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append((c.x, c.y)); G['road'] = G['road'] or str(r['roadname'] or r['pkroad'] or '')
+        if dis:
+            ang = math.degrees(math.atan2(e0[1], e0[0])) % 180
+            if ismoto:
+                if b_ >= 2.3 and a_ >= 2.0: continue
+                tier = 2 if b_ < 1.2 else 0 if b_ < 2.0 else 1          # under 1.2 m is a drawing error, not a bay
+            else:
+                bl = block(c, 5)
+                if not bl or bl['junction'] or bl['axis'] is None: continue        # no road direction to tell parallel from not
+                if adiff(ang, bl['axis']) < 30 or b_ >= 3.3: continue               # parallel bays are exempt
+                tier = 2 if b_ < 1.2 else 0 if b_ < 3.0 else 1
+            FAC.append(('parking', item('P6', tier, 1 if ismoto else 0, (c.x, c.y), ring_of(g, .05), b_ * 100,
+                       {'k': 'bay', 'll': back(c.x, c.y), 'label': f"身障{'機車' if ismoto else '汽車'}格 {r['pkid'] or r['keyid']}", 'w': round(b_, 2), 'l': round(a_, 2),
+                        'need': '2.3 × 2.0' if ismoto else '3.3'}, key=str(r['keyid']))))
+    for key, G in groups.items():
+        for v in (0, 1):
+            n, d = G['n'][v], G['d'][v]
+            if n == 0: continue
+            need = 1 if n < 50 else math.ceil(n * .02)
+            if d >= need: continue
+            tier = 0 if n >= 50 else 1
+            hull = MultiPoint(G['pts']).convex_hull.buffer(4); c = hull.centroid
+            FAC.append(('parking', item('P5', tier, v, (c.x, c.y), ring_of(hull, 2), n,
+                       {'k': 'seg', 'll': back(c.x, c.y), 'label': f"{G['road'] or '路段'} {key}", 'n': n, 'dis': d, 'need': need}, key=f'{key}|{v}')))
+
+    # P7: bays (as drawn) crossed by red / yellow lines
+    LN = []
+    for s_, r in src_read('noparkin_*.shp'):
+        k = {'01': 0, '02': 1}.get(r['patype'])
+        if k is None: continue
+        ends = list(s_.parts) + [len(s_.points)]
+        for a, b in zip(ends, ends[1:]):
+            if b - a >= 2: LN.append((LineString([TW(*p) for p in s_.points[a:b]]), k))
+    LT = STRtree([l for l, _ in LN])
+    REDS = [l for l, k in LN if k == 0]; RT = STRtree(REDS)
+    for j, bay in enumerate(BAYS):
+        inner = bay['P'].buffer(-.2)
+        if inner.is_empty: continue
+        best = None
+        for i in LT.query(inner):
+            l, k = LN[i]; x = l.intersection(inner); ln = x.length
+            if ln >= 1 and (best is None or (k, -ln) < (best[0], -best[1])): best = (k, ln, x)
+        if not best: continue
+        k, ln, x = best
+        R_ = bay['P'].minimum_rotated_rectangle.exterior.coords; big = max(math.dist(R_[0], R_[1]), math.dist(R_[1], R_[2])) > 12
+        if big: k = 2                                     # a "bay" over 12 m long is an area outline, not one bay
+        m = x.interpolate(.5, normalized=True) if x.geom_type == 'LineString' else x.centroid
+        ring = list(bay['P'].exterior.coords)[:-1]
+        FAC.append(('parking-moto' if bay['cat'] == 1 else 'parking', item('P7', k, bay['cat'], bay['c'], ring, ln * 100,
+                   {'k': 'line', 'll': back(m.x, m.y), 'label': '紅線（禁止臨時停車）' if k == 0 else '黃線（禁止停車）'}, key=str(j))))
+
+    # F2: lanes on the surveyed blocks (docs/data/taipei part l)
+    LIM = lambda cls: 3.25 if cls <= 1 else 3.0 if cls <= 3 else 2.8
+    for f in sorted(glob.glob(os.path.join(TILES, '*_*.json'))):
+        for it in json.load(open(f)).get('l', []):
+            cls, flags, lf, lb, wcm = it[:5]; lanes = lf + lb; w = wcm / 100
+            if not lanes or not w: continue
+            per = w / lanes; th = LIM(cls)
+            if per >= th: continue
+            line = LineString([loc(*p) for p in pts(it[-1])])
+            if line.length < 5: continue
+            c = line.interpolate(.5, normalized=True); bl = block(c, 3)
+            FAC.append(('facility', item('F2', 2 if per < 2 else 0 if per < th - .3 else 1, 0 if cls <= 1 else 1 if cls <= 3 else 2, (c.x, c.y), ring_of(line.buffer(w / 2, cap_style=2), .5), per * 100,
+                       {'k': 'lane', 'll': back(c.x, c.y), 'label': f"{(bl or {}).get('road', '') or '路段'} · {lanes} 車道", 'w': round(w, 1), 'per': round(per, 2), 'th': th})))
+
+    # F3: painted walkways (標線型人行道, licode 21) against the width of their road
+    for s_, r in src_read('grapline_*.shp'):
+        if r['licode'] != '21' or len(s_.points) < 3: continue
+        g = local_geom(s_).buffer(0)
+        if g.is_empty or g.area < 2: continue
+        if hasattr(g, 'geoms'): g = max(g.geoms, key=lambda q: q.area)
+        h = g.length / 2; w = (h - math.sqrt(max(0, h * h - 4 * g.area))) / 2
+        c = g.representative_point(); bl = block(c, 6); rw = bl['w'] if bl else 0
+        th = 1.2 if rw and rw <= 12 else 1.5
+        if w >= th: continue
+        FAC.append(('facility', item('F3', 2 if w < .5 else 0 if w < .9 else 1, 0 if rw and rw <= 12 else 1, (c.x, c.y), ring_of(g, .08), w * 100,
+                   {'k': 'walk', 'll': back(c.x, c.y), 'label': f"{(bl or {}).get('road', '') or '標線型人行道'} {r['keyid']}", 'w': round(w, 2), 'th': th, 'rw': rw})))
+
+    # F5: hydrants at the kerb with no red line within 5 m (road edge from the surveyed surface, docs/data/taipei part s)
+    SURF = []
+    for f in sorted(glob.glob(os.path.join(TILES, '*_*.json'))):
+        for rings in json.load(open(f)).get('s', []):
+            R0 = [[loc(*p) for p in pts(e)] for e in rings]
+            if len(R0[0]) > 2: SURF.append(Polygon(R0[0], [h for h in R0[1:] if len(h) > 2]).buffer(0))
+    STT = STRtree(SURF)
+    for h in HY:
+        p = h['p']; near = [SURF[j] for j in STT.query(p.buffer(3))]
+        if not near: continue
+        inside = any(q.contains(p) for q in near); edge = min(q.boundary.distance(p) for q in near)
+        if (inside and edge > 1) or edge > 3: continue
+        if any(REDS[i].distance(p) <= 5 for i in RT.query(p.buffer(5))): continue
+        FAC.append(('facility', item('F5', 0 if edge <= 1 else 1, 0 if h['form'] == '1' else 1 if h['form'] == '2' else 2, (p.x, p.y), ring_of(p.buffer(5, 8), .05), edge * 100,
+                   {'k': 'hydrant', 'll': h['ll'], 'label': f"消防栓 {h['no']}", 'no': h['no'], 'id': h['id'], 'form': h['form'], 'ds': h['ds'], 'edge': round(edge, 1)})))
+
+    for where, f in FAC:
+        (main if where == 'parking' else moto if where == 'parking-moto' else []).append(f)
+    for L in (main, moto): L.sort(key=lambda f: (f[1], f[2], -f[7] if f[1] in ('P5', 'P7') else f[7], -f[9], f[0]))
+
 meta = {
     'built': datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime('%Y-%m-%d %H:%M'),
     'sources': {
@@ -148,7 +340,23 @@ for name, L in (('parking', main), ('parking-moto', moto)):
     used = sorted({f[8] for f in L}); remap = {o: n for n, o in enumerate(used)}
     for f in L: f[8] = remap[f[8]]
     json.dump({**meta, 'refs': [REFS[i] for i in used], 'items': L}, open(os.path.join(OUT, name + '.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+FCH = sorted((f for w, f in FAC if w == 'facility'), key=lambda f: (f[1], f[2], f[7], f[0])) if SRC else []
+if FCH:
+    used = sorted({f[8] for f in FCH}); remap = {o: n for n, o in enumerate(used)}
+    for f in FCH: f[8] = remap[f[8]]
+    json.dump({'built': meta['built'], 'cats': {'F2': ['快速', '主次要', '其他'], 'F3': ['路寬≤12', '路寬>12'], 'F5': ['型態1', '型態2', '其他']},
+               'refs': [REFS[i] for i in used], 'items': FCH}, open(os.path.join(OUT, 'facility-checks.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+# Hydrants and bus stops for the 3D layer of the parking mode
+BEAR = {'N': 0, 'NE': 45, 'E': 90, 'SE': 135, 'S': 180, 'SW': 225, 'W': 270, 'NW': 315}
+json.dump({'hy': [[round(h['ll'][0] * 1e6), round(h['ll'][1] * 1e6), h['no']] for h in HY],
+           'st': [[round(float(b['lon']) * 1e6), round(float(b['lat']) * 1e6), b['name'], BEAR.get(b.get('bearing', ''), -1)] for b in SJ['BusInfo']]},
+          open(os.path.join(OUT, 'furniture.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+sys.path.insert(0, HERE); import furniture_models as FM
+MD = os.path.join(HERE, '..', 'docs', 'models', 'taipei'); os.makedirs(MD, exist_ok=True)
+for k, m in (('hydrant', FM.hydrant()), ('bus-stop', FM.bus_stop())): open(os.path.join(MD, k + '.glb'), 'wb').write(m.glb())
 cnt = collections.Counter((f[1], 'high' if f[2] == 0 else 'mid', CAT[f[3]]) for f in main)
 print(f"bays {len(BAYS)}, crosswalks {len(XW)}, walkways {len(WK)}, hydrants {len(HY)}/{hcount['all']} in use, stops {len(ST)}")
 for k in sorted(cnt): print(' ', *k, cnt[k])
+print('facility checks', dict(collections.Counter((f[1], f[2]) for f in FCH)))
+print('new parking checks', dict(collections.Counter((f[1], f[2]) for f in main + moto if f[1] in ('P5', 'P6', 'P7'))))
 print(f"main {len(main)}, motorcycle-only {len(moto)}; " + ', '.join(f"{n}.json {os.path.getsize(os.path.join(OUT, n + '.json')) / 1e6:.1f} MB" for n in ('parking', 'parking-moto')))

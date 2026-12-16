@@ -155,12 +155,20 @@
 - **即時交通**：原本的列車、飛機與天氣動態。
 - **道路設施**：臺北市道路設施檢視。列車、飛機和天氣暫停，地圖鎖在臺北市並改成正上方俯視。
   - **清冊**：放大到街道層級，點地圖上的斑馬線、標線型人行道、紅黃線、停車格、號誌路口、路燈或交通標誌，就會顯示那一筆在市府開放資料裡的原始屬性（號誌路口附時制計畫 PDF）。上方的標籤可以選擇要點哪幾類。
+  - **車道寬**：依道路等級檢查每車道寬度（市區道路及附屬工程設計規範 2.2.1：主要、次要道路 3.0 公尺，服務道路 2.8 公尺）。
+  - **人行道寬**：標線型人行道寬度（規範 6.1：一般 1.5 公尺，路寬 12 公尺以下 1.2 公尺）。
   - **年份**：依設置日期把斑馬線分成 20 年以上、10–19 年、5–9 年、5 年內和沒有日期，可以篩選、標記、匯出 CSV。法規沒有標線重劃週期，這個分級只供養護排程參考。
+  - **消防栓**：路緣旁 5 公尺內沒有紅線的使用中消防栓。
   - 屬性資料只保留指定欄位，不含承辦人、陳情人或議員姓名、地址與陳情紀錄。
 - **停車管理**：依《道路交通安全規則》第 111 條，用圖資距離找出疑似要確認的路邊停車格：
   - **消防栓**：消防栓 5 公尺內的格位。消防栓在格位內，或汽車、裝卸、身障格列為「高」；機車格列為「中」。
   - **公車站**：公車站位 10 公尺內的格位。
   - **標線**：格位畫到斑馬線（高）或標線型人行道（中）上。
+  - **身障比例**：依路段計算身障車位是否達 2%、未滿 50 格至少 1 格（身權法第 56 條），汽車、機車分開算。
+  - **身障尺寸**：非平行的身障汽車位寬 3.3 公尺以上（設置規則第 190 條），身障機車位寬 2.3、長 2 公尺以上（管理辦法第 4 條）。
+  - **紅黃線**：格位裡有紅線或黃線穿過。
+
+  量測值明顯不合理的（例如寬度不到 1.2 公尺的格位），另外列為「資料可疑」，排在最後。這個模式也會畫出全市的消防栓和公車站牌：遠看是紅點和藍點，放大到 16 級以上是 3D 模型。
 
   機車格預設不列出，勾選「機車」才會載入。點清單或地圖上的格位，會顯示距離、依據條文和 街景連結；可以標記「已確認」「誤判」「待現勘」（只存在你的瀏覽器），也能把目前的清單匯出成 CSV。
 
@@ -360,12 +368,19 @@ The switch at the top left has three modes:
 - **即時交通 (live)**: the moving trains, aircraft and weather.
 - **道路設施 (road facilities)**: trains, aircraft and weather pause, and the map is held over Taipei and viewed straight down.
   - **清冊 (inventory)**: at street level, click a crosswalk, painted walkway, red or yellow line, parking bay, signalled junction, street lamp or traffic sign to see that record's attributes in the city's open data (junctions link to their signal timing plan PDF). The chips choose which kinds a click picks.
+  - **車道寬 (lane width)** and **人行道寬 (walkway width)**: lanes and painted walkways narrower than the design code (規範 2.2.1, 6.1) allows for the road.
+  - **消防栓 (hydrants)**: in-use hydrants at the kerb with no red line within 5 m.
   - **年份 (age)**: crosswalks by set-up date: 20 years or more, 10–19, 5–9, under 5, or no date, with filters, marks and CSV export. No rule sets a repainting interval, so the classes are only a guide for maintenance.
   - Only listed fields are kept: no names of staff, petitioners or councillors, no addresses or petition records.
 - **停車管理 (parking)**: kerbside bays that may need checking under Article 111 of the Road Traffic Safety Rules, found by distance in the city's data:
   - **消防栓 (hydrant)**: bays within 5 m of a hydrant. A hydrant inside the bay, or a car, loading or disabled bay, is rated high; motorcycle bays are rated mid.
   - **公車站 (bus stop)**: bays within 10 m of a bus stop.
   - **標線 (markings)**: bays painted over a crosswalk (high) or a painted walkway (mid).
+  - **身障比例 (disabled share)**: road sections (路段碼) short of 2 % disabled bays, at least one under 50 bays (身權法 §56), cars and motorcycles counted apart.
+  - **身障尺寸 (disabled size)**: disabled car bays under 3.3 m wide unless parallel (設置規則 §190), motorcycle bays under 2.3 × 2 m (管理辦法 §4).
+  - **紅黃線 (red / yellow)**: bays with a red or yellow line through them.
+
+  Measurements no real bay could have (such as a bay under 1.2 m wide) are graded 資料可疑 and listed last. This mode also draws every hydrant and bus stop: red and blue dots from afar, 3D models from zoom 16.
 
   Motorcycle bays are left out until you tick 機車. Clicking a finding shows the distance, the rule and a street-level imagery link; findings can be marked confirmed, false positive or needs a site visit (kept in your browser only), and the current list exports as CSV.
 
