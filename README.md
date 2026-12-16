@@ -153,7 +153,10 @@
 畫面左上角可以在三種模式間切換：
 
 - **即時交通**：原本的列車、飛機與天氣動態。
-- **道路設施**：臺北市道路設施檢視。列車、飛機和天氣暫停，地圖鎖在臺北市並改成正上方俯視，放大到街道就能看到標線、號誌、標誌和路燈。設施檢核功能還在開發中。
+- **道路設施**：臺北市道路設施檢視。列車、飛機和天氣暫停，地圖鎖在臺北市並改成正上方俯視。
+  - **清冊**：放大到街道層級，點地圖上的斑馬線、標線型人行道、紅黃線、停車格、號誌路口、路燈或交通標誌，就會顯示那一筆在市府開放資料裡的原始屬性（號誌路口附時制計畫 PDF）。上方的標籤可以選擇要點哪幾類。
+  - **年份**：依設置日期把斑馬線分成 20 年以上、10–19 年、5–9 年、5 年內和沒有日期，可以篩選、標記、匯出 CSV。法規沒有標線重劃週期，這個分級只供養護排程參考。
+  - 屬性資料只保留指定欄位，不含承辦人、陳情人或議員姓名、地址與陳情紀錄。
 - **停車管理**：依《道路交通安全規則》第 111 條，用圖資距離找出疑似要確認的路邊停車格：
   - **消防栓**：消防栓 5 公尺內的格位。消防栓在格位內，或汽車、裝卸、身障格列為「高」；機車格列為「中」。
   - **公車站**：公車站位 10 公尺內的格位。
@@ -355,7 +358,10 @@ The 3D, underground view and sunlight settings are remembered in your browser fo
 The switch at the top left has three modes:
 
 - **即時交通 (live)**: the moving trains, aircraft and weather.
-- **道路設施 (road facilities)**: trains, aircraft and weather pause, the map is held over Taipei and viewed straight down, and zooming in to street level shows the markings, signals, signs and street lamps. Facility checks are still being built.
+- **道路設施 (road facilities)**: trains, aircraft and weather pause, and the map is held over Taipei and viewed straight down.
+  - **清冊 (inventory)**: at street level, click a crosswalk, painted walkway, red or yellow line, parking bay, signalled junction, street lamp or traffic sign to see that record's attributes in the city's open data (junctions link to their signal timing plan PDF). The chips choose which kinds a click picks.
+  - **年份 (age)**: crosswalks by set-up date: 20 years or more, 10–19, 5–9, under 5, or no date, with filters, marks and CSV export. No rule sets a repainting interval, so the classes are only a guide for maintenance.
+  - Only listed fields are kept: no names of staff, petitioners or councillors, no addresses or petition records.
 - **停車管理 (parking)**: kerbside bays that may need checking under Article 111 of the Road Traffic Safety Rules, found by distance in the city's data:
   - **消防栓 (hydrant)**: bays within 5 m of a hydrant. A hydrant inside the bay, or a car, loading or disabled bay, is rated high; motorcycle bays are rated mid.
   - **公車站 (bus stop)**: bays within 10 m of a bus stop.

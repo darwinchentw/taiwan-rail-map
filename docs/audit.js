@@ -1,37 +1,49 @@
-// Management modes: the parking checks from data/audit (scripts/build-audit.py) and the road-facility checks still to come.
-// The page loads this module the first time a management mode opens. Marks ("已確認" etc.) stay in this browser only.
+// Management modes. 停車管理: the parking checks in data/audit/parking*.json (scripts/build-audit.py). 道路設施管理: F1, the
+// attributes of whatever is clicked (data/taipei-attr, scripts/build-taipei-attr.py), and F4, crosswalks by age
+// (data/audit/facility.json). The page loads this module the first time a management mode opens. Marks ("已確認" etc.)
+// stay in this browser only.
 
+const fmtM = d => d < 10 ? d.toFixed(1) + ' m' : Math.round(d) + ' m';
+const years = f => (Math.floor(f.raw / 365.25 * 10) / 10).toFixed(1);   // floored, so 19.99 years shows 19.9 like its class
 const CHECKS = {
   P1: { name: '消防栓 5 公尺內', short: '消防栓', law: '安全規則 111-1-2', rule: '道路交通安全規則第 111 條第 1 項第 2 款：消防栓、消防車出入口 5 公尺內不得臨時停車（第 112 條：不得臨時停車處所也不得停車）。',
-        dist: d => d === 0 ? '消防栓在格位內' : `距消防栓 ${fmtM(d)}` },
+        dist: f => f.dist === 0 ? '消防栓在格位內' : `距消防栓 ${fmtM(f.dist)}` },
   P2: { name: '公車站 10 公尺內', short: '公車站', law: '安全規則 111-1-2', rule: '道路交通安全規則第 111 條第 1 項第 2 款：公共汽車招呼站 10 公尺內不得臨時停車。交通部函釋以站牌為中心，前後各算 10 公尺。',
-        dist: d => d === 0 ? '站位點在格位內' : `距站位 ${fmtM(d)}` },
+        dist: f => f.dist === 0 ? '站位點在格位內' : `距站位 ${fmtM(f.dist)}` },
   P4: { name: '壓到斑馬線或人行道', short: '標線', law: '安全規則 111-1-1', rule: '道路交通安全規則第 111 條第 1 項第 1 款：人行道、行人穿越道不得臨時停車。',
-        dist: (d, a) => `重疊 ${a.toFixed(1)} m²` },
+        dist: f => `重疊 ${f.area.toFixed(1)} m²` },
+  F4: { name: '斑馬線設置年份', short: '年份', law: '無法定重劃週期', rule: '道路交通標誌標線號誌設置規則沒有規定標線的重劃週期；依設置日期（rddate）分級，只供養護排程參考。',
+        dist: f => f.tier === 4 ? '無設置日期' : `${years(f)} 年` },
 };
-const TIER = ['高', '中'], TIERC = ['#ff3b30', '#ff9500'], CATS = ['汽車', '機車', '裝卸', '身障'];
+const MODES = {
+  parking: { title: '停車管理', files: { main: 'parking', extra: 'parking-moto' }, extraCat: 1, checks: ['P1', 'P2', 'P4'], first: 'P1',
+    tiers: ['高', '中'], tierc: ['#ff3b30', '#ff9500'], cats: ['汽車', '機車', '裝卸', '身障'], catsOn: [true, false, true, true], csv: '停車檢核',
+    note: '依圖資計算的疑似項目，不代表違規：圖資有誤差，主管機關也可能另行規定，需現場確認。標記只存在這個瀏覽器。' },
+  facility: { title: '道路設施管理', files: { main: 'facility' }, checks: ['F1', 'F4'], first: 'F1',
+    tiers: ['≥20 年', '10–19 年', '5–9 年', '<5 年', '無日期'], tierc: ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#8e8e93'], cats: ['枕木 40', '枕木 80', '斑馬'],
+    catsOn: [true, true, true], csv: '斑馬線年份', note: '依設置日期分級，只供養護排程參考。標記只存在這個瀏覽器。' },
+};
+const F1 = { short: '清冊', name: '設施清冊：點選地圖上的設施查看原始屬性' };
 const ICON = { info: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01"/></svg>',
-  dl: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>' };
-const NOTE = '依圖資計算的疑似項目，不代表違規：圖資有誤差，主管機關也可能另行規定，需現場確認。標記只存在這個瀏覽器。';
+  dl: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>',
+  zoom: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M10.5 7.5v6M7.5 10.5h6"/></svg>',
+  tap: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M15 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.9-2.5L4 15a1.5 1.5 0 0 1 2.4-1.8L9 15"/></svg>' };
 const MARKS = { ok: '已確認', fp: '誤判', site: '待現勘' };
-const FACILITY = [
-  ['F1', '設施清冊', '點選標線、號誌、標誌、停車格查看屬性', '圖磚要補上編號與屬性'],
-  ['F2', '車道寬度不足', '依市區道路及附屬工程設計規範，單車道最小 2.8 公尺', '重算先前的 288 個區塊'],
-  ['F3', '標誌與路緣距離', '設置規則第 18 條：牌面邊緣距路緣 0.5 至 2 公尺', '要先抽查標誌座標精度'],
-  ['F4', '斑馬線年份', '沒有法定重劃週期，只作參考', ''],
-  ['F5', '資料本身的問題', '「D」標記、重複、代碼不明', ''],
-];
-const fmtM = d => d < 10 ? d.toFixed(1) + ' m' : Math.round(d) + ' m';
+const INSPECT_Z = 17;
+// How far from a click each kind of thing is still picked (metres); polygons are picked from inside or within 0.8 m
+const NEAR = { sg: 20, lp: 3, ts: 4, ry: 1.5 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const street = ll => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll[1].toFixed(6)},${ll[0].toFixed(6)}`;
 
 export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   const EMPTY = { type: 'FeatureCollection', features: [] };
-  const S = { mode: null, check: 'P1', tiers: [true, true], cats: [true, false, true, true], status: 'all', sel: null, shown: 300 };
-  const DATA = { main: null, moto: null, loading: {} };
+  const ST = {}; for (const [m, c] of Object.entries(MODES)) ST[m] = { check: c.first, tiers: c.tiers.map(() => true), cats: [...c.catsOn], status: 'all', sel: null, shown: 300 };
+  const DATA = {}; const LOADING = {};
+  let mode = null, S = null, C = null, LIST = [];
   let marks = store.get('audit-marks') || {};
-  let LIST = [];
+  const INS = { idx: null, tiles: new Map(), kinds: null, on: null, hit: null };
 
   // Layers sit on top of everything, road marks included
   const slot = isMapbox ? { slot: 'top' } : {};
@@ -42,49 +54,50 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   map.addLayer({ id: 'au-pt', type: 'circle', source: 'au-bays', maxzoom: 16.5, ...slot, filter: ['==', ['geometry-type'], 'Polygon'],
     paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 5], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, .5, 16, 1.5],
       'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16.5, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16.5, 0] } });
-  map.addLayer({ id: 'au-sel-bay', type: 'line', source: 'au-sel', filter: ['==', ['get', 'k'], 'bay'], ...slot, paint: { 'line-color': '#1c4f9c', 'line-width': 4 } });
-  map.addLayer({ id: 'au-sel-link', type: 'line', source: 'au-sel', filter: ['==', ['get', 'k'], 'link'], ...slot, paint: { 'line-color': '#1c4f9c', 'line-width': 2.5, 'line-dasharray': [1.5, 1] } });
+  map.addLayer({ id: 'au-sel-bay', type: 'line', source: 'au-sel', filter: ['==', ['get', 'k'], 'bay'], ...slot, paint: { 'line-color': '#0a84ff', 'line-width': 4 } });
+  map.addLayer({ id: 'au-sel-link', type: 'line', source: 'au-sel', filter: ['==', ['get', 'k'], 'link'], ...slot, paint: { 'line-color': '#0a84ff', 'line-width': 2.5, 'line-dasharray': [1.5, 1] } });
   map.addLayer({ id: 'au-sel-ref', type: 'circle', source: 'au-sel', filter: ['==', ['get', 'k'], 'ref'], ...slot,
     paint: { 'circle-color': ['get', 'c'], 'circle-radius': 7, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
   if (map.getStyle().glyphs) map.addLayer({ id: 'au-sel-lbl', type: 'symbol', source: 'au-sel', filter: ['==', ['get', 'k'], 'link'], ...slot,
     layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'd'], 'text-size': 13, 'text-offset': [0, -.9], 'text-allow-overlap': true },
-    paint: { 'text-color': '#1c4f9c', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+    paint: { 'text-color': '#0a84ff', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
   const IDS = ['au-fill', 'au-edge', 'au-pt', 'au-sel-bay', 'au-sel-link', 'au-sel-ref', 'au-sel-lbl'];
   const showLayers = on => { for (const id of IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   showLayers(false);
   for (const id of ['au-fill', 'au-pt']) {
-    map.on('mouseenter', id, () => { if (S.mode === 'parking') map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseenter', id, () => { if (mode && S.check !== 'F1') map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
   }
+  map.on('zoomend', () => { if (mode === 'facility' && S.check === 'F1') render(); });
 
-  // One finding from the file: [id, check, tier, kind, lon, lat, outline deltas, distance cm, ref index, overlap dm2]
+  // One finding: [id, check, tier, kind, lon, lat, outline deltas, distance cm (F4: age days), ref index, overlap dm2]
   const unpack = (f, refs) => {
     const ring = []; let x = f[4], y = f[5];
     for (let i = 0; i + 1 < f[6].length; i += 2) { x += f[6][i]; y += f[6][i + 1]; ring.push([x / 1e6, y / 1e6]); }
     const r = refs[f[8]];
-    return { id: f[0], check: f[1], tier: f[2], cat: f[3], ll: [f[4] / 1e6, f[5] / 1e6], ring, dist: f[7] / 100, area: f[9] / 100,
+    return { id: f[0], check: f[1], tier: f[2], cat: f[3], ll: [f[4] / 1e6, f[5] / 1e6], ring, raw: f[7], dist: f[7] / 100, area: f[9] / 100,
       ref: { ...r, ll: [r.ll[0] / 1e6, r.ll[1] / 1e6] } };
   };
-  const load = name => {
-    if (DATA[name]) return Promise.resolve(DATA[name]);
-    return DATA.loading[name] ||= fetch(`data/audit/${name === 'main' ? 'parking' : 'parking-moto'}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(j => { DATA[name] = { ...j, items: j.items.map(f => unpack(f, j.refs)) }; return DATA[name]; });
+  const load = (m, part) => {
+    const key = m + ':' + part; if (DATA[key]) return Promise.resolve(DATA[key]);
+    return LOADING[key] ||= fetch(`data/audit/${MODES[m].files[part]}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(j => { DATA[key] = { ...j, items: j.items.map(f => unpack(f, j.refs)) }; return DATA[key]; });
   };
-
-  const meta = () => DATA.main;
+  const main = () => DATA[mode + ':main'];
+  const extraOn = () => C.files.extra && S.cats[C.extraCat];
+  const pool = () => [...(main() ? main().items : []), ...(extraOn() && DATA[mode + ':extra'] ? DATA[mode + ':extra'].items : [])];
   function filtered() {
-    const all = [...(DATA.main ? DATA.main.items : []), ...(S.cats[1] && DATA.moto ? DATA.moto.items : [])];
-    return all.filter(f => f.check === S.check && S.tiers[f.tier] && S.cats[f.cat] &&
+    if (S.check === 'F1') return [];
+    return pool().filter(f => f.check === S.check && S.tiers[f.tier] && S.cats[f.cat] &&
       (S.status === 'all' || (S.status === 'open' ? !marks[f.id] : marks[f.id] === S.status)));
   }
   function counts() {
-    const all = [...(DATA.main ? DATA.main.items : []), ...(S.cats[1] && DATA.moto ? DATA.moto.items : [])], n = {};
-    for (const f of all) if (S.tiers[f.tier] && S.cats[f.cat]) n[f.check] = (n[f.check] || 0) + 1;
+    const n = {}; for (const f of pool()) if (S.tiers[f.tier] && S.cats[f.cat]) n[f.check] = (n[f.check] || 0) + 1;
     return n;
   }
   function paintMap() {
     map.getSource('au-bays').setData({ type: 'FeatureCollection', features: LIST.map((f, i) => ({ type: 'Feature', id: i,
-      properties: { i, c: marks[f.id] === 'fp' ? '#8a8f93' : TIERC[f.tier] },
+      properties: { i, c: marks[f.id] === 'fp' ? '#8e8e93' : C.tierc[f.tier] },
       geometry: f.ring.length > 2 ? { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } : { type: 'Point', coordinates: f.ll } })) });
   }
 
@@ -99,19 +112,19 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     }
     return best;
   }
+  const pad = () => innerWidth >= 700 ? { left: panel.offsetWidth + 24, top: 80, right: 70, bottom: 20 } : { left: 10, top: 80, right: 70, bottom: panel.offsetHeight + 24 };
   function select(i, fly = true) {
     S.sel = i; const f = LIST[i];
     if (!f) { map.getSource('au-sel').setData(EMPTY); render(); return; }
-    const feats = [{ type: 'Feature', properties: { k: 'ref', c: f.ref.k === 'hydrant' ? '#d92d20' : f.ref.k === 'stop' ? '#1c7f3c' : '#6b4fbb' }, geometry: { type: 'Point', coordinates: f.ref.ll } }];
+    const feats = [];
+    if (f.ref.k !== 'xw') feats.push({ type: 'Feature', properties: { k: 'ref', c: f.ref.k === 'hydrant' ? '#ff3b30' : f.ref.k === 'stop' ? '#34c759' : '#af52de' }, geometry: { type: 'Point', coordinates: f.ref.ll } });
     if (f.ring.length > 2) feats.push({ type: 'Feature', properties: { k: 'bay' }, geometry: { type: 'Polygon', coordinates: [[...f.ring, f.ring[0]]] } });
-    if (f.check !== 'P4' && f.dist > 0) feats.push({ type: 'Feature', properties: { k: 'link', d: fmtM(f.dist) }, geometry: { type: 'LineString', coordinates: [f.ref.ll, nearest(f)] } });
+    if ((f.check === 'P1' || f.check === 'P2') && f.dist > 0) feats.push({ type: 'Feature', properties: { k: 'link', d: fmtM(f.dist) }, geometry: { type: 'LineString', coordinates: [f.ref.ll, nearest(f)] } });
     map.getSource('au-sel').setData({ type: 'FeatureCollection', features: feats });
     render();
-    // Keep the bay clear of the panel: beside it on a wide screen, above it on a phone
-    const wide = innerWidth >= 700, pad = wide ? { left: panel.offsetWidth + 24, top: 80, right: 70, bottom: 20 } : { left: 10, top: 80, right: 70, bottom: panel.offsetHeight + 24 };
-    if (fly) map.easeTo({ center: f.ll, zoom: Math.max(map.getZoom(), 19.2), padding: pad, duration: 800 });
+    if (fly) map.easeTo({ center: f.ll, zoom: Math.max(map.getZoom(), 19.2), padding: pad(), duration: 800 });
     const ul = panel.querySelector('.alist'), row = panel.querySelector(`li[data-i="${i}"]`), det = panel.querySelector('.adet');
-    if (!wide && det) panel.scrollTop = det.offsetTop - 6;
+    if (innerWidth < 700 && det) panel.scrollTop = det.offsetTop - 6;
     else if (ul && row) { const y = row.offsetTop - ul.offsetTop; if (y < ul.scrollTop || y + row.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = y - ul.clientHeight / 2; }
   }
   function mark(id, v) {
@@ -119,67 +132,135 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     store.set('audit-marks', marks); refreshList(true);
   }
   function csv() {
-    const m = meta(), rows = [['編號', '檢核', '等級', '格位種類', '經度', '緯度', '距離或重疊', '對象', '對象編號或地址', '標記', '街景']];
-    for (const f of LIST) rows.push([f.id, CHECKS[f.check].name, TIER[f.tier], m.cats[f.cat], f.ll[0].toFixed(6), f.ll[1].toFixed(6),
-      CHECKS[f.check].dist(f.dist, f.area), f.ref.label, f.ref.no || f.ref.addr || '', MARKS[marks[f.id]] || '', street(f)]);
+    const m = main(), F = S.check === 'F4';
+    const rows = [F ? ['編號', '檢核', '分級', '種類', '經度', '緯度', '設置日期', '年數', '對象', '標記', '街景']
+                    : ['編號', '檢核', '等級', '格位種類', '經度', '緯度', '距離或重疊', '對象', '對象編號或地址', '標記', '街景']];
+    for (const f of LIST) rows.push(F
+      ? [f.id, CHECKS[f.check].name, C.tiers[f.tier], C.cats[f.cat], f.ll[0].toFixed(6), f.ll[1].toFixed(6), f.ref.date || '', f.tier === 4 ? '' : years(f), f.ref.label, MARKS[marks[f.id]] || '', street(f.ll)]
+      : [f.id, CHECKS[f.check].name, C.tiers[f.tier], m.cats[f.cat], f.ll[0].toFixed(6), f.ll[1].toFixed(6), CHECKS[f.check].dist(f), f.ref.label, f.ref.no || f.ref.addr || '', MARKS[marks[f.id]] || '', street(f.ll)]);
     const text = '﻿' + rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-    a.download = `停車檢核_${S.check}_${m.built.slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    a.download = `${C.csv}_${S.check}_${m.built.slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  const street = f => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${f.ll[1].toFixed(6)},${f.ll[0].toFixed(6)}`;
 
   function refreshList(keepSel = true) {
     const prev = keepSel && S.sel != null ? LIST[S.sel] && LIST[S.sel].id : null;
     LIST = filtered(); S.sel = prev ? (i => i < 0 ? null : i)(LIST.findIndex(f => f.id === prev)) : null;
-    paintMap(); if (S.sel == null) map.getSource('au-sel').setData(EMPTY); render();
+    paintMap(); if (S.sel == null && S.check !== 'F1') map.getSource('au-sel').setData(EMPTY); render();
   }
 
-  function renderFacility() {
-    panel.innerHTML = `<div class="ah"><h2>道路設施管理</h2><span class="n">${FACILITY.length}</span><button class="ib" title="檢核功能開發中" aria-label="說明">${ICON.info}</button></div>
-      <ul class="alist plan">${FACILITY.map(([k, n, d, t]) => `<li title="${esc(d + (t ? '。' + t : ''))}"><b>${k}</b><strong>${esc(n)}</strong><em aria-label="開發中"></em></li>`).join('')}</ul>`;
+  // ---- F1: attributes of what is clicked --------------------------------------------------------------------------
+  const loadIndex = () => INS.idxP ||= fetch('data/taipei-attr/index.json').then(r => r.json()).then(j => { INS.idx = j; INS.keys = new Set(j.keys); INS.kinds = j.kinds; INS.on ||= j.kinds.map(() => true); return j; });
+  function loadTile(k) {
+    if (INS.tiles.has(k)) return INS.tiles.get(k);
+    const p = fetch(`data/taipei-attr/${k}.json`).then(r => r.ok ? r.json() : { s: [], f: [] }).then(t => {
+      const [a, b] = k.split('_').map(Number), x0 = Math.round(a * INS.idx.tile * 1e6), y0 = Math.round(b * INS.idx.tile * 1e6);
+      t.items = t.f.map(([kind, shp, co, vals]) => { const P = []; let x = x0, y = y0;
+        for (let i = 0; i + 1 < co.length; i += 2) { x += co[i]; y += co[i + 1]; P.push([x / 1e6, y / 1e6]); }
+        return { kind, shp, ref: P[0], geo: shp === 0 ? P : P.slice(1), vals }; });
+      return t; });
+    INS.tiles.set(k, p); if (INS.tiles.size > 40) INS.tiles.delete(INS.tiles.keys().next().value);
+    return p;
+  }
+  async function inspect(ll) {
+    await loadIndex(); const T = INS.idx.tile, fx = Math.floor(ll[0] / T), fy = Math.floor(ll[1] / T), keys = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = `${fx + i}_${fy + j}`; if (INS.keys.has(k)) keys.push(k); }
+    const tiles = await Promise.all(keys.map(loadTile));
+    const kx = 111320 * Math.cos(ll[1] * Math.PI / 180), ky = 110574, to = p => [(p[0] - ll[0]) * kx, (p[1] - ll[1]) * ky];
+    let best = null;
+    for (const t of tiles) for (const it of t.items) {
+      if (!INS.on[it.kind]) continue;
+      const id = INS.kinds[it.kind].id, r0 = to(it.ref); if (Math.abs(r0[0]) > 400 || Math.abs(r0[1]) > 400) continue;
+      let d, lim, area = 0;
+      if (it.shp === 0) { d = Math.hypot(...r0); lim = NEAR[id] || 3; }
+      else {
+        const P = it.geo.map(to); let m = Infinity, inside = false;
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+          const a = it.shp === 2 ? P[j] : P[i - 1 < 0 ? 0 : i - 1], b = P[i]; if (it.shp === 1 && i === 0) continue;
+          const dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / ((dx * dx + dy * dy) || 1)));
+          m = Math.min(m, Math.hypot(a[0] + dx * u, a[1] + dy * u));
+          if (it.shp === 2 && (a[1] > 0) !== (b[1] > 0) && 0 < (b[0] - a[0]) * (0 - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+        }
+        if (it.shp === 2) { for (let i = 0, j = P.length - 1; i < P.length; j = i++) area += (P[j][0] + P[i][0]) * (P[j][1] - P[i][1]); area = Math.abs(area / 2); }
+        d = inside ? 0 : m; lim = it.shp === 2 ? .8 : NEAR[id] || 1.5;
+      }
+      if (d > lim) continue;
+      const score = d / lim;                       // inside a polygon scores 0; among those the smallest wins
+      if (!best || score < best.score - 1e-9 || (Math.abs(score - best.score) < 1e-9 && area < best.area)) best = { score, area, it, t };
+    }
+    INS.hit = best && { kind: INS.kinds[best.it.kind], it: best.it, vals: best.it.vals.map(v => v < 0 ? '' : best.t.s[v]) };
+    const feats = [];
+    if (best) { const it = best.it;
+      if (it.shp === 0) feats.push({ type: 'Feature', properties: { k: 'ref', c: '#0a84ff' }, geometry: { type: 'Point', coordinates: it.geo[0] } });
+      else feats.push({ type: 'Feature', properties: { k: 'bay' }, geometry: it.shp === 2 ? { type: 'Polygon', coordinates: [[...it.geo, it.geo[0]]] } : { type: 'LineString', coordinates: it.geo } }); }
+    map.getSource('au-sel').setData({ type: 'FeatureCollection', features: feats });
+    render();
+  }
+  function renderInspector() {
+    const z = map.getZoom() >= INSPECT_Z, h = INS.hit;
+    const kinds = INS.kinds ? `<div class="chips">${INS.kinds.map((k, i) => `<button class="chip" data-kind="${i}" aria-pressed="${INS.on[i]}">${esc(k.name)}</button>`).join('')}</div>` : '';
+    const card = h ? `<section class="adet">
+        <div class="arow"><b>${esc(h.kind.name)}</b><span class="mute"></span><button class="ax" data-close aria-label="關閉">×</button></div>
+        <dl>${h.kind.fields.map((l, i) => h.vals[i] ? `<dt>${esc(l)}</dt><dd>${/^https?:/.test(h.vals[i]) ? `<a href="${esc(h.vals[i])}" target="_blank" rel="noopener">PDF ↗</a>` : esc(h.vals[i])}</dd>` : '').join('')}
+          <dt>位置</dt><dd>${h.it.ref[1].toFixed(6)}, ${h.it.ref[0].toFixed(6)} · <a href="${street(h.it.ref)}" target="_blank" rel="noopener">街景 ↗</a></dd></dl>
+      </section>` : `<div class="ahint">${z ? ICON.tap + '<span>點選地圖上的設施</span>' : ICON.zoom + '<span>放大到街道層級</span>'}</div>`;
+    return `${kinds}${card}`;
   }
 
   function render() {
-    if (S.mode === 'facility') return renderFacility();
-    const m = meta();
-    if (!m) { panel.innerHTML = '<div class="ah"><h2>停車管理</h2><span class="n">…</span></div>'; return; }
-    const n = counts(), f = S.sel != null ? LIST[S.sel] : null, C = CHECKS[S.check];
-    const chk = Object.entries(CHECKS).map(([k, c]) => `<button data-check="${k}" aria-pressed="${k === S.check}" title="${esc(c.name)}">${esc(c.short)}<small>${n[k] || 0}</small></button>`).join('');
+    if (!mode) return;
+    const m = main(), isF1 = S.check === 'F1';
+    const n = counts();
+    const seg = `<div class="seg" role="group" aria-label="檢核項目">${C.checks.map(k => { const c = k === 'F1' ? F1 : CHECKS[k];
+      return `<button data-check="${k}" aria-pressed="${k === S.check}" title="${esc(c.name)}">${esc(c.short)}<small>${k === 'F1' ? (INS.kinds ? INS.kinds.length + ' 類' : '…') : n[k] ?? (m ? 0 : '…')}</small></button>`; }).join('')}</div>`;
+    const head = `<div class="ah"><h2>${C.title}</h2><span class="n">${isF1 ? '' : m ? LIST.length + ' 筆' : '…'}</span><button class="ib" title="${esc((m ? '資料計算於 ' + m.built + '\n' : '') + (isF1 ? '設施屬性取自臺北市政府開放資料原始檔，不含承辦人、陳情人姓名與地址。' : C.note))}" aria-label="說明">${ICON.info}</button></div>`;
+    if (isF1) { panel.innerHTML = head + seg + renderInspector(); return; }
+    if (!m) { panel.innerHTML = head + seg; return; }
+    const f = S.sel != null ? LIST[S.sel] : null, K = CHECKS[S.check];
     const chip = (grp, i, label, on, dot) => `<button class="chip" data-${grp}="${i}" aria-pressed="${on}">${dot ? `<i style="background:${dot}"></i>` : ''}${label}</button>`;
-    const moto = DATA.loading.moto && !DATA.moto;
+    const loadingExtra = C.files.extra && LOADING[mode + ':extra'] && !DATA[mode + ':extra'];
+    const badge = f => `<span class="tier" style="background:${C.tierc[f.tier]}${f.tier === 2 && S.check === 'F4' ? ';color:#1d1d1f' : ''}">${esc(C.tiers[f.tier])}</span>`;
     const detail = f ? `<section class="adet">
-        <div class="arow"><span class="tier t${f.tier}">${TIER[f.tier]}</span><b>${esc(CATS[f.cat])}</b><span class="mute">${esc(C.dist(f.dist, f.area))}</span>
+        <div class="arow">${badge(f)}<b>${esc(C.cats[f.cat])}</b><span class="mute">${esc(K.dist(f))}</span>
           <button class="ax" data-close aria-label="關閉">×</button></div>
         <dl><dt>對象</dt><dd>${esc(f.ref.label)}${f.ref.addr ? ' · ' + esc(f.ref.addr) : ''}</dd>
           ${f.ref.k === 'hydrant' ? `<dt>代碼</dt><dd>${esc(f.ref.id)} · 型態 ${esc(f.ref.form)} · 狀態 ${esc(f.ref.ds)}</dd>` : ''}
-          <dt>依據</dt><dd><abbr title="${esc(C.rule)}">${esc(C.law)}</abbr></dd>
-          <dt>位置</dt><dd>${f.ll[1].toFixed(6)}, ${f.ll[0].toFixed(6)} · <a href="${street(f)}" target="_blank" rel="noopener">街景 ↗</a></dd></dl>
+          ${f.ref.k === 'xw' ? `<dt>設置日期</dt><dd>${esc(f.ref.date || '—')}</dd>` : ''}
+          <dt>依據</dt><dd><abbr title="${esc(K.rule)}">${esc(K.law)}</abbr></dd>
+          <dt>位置</dt><dd>${f.ll[1].toFixed(6)}, ${f.ll[0].toFixed(6)} · <a href="${street(f.ll)}" target="_blank" rel="noopener">街景 ↗</a></dd></dl>
         <div class="amark" role="group" aria-label="標記">${Object.entries(MARKS).map(([k, v]) => `<button data-mark="${k}" aria-pressed="${marks[f.id] === k}">${v}</button>`).join('')}</div>
         <div class="anav"><button data-step="-1" aria-label="上一筆" ${S.sel > 0 ? '' : 'disabled'}>‹</button><span>${S.sel + 1} / ${LIST.length}</span><button data-step="1" aria-label="下一筆" ${S.sel < LIST.length - 1 ? '' : 'disabled'}>›</button></div>
       </section>` : '';
     const rows = LIST.slice(0, S.shown).map((f, i) => `<li data-i="${i}" class="${i === S.sel ? 'cur' : ''}${marks[f.id] ? ' m-' + marks[f.id] : ''}">
-        <i style="background:${TIERC[f.tier]}"></i><span><span><b>${esc(CATS[f.cat])}</b> · ${esc(f.ref.label)}</span><small>${esc(C.dist(f.dist, f.area))}</small></span>${marks[f.id] ? `<em>${MARKS[marks[f.id]]}</em>` : ''}</li>`).join('');
-    panel.innerHTML = `<div class="ah"><h2>停車管理</h2><span class="n">${LIST.length} 筆</span><button class="ib" title="${esc('資料計算於 ' + m.built + '\n' + NOTE)}" aria-label="說明">${ICON.info}</button></div>
-      <div class="seg" role="group" aria-label="檢核項目">${chk}</div>
-      <div class="chips">${chip('tier', 0, '高', S.tiers[0], TIERC[0])}${chip('tier', 1, '中', S.tiers[1], TIERC[1])}${CATS.map((c, i) => chip('cat', i, c + (i === 1 && moto ? '…' : ''), S.cats[i])).join('')}</div>
+        <i style="background:${C.tierc[f.tier]}"></i><span><span><b>${esc(C.cats[f.cat])}</b> · ${esc(f.ref.label)}</span><small>${esc(K.dist(f))}${f.ref.date ? ' · ' + esc(f.ref.date) : ''}</small></span>${marks[f.id] ? `<em>${MARKS[marks[f.id]]}</em>` : ''}</li>`).join('');
+    panel.innerHTML = `${head}${seg}
+      <div class="chips">${C.tiers.map((t, i) => chip('tier', i, t, S.tiers[i], C.tierc[i])).join('')}${C.cats.map((c, i) => chip('cat', i, c + (i === C.extraCat && loadingExtra ? '…' : ''), S.cats[i])).join('')}</div>
       <div class="tools"><select data-status aria-label="標記狀態">${[['all', '全部'], ['open', '未標記'], ...Object.entries(MARKS)].map(([k, v]) => `<option value="${k}" ${k === S.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <span class="sp"></span><button class="csv" data-csv ${LIST.length ? '' : 'disabled'}>${ICON.dl}CSV</button></div>
       ${detail}
       <ul class="alist">${rows || '<li class="empty">—</li>'}${LIST.length > S.shown ? `<li class="more"><button data-more>+300</button></li>` : ''}</ul>`;
   }
 
+  function useCheck(k) {
+    S.check = k; S.shown = 300; S.sel = null;
+    map.getSource('au-sel').setData(EMPTY); INS.hit = null;
+    if (k === 'F1') { LIST = []; paintMap(); render(); loadIndex().then(render).catch(() => toast('設施屬性資料載入失敗')); }
+    else { render(); load(mode, 'main').then(() => refreshList(false)).catch(() => toast('檢核資料載入失敗')); }
+  }
+
   panel.addEventListener('click', e => {
     const t = e.target.closest('button,li[data-i]'); if (!t || t.disabled || t.classList.contains('ib')) return;
+    if (t.dataset.kind != null) { INS.on[+t.dataset.kind] = !INS.on[+t.dataset.kind]; render(); return; }
     if (t.dataset.tier != null || t.dataset.cat != null) {
       if (t.dataset.tier != null) S.tiers[+t.dataset.tier] = !S.tiers[+t.dataset.tier];
       else { const i = +t.dataset.cat; S.cats[i] = !S.cats[i];
-        if (i === 1 && S.cats[1] && !DATA.moto) load('moto').then(() => refreshList()).catch(() => toast('機車格資料載入失敗')); }
+        if (C.files.extra && i === C.extraCat && S.cats[i] && !DATA[mode + ':extra']) { const m0 = mode; load(m0, 'extra').then(() => { if (mode === m0) refreshList(); }).catch(() => toast('資料載入失敗')); } }
       S.shown = 300; refreshList(); return;
     }
-    if (t.dataset.check) { S.check = t.dataset.check; S.shown = 300; refreshList(false); onCheck && onCheck(S.check); }
+    if (t.dataset.check) { useCheck(t.dataset.check); onCheck && onCheck(S.check); }
     else if (t.dataset.mark) { const f = LIST[S.sel]; if (f) mark(f.id, marks[f.id] === t.dataset.mark ? null : t.dataset.mark); }
     else if (t.dataset.step) select(S.sel + +t.dataset.step);
-    else if ('close' in t.dataset) select(null);
+    else if ('close' in t.dataset) { if (S.check === 'F1') { INS.hit = null; map.getSource('au-sel').setData(EMPTY); render(); } else select(null); }
     else if ('csv' in t.dataset) csv();
     else if ('more' in t.dataset) { S.shown += 300; render(); }
     else if (t.dataset.i != null) select(+t.dataset.i);
@@ -187,33 +268,33 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   panel.addEventListener('change', e => {
     const t = e.target;
     if (!('status' in t.dataset)) return;
-    S.status = t.value;
-    S.shown = 300; refreshList();
+    S.status = t.value; S.shown = 300; refreshList();
   });
 
   return {
-    show(mode, check) {
-      S.mode = mode; panel.hidden = false;
-      if (check && CHECKS[check]) S.check = check;
-      showLayers(mode === 'parking');
-      if (mode === 'parking') { render(); load('main').then(() => refreshList()).catch(() => { panel.innerHTML = '<div class="ah"><h2>停車管理</h2><p>檢核資料載入失敗，請重新整理。</p></div>'; }); }
-      else render();
+    show(m, check) {
+      const again = m === mode; mode = m; S = ST[m]; C = MODES[m]; panel.hidden = false; showLayers(true);
+      const k = check && C.checks.includes(check) ? check : S.check;
+      if (!again || k !== S.check || !LIST.length) useCheck(k); else render();
     },
-    hide() { S.mode = null; panel.hidden = true; showLayers(false); },
+    hide() { mode = null; panel.hidden = true; showLayers(false); },
     click(point) {
-      if (S.mode !== 'parking') return false;
+      if (!mode) return false;
+      if (S.check === 'F1') { if (map.getZoom() < INSPECT_Z) return false; const p = map.unproject(point); inspect([p.lng, p.lat]); return true; }
       const hit = map.queryRenderedFeatures([[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]], { layers: ['au-fill', 'au-pt'] });
       if (!hit.length) return false; select(hit[0].properties.i, false); return true;
     },
     // Select one finding by id (switching to its check and widening the filters if needed)
     focus(id) {
-      const all = [...(DATA.main ? DATA.main.items : []), ...(DATA.moto ? DATA.moto.items : [])], f = all.find(x => x.id === id);
+      const f = pool().find(x => x.id === id) || Object.values(DATA).flatMap(d => d.items).find(x => x.id === id);
       if (!f) return false;
       S.check = f.check; S.tiers[f.tier] = true; S.cats[f.cat] = true; S.status = 'all'; refreshList(false);
       const i = LIST.findIndex(x => x.id === id); if (i < 0) return false;
       S.shown = Math.max(S.shown, i + 1); select(i); return true;
     },
-    get check() { return S.check; },
-    get items() { return DATA.main ? DATA.main.items : []; },
+    inspect,
+    get hit() { return INS.hit; },
+    get check() { return S && S.check; },
+    get items() { return main() ? main().items : []; },
   };
 }
