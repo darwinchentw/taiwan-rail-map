@@ -164,7 +164,7 @@
   - **消防栓**：消防栓 5 公尺內的格位。消防栓在格位內，或汽車、裝卸、身障格列為「高」；機車格列為「中」。
   - **公車站**：公車站位 10 公尺內的格位。
   - **標線**：格位畫到斑馬線（高）或標線型人行道（中）上。
-  - **身障比例**：依路段計算身障車位是否達 2%、未滿 50 格至少 1 格（身權法第 56 條），汽車、機車分開算。
+  - **身障比例**：依路段計算身障車位是否達 2%、未滿 50 格至少 1 格（身權法第 56 條），汽車、機車分開算。放大到街道層級時畫出路段內每一格的實際外框，身障格塗滿，選取的路段以藍框標示。
   - **身障尺寸**：非平行的身障汽車位寬 3.3 公尺以上（設置規則第 190 條），身障機車位寬 2.3、長 2 公尺以上（管理辦法第 4 條）。
   - **紅黃線**：格位裡有紅線或黃線穿過。
 
@@ -376,7 +376,7 @@ The switch at the top left has three modes:
   - **消防栓 (hydrant)**: bays within 5 m of a hydrant. A hydrant inside the bay, or a car, loading or disabled bay, is rated high; motorcycle bays are rated mid.
   - **公車站 (bus stop)**: bays within 10 m of a bus stop.
   - **標線 (markings)**: bays painted over a crosswalk (high) or a painted walkway (mid).
-  - **身障比例 (disabled share)**: road sections (路段碼) short of 2 % disabled bays, at least one under 50 bays (身權法 §56), cars and motorcycles counted apart.
+  - **身障比例 (disabled share)**: road sections (路段碼) short of 2 % disabled bays, at least one under 50 bays (身權法 §56), cars and motorcycles counted apart. At street level the map draws each bay of a section as recorded, disabled bays filled, the selected section in blue.
   - **身障尺寸 (disabled size)**: disabled car bays under 3.3 m wide unless parallel (設置規則 §190), motorcycle bays under 2.3 × 2 m (管理辦法 §4).
   - **紅黃線 (red / yellow)**: bays with a red or yellow line through them.
 
