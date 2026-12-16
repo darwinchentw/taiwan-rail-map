@@ -40,7 +40,7 @@ and docs/data/audit/facility-checks.json:
 Every list is a set of leads from the city's data, to be checked on site.
 Also writes the hydrants and bus stops drawn in 3D in the parking mode (furniture.json, models/taipei/{hydrant,bus-stop}.glb).
 """
-import sys, os, json, math, gzip, glob, hashlib, collections, datetime
+import shutil, sys, os, json, math, gzip, glob, hashlib, collections, datetime
 import xml.etree.ElementTree as ET
 from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
@@ -207,7 +207,7 @@ if SRC:
     adiff = lambda a, b: min(abs(a - b) % 180, 180 - abs(a - b) % 180)
 
     # P5, P6 from the parking records
-    groups = collections.defaultdict(lambda: {'n': [0, 0], 'd': [0, 0], 'pts': [], 'road': ''}); PKR = []
+    groups = collections.defaultdict(lambda: {'n': [0, 0], 'd': [0, 0], 'pts': [], 'bays': [], 'road': ''}); PKR = []; P5B = {}
     for s_, r in src_read('park01_*.shp'):
         if len(s_.points) < 4: continue
         g = local_geom(s_).buffer(0)
@@ -228,7 +228,7 @@ if SRC:
         ismoto = (t == '04' or '機' in lab) if dis else (a_ < 2.6 and b_ < 1.25)
         if load: continue
         c = g.centroid; code = str(r['rdcode'] or '').strip(); name = str(r['roadname'] or r['pkroad'] or '').strip()
-        if code or name: PKR.append((code, name, 1 if ismoto else 0, n, dis, (c.x, c.y)))
+        if code or name: PKR.append((code, name, 1 if ismoto else 0, n, dis, (c.x, c.y), ring_of(g, .05)))
         if dis:
             ang = math.degrees(math.atan2(e0[1], e0[0])) % 180
             if ismoto:
@@ -245,10 +245,10 @@ if SRC:
     # A road section (路段碼) is one car park. Bays with no section code are grouped by road name, and a name is split
     # into separate groups wherever its bays are more than 60 m apart, so one name across the city is not one car park.
     byname = collections.defaultdict(list)
-    for code, name, v, n, dis, p in PKR:
+    for code, name, v, n, dis, p, ring in PKR:
         if code: G = groups[code]; G['road'] = G['road'] or name
-        else: byname[name].append((v, n, dis, p)); continue
-        G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append(p)
+        else: byname[name].append((v, n, dis, p, ring)); continue
+        G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append(p); G['bays'].append((v, dis, p, ring))
     for name, L in byname.items():
         P = [Point(*q[3]) for q in L]; TT = STRtree(P); comp = [-1] * len(L); k = 0
         for i in range(len(L)):
@@ -259,8 +259,9 @@ if SRC:
                 for b in TT.query(P[a].buffer(60)):
                     if comp[b] < 0 and P[a].distance(P[b]) <= 60: comp[b] = k; stack.append(b)
             k += 1
-        for (v, n, dis, p), c_ in zip(L, comp):
+        for (v, n, dis, p, ring), c_ in zip(L, comp):
             G = groups[f'{name}#{c_ + 1}' if k > 1 else name]; G['road'] = name; G['n'][v] += n; G['d'][v] += n if dis else 0; G['pts'].append(p)
+            G['bays'].append((v, dis, p, ring))
     for key, G in groups.items():
         for v in (0, 1):
             n, d = G['n'][v], G['d'][v]
@@ -268,13 +269,17 @@ if SRC:
             need = 1 if n < 50 else math.ceil(n * .02)
             if d >= need: continue
             tier = 0 if n >= 50 else 1
-            band = unary_union([Point(*q).buffer(5, 4) for q in G['pts']]).simplify(1.5)
-            parts = [q for q in getattr(band, 'geoms', [band]) if q.area > 1]
-            c = max(parts, key=lambda q: q.area).representative_point()
-            rings = [list(q.exterior.coords)[:-1] for q in parts]
+            # The section is drawn as its own bays (true outlines, from map tiles at street level); the finding itself is
+            # one point, on the bay nearest the middle of the section
+            B = [b for b in G['bays'] if b[0] == v]
+            mx, my = sum(b[2][0] for b in B) / len(B), sum(b[2][1] for b in B) / len(B)
+            c = Point(min((b[2] for b in B), key=lambda q: (q[0] - mx) ** 2 + (q[1] - my) ** 2))
+            xs = [x for b in B for x, _ in b[3]]; ys = [y for b in B for _, y in b[3]]
+            bb = [round(q * 1e6) for q in (*back(min(xs), min(ys)), *back(max(xs), max(ys)))]
             label = (G['road'] or '路段') + ('' if key == G['road'] else ' ' + key.split('#')[0] if '#' not in key else ' 第 ' + key.split('#')[1] + ' 段')
-            FAC.append(('parking', item('P5', tier, v, (c.x, c.y), rings, n,
-                       {'k': 'seg', 'll': back(c.x, c.y), 'label': label, 'n': n, 'dis': d, 'need': need}, key=f'{key}|{v}')))
+            it = item('P5', tier, v, (c.x, c.y), [], n,
+                      {'k': 'seg', 'll': back(c.x, c.y), 'label': label, 'n': n, 'dis': d, 'need': need, 'bb': bb}, key=f'{key}|{v}')
+            FAC.append(('parking', it)); P5B[it[0]] = B
 
     # P7: bays (as drawn) crossed by red / yellow lines
     LN = []
@@ -372,6 +377,25 @@ if FCH:
     for f in FCH: f[8] = remap[f[8]]
     json.dump({'built': meta['built'], 'cats': {'F2': ['快速', '主次要', '其他'], 'F3': ['路寬≤12', '路寬>12'], 'F5': ['型態1', '型態2', '其他']},
                'refs': [REFS[i] for i in used], 'items': FCH}, open(os.path.join(OUT, 'facility-checks.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+# The bays of each P5 section, per 0.01° tile (as docs/data/taipei-attr): {g: [finding ids], b: [[g index, disabled,
+# first point from the tile's south-west corner then deltas, 1e-6°]]}; read by the map at street level only
+if P5B:
+    PT = 0.01; tiles = collections.defaultdict(lambda: {'g': [], 'gi': {}, 'b': []})
+    for sid, B in P5B.items():
+        for v, dis, p, ring in B:
+            lo, la = back(*p); a, b_ = math.floor(lo / PT), math.floor(la / PT); T = tiles[f'{a}_{b_}']
+            gi = T['gi'].setdefault(sid, len(T['g']));
+            if gi == len(T['g']): T['g'].append(sid)
+            px, py = round(a * PT * 1e6), round(b_ * PT * 1e6); co = []
+            for x, y in ring:
+                X, Y = (round(q * 1e6) for q in back(x, y)); co += [X - px, Y - py]; px, py = X, Y
+            T['b'].append([gi, 1 if dis else 0, *co])
+    D5 = os.path.join(OUT, 'p5'); shutil.rmtree(D5, ignore_errors=True); os.makedirs(D5)
+    for k, T in tiles.items():
+        json.dump({'g': T['g'], 'b': T['b']}, open(os.path.join(D5, k + '.json'), 'w'), separators=(',', ':'))
+    json.dump({'tile': PT, 'keys': sorted(tiles)}, open(os.path.join(D5, 'index.json'), 'w'), separators=(',', ':'))
+    print(f"P5 bays: {sum(len(T['b']) for T in tiles.values())} in {len(tiles)} tiles, "
+          f"{sum(os.path.getsize(os.path.join(D5, k + '.json')) for k in tiles) / 1e6:.1f} MB")
 # Hydrants and bus stops for the 3D layer of the parking mode
 BEAR = {'N': 0, 'NE': 45, 'E': 90, 'SE': 135, 'S': 180, 'SW': 225, 'W': 270, 'NW': 315}
 json.dump({'hy': [[round(h['ll'][0] * 1e6), round(h['ll'][1] * 1e6), h['no']] for h in HY],

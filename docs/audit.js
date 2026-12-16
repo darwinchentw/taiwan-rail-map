@@ -72,7 +72,7 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   map.addSource('au-sel', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'au-fill', type: 'fill', source: 'au-bays', minzoom: 15, ...slot, paint: { 'fill-color': ['get', 'c'], 'fill-opacity': .45 } });
   map.addLayer({ id: 'au-edge', type: 'line', source: 'au-bays', minzoom: 15, ...slot, paint: { 'line-color': ['get', 'c'], 'line-width': 1.5 } });
-  map.addLayer({ id: 'au-pt', type: 'circle', source: 'au-bays', maxzoom: 16.5, ...slot, filter: ['in', ['geometry-type'], ['literal', ['Polygon', 'MultiPolygon']]],
+  map.addLayer({ id: 'au-pt', type: 'circle', source: 'au-bays', maxzoom: 16.5, ...slot, filter: ['in', ['geometry-type'], ['literal', ['Point', 'Polygon', 'MultiPolygon']]],
     paint: { 'circle-color': ['get', 'c'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 5], 'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 11, .5, 16, 1.5],
       'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16.5, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16.5, 0] } });
   map.addLayer({ id: 'au-sel-bay', type: 'line', source: 'au-sel', filter: ['==', ['get', 'k'], 'bay'], ...slot, paint: { 'line-color': '#0a84ff', 'line-width': 4 } });
@@ -82,6 +82,12 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   if (map.getStyle().glyphs) map.addLayer({ id: 'au-sel-lbl', type: 'symbol', source: 'au-sel', filter: ['==', ['get', 'k'], 'link'], ...slot,
     layout: { 'symbol-placement': 'line-center', 'text-field': ['get', 'd'], 'text-size': 13, 'text-offset': [0, -.9], 'text-allow-overlap': true },
     paint: { 'text-color': '#0a84ff', 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+  // P5: a section's own bays at street level, from bay tiles: every bay outlined in the finding's colour, the disabled
+  // ones filled, the selected section's bays in blue
+  map.addSource('au-p5', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'au-p5-fill', type: 'fill', source: 'au-p5', minzoom: 16, filter: ['==', ['get', 'dis'], 1], ...slot, paint: { 'fill-color': ['get', 'c'], 'fill-opacity': .85 } });
+  map.addLayer({ id: 'au-p5-line', type: 'line', source: 'au-p5', minzoom: 16, ...slot, paint: { 'line-color': ['get', 'c'], 'line-width': ['interpolate', ['linear'], ['zoom'], 16, .8, 19, 1.6] } });
+  map.addLayer({ id: 'au-p5-sel', type: 'line', source: 'au-p5', minzoom: 16, filter: ['==', ['get', 'g'], ''], ...slot, paint: { 'line-color': '#0a84ff', 'line-width': ['interpolate', ['linear'], ['zoom'], 16, 1.5, 19, 3] } });
   // Management modes: every hydrant and bus stop as a 3D model at street level (zoom 16 and up, as the road marks'
   // lamps and signals), at true size and with no marker dots. Mapbox only: the MapLibre fallback has no model layers.
   map.addSource('au-furn', { type: 'geojson', data: EMPTY });
@@ -102,14 +108,15 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
       .catch(e => { furnP = null; console.warn('furniture', e); });
   };
   furniture(false);
-  const IDS = ['au-fill', 'au-edge', 'au-pt', 'au-sel-bay', 'au-sel-link', 'au-sel-ref', 'au-sel-lbl'];
+  const IDS = ['au-fill', 'au-edge', 'au-pt', 'au-sel-bay', 'au-sel-link', 'au-sel-ref', 'au-sel-lbl', 'au-p5-fill', 'au-p5-line', 'au-p5-sel'];
   const showLayers = on => { for (const id of IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
   showLayers(false);
-  for (const id of ['au-fill', 'au-pt']) {
+  for (const id of ['au-fill', 'au-pt', 'au-p5-line', 'au-p5-fill']) {
     map.on('mouseenter', id, () => { if (mode && S.check !== 'F1') map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
   }
   map.on('zoomend', () => { if (mode === 'facility' && S.check === 'F1') render(); });
+  map.on('moveend', () => { if (mode && S.check === 'P5') paintBays(); });
 
   // One finding: [id, check, tier, kind, lon, lat, outline deltas, distance cm (F4: age days), ref index, overlap dm2]
   const unpack = (f, refs) => {
@@ -148,6 +155,38 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     map.getSource('au-bays').setData({ type: 'FeatureCollection', features: LIST.map((f, i) => ({ type: 'Feature', id: i,
       properties: { i, c: marks[f.id] === 'fp' ? '#8e8e93' : tiercOf(f.check)[f.tier] },
       geometry: shapeOf(f) })) });
+    paintBays();
+  }
+
+  const P5 = { idxP: null, keys: null, tile: .01, tiles: new Map(), seq: 0 };
+  function bayTile(k) {
+    if (P5.tiles.has(k)) return P5.tiles.get(k);
+    const p = fetch(`data/audit/p5/${k}.json`).then(r => r.ok ? r.json() : { g: [], b: [] }).then(t => {
+      const [a, b] = k.split('_').map(Number), x0 = Math.round(a * P5.tile * 1e6), y0 = Math.round(b * P5.tile * 1e6);
+      return t.b.map(([gi, dis, ...co]) => { const R = []; let x = x0, y = y0;
+        for (let i = 0; i + 1 < co.length; i += 2) { x += co[i]; y += co[i + 1]; R.push([x / 1e6, y / 1e6]); }
+        R.push(R[0]); return { g: t.g[gi], dis, R }; }); }).catch(() => []);
+    P5.tiles.set(k, p); if (P5.tiles.size > 48) P5.tiles.delete(P5.tiles.keys().next().value);
+    return p;
+  }
+  // The bays of the listed sections in view (street level only), plus all of the selected one's
+  async function paintBays() {
+    const src = map.getSource('au-p5'), seq = ++P5.seq; if (!src) return;   // only the latest call paints
+    if (!mode || S.check !== 'P5') { src.setData(EMPTY); return; }
+    P5.idxP ||= fetch('data/audit/p5/index.json').then(r => r.json()).then(j => { P5.tile = j.tile; P5.keys = new Set(j.keys); }).catch(() => { P5.keys = new Set(); });
+    await P5.idxP; if (seq !== P5.seq) return;
+    const sel = S.sel != null && LIST[S.sel], T = P5.tile, keys = new Set();
+    const add = (w, s_, e, n) => { for (let a = Math.floor(w / T); a <= Math.floor(e / T); a++) for (let b = Math.floor(s_ / T); b <= Math.floor(n / T); b++) if (P5.keys.has(a + '_' + b)) keys.add(a + '_' + b); };
+    if (map.getZoom() >= 15.5) { const B = map.getBounds(); add(B.getWest(), B.getSouth(), B.getEast(), B.getNorth()); }
+    if (sel && sel.ref.bb) { const q = sel.ref.bb.map(v => v / 1e6); add(...q); }
+    if (keys.size > 30) { src.setData(EMPTY); return; }        // never more than a street view's worth
+    const at = new Map(LIST.map((f, i) => [f.id, i])), check = S.check, tiles = await Promise.all([...keys].map(bayTile));
+    if (seq !== P5.seq || !mode || S.check !== check) return;
+    const feats = [];
+    for (const L of tiles) for (const b of L) { const i = at.get(b.g); if (i == null) continue; const f = LIST[i];
+      feats.push({ type: 'Feature', properties: { i, g: b.g, dis: b.dis, c: marks[f.id] === 'fp' ? '#8e8e93' : tiercOf('P5')[f.tier] }, geometry: { type: 'Polygon', coordinates: [b.R] } }); }
+    src.setData({ type: 'FeatureCollection', features: feats });
+    map.setFilter('au-p5-sel', ['==', ['get', 'g'], sel ? sel.id : '']);
   }
 
   // The nearest point of the bay's outline to the hydrant / stop, for the measured line
@@ -164,14 +203,16 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
   const pad = () => innerWidth >= 700 ? { left: panel.offsetWidth + 24, top: 80, right: 70, bottom: 20 } : { left: 10, top: 80, right: 70, bottom: panel.offsetHeight + 24 };
   function select(i, fly = true) {
     S.sel = i; const f = LIST[i];
-    if (!f) { map.getSource('au-sel').setData(EMPTY); render(); return; }
+    if (!f) { map.getSource('au-sel').setData(EMPTY); render(); if (S.check === 'P5') paintBays(); return; }
     const feats = [];
     if (!['xw', 'seg', 'lane', 'walk', 'bay'].includes(f.ref.k)) feats.push({ type: 'Feature', properties: { k: 'ref', c: f.ref.k === 'hydrant' ? '#ff3b30' : f.ref.k === 'stop' ? '#34c759' : '#af52de' }, geometry: { type: 'Point', coordinates: f.ref.ll } });
     if (f.rings || f.ring.length > 2) feats.push({ type: 'Feature', properties: { k: 'bay' }, geometry: shapeOf(f) });
     if ((f.check === 'P1' || f.check === 'P2') && f.dist > 0) feats.push({ type: 'Feature', properties: { k: 'link', d: fmtM(f.dist) }, geometry: { type: 'LineString', coordinates: [f.ref.ll, nearest(f)] } });
     map.getSource('au-sel').setData({ type: 'FeatureCollection', features: feats });
-    render();
-    if (fly) map.easeTo({ center: f.ll, zoom: Math.max(map.getZoom(), 19.2), padding: pad(), duration: 800 });
+    render(); if (f.check === 'P5') paintBays();
+    if (fly && f.ref.bb) { const q = f.ref.bb.map(v => v / 1e6), cam = map.cameraForBounds([[q[0], q[1]], [q[2], q[3]]], { padding: pad(), maxZoom: 18.5 });
+      map.easeTo({ center: cam ? cam.center : f.ll, zoom: Math.max(16.3, cam ? cam.zoom : 17), bearing: map.getBearing(), pitch: map.getPitch(), padding: pad(), duration: 800 }); }
+    else if (fly) map.easeTo({ center: f.ll, zoom: Math.max(map.getZoom(), 19.2), padding: pad(), duration: 800 });
     const ul = panel.querySelector('.alist'), row = panel.querySelector(`li[data-i="${i}"]`), det = panel.querySelector('.adet');
     if (innerWidth < 700 && det) panel.scrollTop = det.offsetTop - 6;
     else if (ul && row) { const y = row.offsetTop - ul.offsetTop; if (y < ul.scrollTop || y + row.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = y - ul.clientHeight / 2; }
@@ -332,14 +373,14 @@ export function attachAudit({ map, panel, isMapbox, toast, onCheck }) {
     // findings are dropped (a later visit reads them again from the browser's cache).
     hide() {
       mode = null; panel.hidden = true; panel.innerHTML = ''; showLayers(false); furniture(false);
-      LIST = []; INS.hit = null; INS.tiles.clear(); furnP = null;
+      LIST = []; INS.hit = null; INS.tiles.clear(); P5.tiles.clear(); furnP = null;
       for (const k in DATA) delete DATA[k]; for (const k in LOADING) delete LOADING[k];
-      for (const id of ['au-bays', 'au-sel', 'au-furn']) if (map.getSource(id)) map.getSource(id).setData(EMPTY);
+      for (const id of ['au-bays', 'au-sel', 'au-furn', 'au-p5']) if (map.getSource(id)) map.getSource(id).setData(EMPTY);
     },
     click(point) {
       if (!mode) return false;
       if (S.check === 'F1') { if (map.getZoom() < INSPECT_Z) return false; const p = map.unproject(point); inspect([p.lng, p.lat]); return true; }
-      const hit = map.queryRenderedFeatures([[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]], { layers: ['au-fill', 'au-pt'] });
+      const hit = map.queryRenderedFeatures([[point.x - 6, point.y - 6], [point.x + 6, point.y + 6]], { layers: ['au-fill', 'au-pt', 'au-p5-fill', 'au-p5-line'].filter(id => map.getLayer(id)) });
       if (!hit.length) return false; select(hit[0].properties.i, false); return true;
     },
     // Select one finding by id (switching to its check and widening the filters if needed)
