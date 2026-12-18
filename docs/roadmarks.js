@@ -24,6 +24,7 @@ export const RULE = {
   zebra: { len: 4, line: .1, w: .4, gap: .4 }, // 第186條 斑馬紋：兩平行線間距3至8公尺、線寬10公分，斜紋40公分、間隔40公分、45度
   curb: .10, curbIn: .30,                             // 第168、169條 禁止停車線（黃）、禁止臨時停車線（紅）：線寬10公分，距路面邊緣30公分
   noChange: 30,
+  busDiamond: { len: 2.5, w: 1, every: 45 },        // 第174條 車種專用車道標線：菱形對角線縱向250、橫向100公分，每隔30至60公尺一組
   arrow: { len: 5, w: .2, head: 1.2, headW: .75, r: .8, tip: 4, again: 30 }, // 第188條 指向線
   bay: .10, bayIn: .25,                  // 第191條 停車位標線：白色（卸貨、計程車黃色），線寬10公分；靠路面邊緣
   kerbOut: .45                           // 標誌、燈桿、號誌桿立於路面邊緣外約45公分
@@ -112,7 +113,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     const pts = b.co.map(T.to); if (!pts.some(([x, y]) => Math.hypot(x, y) < radius + 60)) continue; const g = path(pts); if (!g || g.len < 6) continue;
     const cls = TCLS[b.cls] || 'tertiary';
     const r = { ...g, key: 'tl' + b.co[0], cls, gr: group(cls), one: b.one, lv: 0, w: b.w, c0: 0, city: true, paint: true,
-      tp: { lf: b.lf, lb: b.one ? 0 : b.lb, tf: b.tf, tb: b.one ? null : b.tb, nopass: false } };
+      tp: { lf: b.lf, lb: b.one ? 0 : b.lb, tf: b.tf, tb: b.one ? null : b.tb, nopass: false }, bus: b.bus || 0 };
     R.push(r); TL.push(r); segsOf(tGrid, r, r); }
   // Is this point (heading dx, dy) on one of those blocks' roads, or within m metres past its sides or ends?
   const covered = (x, y, dx, dy, m = 1.5) => { for (const S of tGrid.near(x, y, 20 + m)) { if (Math.abs(S.dx * dx + S.dy * dy) < .8) continue; if (project(S, x, y).d < S.r.w / 2 + m) return true; } return false; };
@@ -292,12 +293,28 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       const a = Math.max(s0, run.a), b = Math.min(s1, run.b); if (b > a && inner > 0) { iv.push([a, b]); dep.push(inner); } }
     if (!iv.length) return null;
     dep.sort((p, q) => p - q); return dep[dep.length >> 1]; };
+  // 公車專用道 (part l's bus flags): a 3.5 m bus lane next to the middle (內側) or at the kerb (外側), on a one-way road its
+  // left or right side. The general lanes share what is left, as many of OpenStreetMap's as fit at the 市區道路及附屬工程
+  // 設計規範 minimum width. bus lists each bus lane: from a to b across, sep the side met by the general lanes, d its way.
+  const MINW = { motorway: 3.25, trunk: 3, primary: 3, secondary: 3 }, BW = 3.5;
+  const busLayout = (r, known, lf, lb, A0, A1) => { const W = A0 + A1, minW = MINW[r.cls] || 2.8, outer = r.bus & 16;
+    if (!lb) { let n = lf; while (n > 1 && (W - BW) / n < minW) n--; const L = Math.min(3.5, Math.max(1, (W - BW) / n));
+      const lo = outer ? -A1 + BW : A0 - BW - n * L, hi = lo + n * L;
+      return { known, lf: n, lb: 0, lo, hi, L, yc: hi, fLo: lo, fHi: hi, bLo: hi, bus: [outer ? { a: -A1, b: -A1 + BW, sep: -A1 + BW, d: 1 } : { a: hi, b: hi + BW, sep: hi, d: 1 }] }; }
+    const fB = r.bus & 128 ? 0 : BW, bB = r.bus & 64 ? 0 : BW, G = W - fB - bB; let nf = lf, nb = lb;
+    while (nf + nb > 2 && G / (nf + nb) < minW) { if (nf >= nb) nf--; else nb--; }
+    const L = Math.min(3.5, Math.max(1, G / (nf + nb))), used = fB + bB + (nf + nb) * L, s0 = (A0 - A1) / 2 - used / 2, bus = [];
+    let fLo, fHi, yc, bLo;
+    if (outer) { fLo = s0 + fB; fHi = fLo + nf * L; yc = fHi; bLo = yc; if (fB) bus.push({ a: s0, b: fLo, sep: fLo, d: 1 }); if (bB) bus.push({ a: bLo + nb * L, b: bLo + nb * L + bB, sep: bLo + nb * L, d: -1 }); }
+    else { fLo = s0; fHi = s0 + nf * L; yc = fHi + fB; bLo = yc + bB; if (fB) bus.push({ a: fHi, b: yc, sep: fHi, d: 1 }); if (bB) bus.push({ a: yc, b: bLo, sep: bLo, d: -1 }); }
+    return { known, lf: nf, lb: nb, lo: s0, hi: s0 + used, L, yc, fLo, fHi, bLo, bus, busIn: !outer }; };
   for (const r of R) { const full = Math.max(1, r.w - 2 * (RULE.edge + .1)); r.RS = r.paint ? runsOf(r) : [];
     r.LY = r.RS.map(run => { const known = run.l, { lf, lb } = known || { lf: 1, lb: r.one ? 0 : 1 }, n = lf + lb;
       let A0 = Math.min(full / 2, bayEdge(r, run, 0) ?? full / 2), A1 = Math.min(full / 2, bayEdge(r, run, 1) ?? full / 2);
       if (A0 + A1 < n * 2.5) A0 = A1 = full / 2;       // the bays can't really leave less than 2.5 m a lane: they belong elsewhere
+      if (r.bus && known) return busLayout(r, known, lf, lb, A0, A1);
       const U = r.city ? Math.min(A0 + A1, n * 3.5) : full, mid = r.city ? (A0 - A1) / 2 : 0, lo = mid - U / 2, L = U / n;
-      return { known, lf, lb, lo, hi: mid + U / 2, L, yc: lo + lf * L }; }); }
+      return { known, lf, lb, lo, hi: mid + U / 2, L, yc: lo + lf * L, fLo: lo, fHi: lo + lf * L, bLo: lo + lf * L, bus: [] }; }); }
   // Roads that run on into each other: this one's end meets the other's start (same way round) or its end (drawn backwards)
   for (const r of R) { if (!r.paint) continue;
     for (const [end, key] of [[true, 'next'], [false, 'prev']]) { const c = at(r, end ? r.len : 0), dx = end ? c.dx : -c.dx, dy = end ? c.dy : -c.dy; let best = null;
@@ -445,30 +462,37 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           if (nv != null && s > run.b - TAPER) v = cur + (nv - cur) * ease((s - run.b + TAPER) / (2 * TAPER)); return v; }; };
       const at0 = (o, run) => typeof o === 'function' ? o((run.a + run.b) / 2) : o;
       for (let ri = 0; ri < RS.length; ri++) { const run = RS[ri]; if (run.cov) continue;
-        const { known, lf, lb, lo, hi, L, yc } = LY[ri], { tf, tb, nopass } = known || {}, yF = yc, yB = yc;
+        const { known, lf, lb, lo, hi, L, yc, fLo, fHi, bLo, bus, busIn } = LY[ri], { tf, tb, nopass } = known || {}, yF = yc, yB = yc;
         const base = cut([[run.a, run.b]], cross).filter(([a, b]) => b - a > 10 || b - a > (run.b - run.a) * .9);
         // 路面邊線
         if (!r.city) { const eb = cut([[run.a, run.b]], r.zones.map(([a, b]) => [a, b])); solid('e', cut(eb, kb[1]), lo - RULE.edge / 2); solid('e', cut(eb, kb[0]), hi + RULE.edge / 2); }
         // 行車分向線／分向限制線
         if (lb && known) { const g = (RULE.line + RULE.dbl) / 2, ym = moving(ri, l => l.yc);
           const off = d2 => typeof ym === 'function' ? s => ym(s) + d2 : ym + d2;
-          if (lf >= 2 || lb >= 2 || nopass) { solid('y', bayCut(base, yc - g), off(-g)); solid('y', bayCut(base, yc + g), off(g)); } else dashed('y', bayCut(base, yc), off(0)); }
+          if (lf >= 2 || lb >= 2 || nopass || busIn) { solid('y', bayCut(base, yc - g), off(-g)); solid('y', bayCut(base, yc + g), off(g)); } else dashed('y', bayCut(base, yc), off(0)); }
         for (const d of lb ? [1, -1] : [1]) {
           const m = d > 0 ? lf : lb, turn = d > 0 ? tf : tb, mine = stops.filter(t => t.d === d);
           let RR = cut(base, mine.map(t => d > 0 ? [t.s, Math.max(t.s, t.to)] : [Math.min(t.s, t.to), t.s]));
           const Z = m > 1 ? mine.map(t => d > 0 ? [t.s - RULE.noChange, t.s] : [t.s, t.s + RULE.noChange]) : [];
-          for (let i = 1; i < m; i++) { const o0 = d > 0 ? lo + i * L : yB + i * L;
+          for (let i = 1; i < m; i++) { const o0 = d > 0 ? fLo + i * L : bLo + i * L;
             // the same lane line in the next layout, if it has one, is met with a taper
-            const o = moving(ri, l => (d > 0 ? i < l.lf : i < l.lb) ? (d > 0 ? l.lo + i * l.L : l.yc + i * l.L) : o0), oa = at0(o, run);
+            const o = moving(ri, l => (d > 0 ? i < l.lf : i < l.lb) ? (d > 0 ? l.fLo + i * l.L : l.bLo + i * l.L) : o0), oa = at0(o, run);
             dashed('w', bayCut(cut(RR, Z), oa), o);                                             // 車道線
             const g = (RULE.line + RULE.dbl) / 2; for (const z of Z) { const c = bayCut(clip(RR, z[0], z[1]), oa); solid('w', c, o0 - g); solid('w', c, o0 + g); } } // 禁止變換車道線
+          // 第174條 公車專用車道線: double white line against the general lanes, white diamonds (250 x 100 cm) every 45 m
+          for (const B of bus) { if (B.d !== d) continue; const g = (RULE.line + RULE.dbl) / 2, oc = (B.a + B.b) / 2, D = RULE.busDiamond;
+            solid('w', bayCut(RR, B.sep), B.sep - g); solid('w', bayCut(RR, B.sep), B.sep + g);
+            for (const [a, b] of bayCut(RR, oc)) for (let s = a + 12; s + D.len / 2 < b - 6; s += D.every) {
+              const h = D.len / 2, w = D.w / 2, k = w / h;
+              long('w', s - h, s, x => oc + (x - s + h) * k); long('w', s, s + h, x => oc + w - (x - s) * k);
+              long('w', s - h, s, x => oc - (x - s + h) * k); long('w', s, s + h, x => oc - w + (x - s) * k); } }
           for (const t of mine) { if (t.s < run.a || t.s > run.b) continue;
             const [a, b] = d > 0 ? [t.s - RULE.stop, t.s] : [t.s, t.s + RULE.stop], e0 = r.city ? -full / 2 : lo, e1 = r.city ? full / 2 : hi, [o0, o1] = !lb ? [e0, e1] : d > 0 ? [e0, yF - .2] : [yB + .2, e1], k = Math.max(1, Math.round((o1 - o0) / 1.2)), n0 = PO.length;
             for (let i = 0; i < k; i++) box(a, b, o0 + (o1 - o0) * i / k, o0 + (o1 - o0) * (i + 1) / k);   // 停止線
             if (PO.length > n0) nStop++;
             const sp = turn ? turn.split('|') : null; if (!sp || sp.length !== m) continue;
             sp.forEach((v, j) => { const K = new Set(v.split(';').map(x => TURNK[x]).filter(Boolean)); if (!K.size) return; // 指向線
-              const o = !lb ? hi - (j + .5) * L : d > 0 ? yF - (j + .5) * L : yB + (j + .5) * L, A = RULE.arrow, q = Math.min(1, L / 2.6);
+              const o = d > 0 ? fHi - (j + .5) * L : bLo + (j + .5) * L, A = RULE.arrow, q = Math.min(1, L / 2.6);
               for (const back of [A.tip, A.tip + A.again]) { const tip = t.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
                 if (cross.some(([x, y]) => Math.max(x, Math.min(tip, tail)) < Math.min(y, Math.max(tip, tail))) || inBay(o, tip, tail) || !keep((tip + tail) / 2, o)) continue;
                 for (const Q of arrow(K)) poly(Q.map(([u, w]) => pos(tail + d * u, o + d * w * q))); nArrow++; } }); }
@@ -575,7 +599,7 @@ export function arrow(kinds) {
 export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, y = 0, i0 = 0) => { const o = []; for (let i = i0; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; o.push([x / K, y / K]); } return o; };
     // chained items: each one's position is a delta from the previous one's, starting at the tile's corner
     const [tx, ty] = key.split('_').map(Number), chain = (A, n, f) => { let x = Math.round(tx * idx.tile * K), y = Math.round(ty * idx.tile * K); return (A || []).map(it => { x += it[n]; y += it[n + 1]; return f(it, [x / K, y / K], x, y); }); };
-    return { s: (t.s || []).map(p => p.map(e => pts(e))), l: (t.l || []).map(([cls, f, lf, lb, w, tf, tb, e]) => ({ cls, one: !!(f & 1), lf, lb, w: w / 100, tf: tf || null, tb: tb || null, co: pts(e) })), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
+    return { s: (t.s || []).map(p => p.map(e => pts(e))), l: (t.l || []).map(([cls, f, lf, lb, w, tf, tb, e]) => ({ cls, one: !!(f & 1), bus: f & 216, lf, lb, w: w / 100, tf: tf || null, tb: tb || null, co: pts(e) })), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
       p: chain(t.p, 1, (it, ll, x, y) => it[0] < 10 ? { c: it[0], ll, ang: it[3] / 10, a: it[4] / 100, b: it[5] / 100 } : { c: it[0] - 10, ring: pts(it, x, y, 3) }),
       L: chain(t.L, 2, (it, ll) => ({ k: it[0], h: it[1] / 10, ll })), g: chain(t.g, 0, (it, ll) => ll), n: chain(t.n, 1, (it, ll) => ({ m: (idx.signs || [])[it[0]], ll })).filter(n => n.m) };
 }
