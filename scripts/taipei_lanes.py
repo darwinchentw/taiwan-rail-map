@@ -226,7 +226,8 @@ def all_lanes(blocks, tree, segs):
     """(block, record, kind, centre line, lane layout) for every block. The two halves of a split carriageway are tried
     as one road first, at their combined width: a two-way OpenStreetMap way along them then gives one centre line where
     they meet, and a one-way way (杭州南路一段: 6 lanes over two 8 m halves) its lanes across the whole width, instead
-    of the whole road drawn on each half. Halves that don't match as one stay on their own."""
+    of the whole road drawn on each half. Halves that OpenStreetMap maps as two carriageways, or that don't match as
+    one, stay on their own."""
     done = set()
     for i, j in pairs(blocks):
         (gi, xi), (gj, xj) = blocks[i], blocks[j]
@@ -236,7 +237,9 @@ def all_lanes(blocks, tree, segs):
         if g.geom_type != 'Polygon': continue
         x = dict(xi, WIDTH=(xi['WIDTH'] or 0) + (xj['WIDTH'] or 0), NFCL_CODE=xi['NFCL_CODE'] + '+' + xj['NFCL_CODE'])
         kind, line, m = lanes(g, x, tree, segs)
-        if not m: continue
+        # only where one OpenStreetMap way carries both halves; where OpenStreetMap maps the two carriageways as ways of
+        # their own (南京東路, 忠孝東路: a bus lane runs between them) each half stays the one-way road it is
+        if not m or m.get('divided'): continue
         done |= {i, j}; yield g, x, kind, line, m
     for k, (g, x) in enumerate(blocks):
         if k not in done: yield (g, x) + lanes(g, x, tree, segs)
