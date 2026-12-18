@@ -245,6 +245,51 @@ def all_lanes(blocks, tree, segs):
         if k not in done: yield (g, x) + lanes(g, x, tree, segs)
 
 
+def bus_routes(path):
+    """公車專用道 (臺北市交通管制工程處, KML): one line along the road's middle for each route, with 布設方式 (內側 or
+    外側快車道) and 行駛方向. [(road-name prefixes, outer?, directions, line)], directions a set of 'S', 'N', 'E', 'W'
+    or None for both ways; 全車道 routes are left out (the whole road is the bus lane)."""
+    import re
+    k = open(path, encoding='utf-8').read(); out = []
+    for pm in re.findall(r'<Placemark>(.*?)</Placemark>', k, re.S):
+        f = dict(re.findall(r'<SimpleData name="(.*?)">(.*?)</SimpleData>', pm))
+        lay, way, nm = f.get('布設方式', ''), f.get('行駛方向', ''), f.get('路段', '').replace('延伸段', '')
+        if '外側' not in lay and '內側' not in lay: continue
+        names = [nm.replace('南北路', '南路'), nm.replace('南北路', '北路')] if '南北路' in nm else [nm]
+        dirs = None if '雙向' in way or '、' in way else {c for c, w in (('S', '南'), ('N', '北'), ('E', '東'), ('W', '西')) if w in way}
+        co = [XY(*map(float, c.split(',')[:2])) for c in re.search(r'<coordinates>(.*?)</coordinates>', pm, re.S).group(1).split()]
+        out.append((names, '外側' in lay, dirs or None, LineString(co)))
+    return out
+
+
+def bus_flags(line, x, m, routes):
+    """Flag bits for a block's lane layout from the bus routes along it: 8 a bus lane, 16 at the kerb (else next to the
+    middle; on a one-way road that is its left side, as traffic keeps right), 64 / 128 on a two-way road, only the
+    forward / backward way has one. 0 where no route runs along the block."""
+    road = x.get('ROAD') or ''
+    for names, outer, dirs, R in routes:
+        if not any(road.startswith(n) for n in names): continue
+        ok = True
+        for f in (.15, .5, .85):
+            p = line.interpolate(f, normalized=True); q = line.interpolate(min(1, f + .05), normalized=True)
+            if R.distance(p) > 60: ok = False; break
+            t = R.project(p); a = R.interpolate(max(0, t - 5)); b = R.interpolate(min(R.length, t + 5))
+            u = (q.x - p.x, q.y - p.y); v = (b.x - a.x, b.y - a.y); lu, lv = math.hypot(*u), math.hypot(*v)
+            if not lu or not lv or abs(u[0] * v[0] + u[1] * v[1]) / lu / lv < .9: ok = False; break
+        if not ok: continue
+        p = line.interpolate(.5, normalized=True); q = line.interpolate(.55, normalized=True)
+        tx, ty = q.x - p.x, q.y - p.y
+        head = 'E' if abs(tx) > abs(ty) and tx > 0 else 'W' if abs(tx) > abs(ty) else 'N' if ty > 0 else 'S'
+        back = {'E': 'W', 'W': 'E', 'N': 'S', 'S': 'N'}[head]
+        f = 8 | (16 if outer else 0)
+        if m['one']:
+            if dirs and head not in dirs: continue
+            return f
+        if dirs: f |= 64 if head in dirs else 128 if back in dirs else 0
+        return f if not dirs or f & 192 else 0
+    return 0
+
+
 def read_blocks(src, areas=()):
     r = shapefile.Reader(src, encoding='utf-8'); out = []
     for s, rec in zip(r.shapes(), r.records()):

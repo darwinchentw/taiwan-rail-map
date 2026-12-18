@@ -28,7 +28,9 @@ previous item's, starting at the tile's south-west corner):
   l [[cls, flags, lanes forward, lanes backward, width cm, turn:lanes forward or 0, backward or 0, line]]
                              a block's centre line (delta-coded), forward = the line's direction; cls as in data/roads
                              (0 motorway … 4 tertiary); flags 1 one-way, 2 two carriageways in one block, 4 the lanes are
-                             wider than the block allows (drawn squeezed); only blocks that OpenStreetMap gives lanes for
+                             wider than the block allows (drawn squeezed), 8 a bus lane (公車專用道), 16 at the kerb
+                             rather than next to the middle (the left side of a one-way road), 64 / 128 only the
+                             forward / backward way of a two-way road has one; only blocks that OpenStreetMap gives lanes for
   c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
   p [cat, dx, dy, angle*10, length cm, width cm]   chained bay centres; angle of the long side, from east, anticlockwise
     [cat + 10, dx, dy, ...]                          a bay that is not a rectangle: its corners, delta-coded on from the centre
@@ -101,11 +103,12 @@ if find('road_pave.shp'):
 if find('road_pave.shp') and os.path.exists(os.path.join(HERE, '..', 'docs', 'data', 'roads', 'index.json')):
     import taipei_lanes as TL
     fresh('l'); blocks = TL.read_blocks(find('road_pave.shp')[0]); tree, segs = TL.index(blocks); cnt = collections.Counter()
+    BUS = TL.bus_routes(find('*公車專用道*.kml')[0]) if find('*公車專用道*.kml') else []           # 臺北市公車專用道
     for g, r, kind, line, m in TL.all_lanes(blocks, tree, segs):
         cnt[kind] += 1
         if not m: continue
         line = line.simplify(.15); p = line.interpolate(.5, normalized=True)
-        flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0)
+        flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0) | TL.bus_flags(line, r, m, BUS)
         tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round(m['w'] * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords)])
     log.append(f"lanes on {cnt['lanes'] + cnt['tight']} of {sum(cnt.values()) - cnt['junction']} blocks ({cnt['tight']} squeezed)")
 
