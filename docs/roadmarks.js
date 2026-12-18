@@ -284,10 +284,20 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       const mid = (out[i].a + out[i].b) / 2; out[i - 1].b = mid; out[i + 1].a = mid; out.splice(i, 1); i--; }
     return out; };
 
-  // Lane layout of every road's runs. On a surveyed road lanes are at most 3.5 m; what is left over stays blank at the sides.
+  // Lane layout of every road's runs. On a surveyed road the kerbside parking bays are taken off the width first: where
+  // a side of the run has any bays, the lanes end at the bays' inner edge (their median, from this road's middle).
+  // The lanes share what is left, at most 3.5 m each; anything beyond that stays blank at the sides.
+  const bayEdge = (r, run, sd) => { if (!r.city || snap) return null; const dir = sd ? -1 : 1, iv = [], dep = [];
+    for (const { Q } of r.bays[sd]) { let s0 = 1e9, s1 = -1e9, inner = 1e9; for (const [s, d] of Q) { s0 = Math.min(s0, s); s1 = Math.max(s1, s); inner = Math.min(inner, dir * (d - (r.c0 || 0))); }
+      const a = Math.max(s0, run.a), b = Math.min(s1, run.b); if (b > a && inner > 0) { iv.push([a, b]); dep.push(inner); } }
+    if (!iv.length) return null;
+    dep.sort((p, q) => p - q); return dep[dep.length >> 1]; };
   for (const r of R) { const full = Math.max(1, r.w - 2 * (RULE.edge + .1)); r.RS = r.paint ? runsOf(r) : [];
-    r.LY = r.RS.map(run => { const known = run.l, { lf, lb } = known || { lf: 1, lb: r.one ? 0 : 1 }, n = lf + lb, U = r.city ? Math.min(full, n * 3.5) : full, lo = -U / 2, L = U / n;
-      return { known, lf, lb, lo, hi: U / 2, L, yc: lo + lf * L }; }); }
+    r.LY = r.RS.map(run => { const known = run.l, { lf, lb } = known || { lf: 1, lb: r.one ? 0 : 1 }, n = lf + lb;
+      let A0 = Math.min(full / 2, bayEdge(r, run, 0) ?? full / 2), A1 = Math.min(full / 2, bayEdge(r, run, 1) ?? full / 2);
+      if (A0 + A1 < n * 2.5) A0 = A1 = full / 2;       // the bays can't really leave less than 2.5 m a lane: they belong elsewhere
+      const U = r.city ? Math.min(A0 + A1, n * 3.5) : full, mid = r.city ? (A0 - A1) / 2 : 0, lo = mid - U / 2, L = U / n;
+      return { known, lf, lb, lo, hi: mid + U / 2, L, yc: lo + lf * L }; }); }
   // Roads that run on into each other: this one's end meets the other's start (same way round) or its end (drawn backwards)
   for (const r of R) { if (!r.paint) continue;
     for (const [end, key] of [[true, 'next'], [false, 'prev']]) { const c = at(r, end ? r.len : 0), dx = end ? c.dx : -c.dx, dy = end ? c.dy : -c.dy; let best = null;
@@ -417,7 +427,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       const cross = [...r.zones.map(([a, b]) => [a, b]), ...r.cw.map(c => [c.s - (c.hb || hb) - .5, c.s + (c.hb || hb) + .5])];
       const RS = r.RS, LY = r.LY, in_ = RULE.edge + .1, full = Math.max(1, r.w - 2 * in_), c0r = r.c0 || 0;
       // Where the layout changes from one run to the next (or from this road to the one it runs on into), lines that carry
-      // on move across over 30 m, 15 m each side of the join
+      // on move across over 30 m, 15 m each side of the join, where it moves by at most 1.5 m
       const TAPER = 15, ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
       const fits = (p, q) => p && q && p.known && q.known && !p.lb === !q.lb;
       // the layout across a join to another road, as an offset in this road's frame
@@ -428,6 +438,8 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         let pv = ri > 0 && RS[ri - 1].b === run.a && fits(LY[ri - 1], LY[ri]) ? val(LY[ri - 1]) : null, nv = ri < RS.length - 1 && RS[ri + 1].a === run.b && fits(LY[ri], LY[ri + 1]) ? val(LY[ri + 1]) : null;
         if (ri === 0 && run.a < .5) { const x = across(r.prev, false); if (x && fits(x.l, LY[ri])) pv = val(x.l) + x.sh; }
         if (ri === RS.length - 1 && run.b > r.len - .5) { const x = across(r.next, true); if (x && fits(LY[ri], x.l)) nv = val(x.l) + x.sh; }
+        // a shift of more than 1.5 m is not one lane line drifting over but another road's layout: no swerve, the line just ends
+        if (pv != null && Math.abs(pv - cur) > 1.5) pv = null; if (nv != null && Math.abs(nv - cur) > 1.5) nv = null;
         if ((pv == null || Math.abs(pv - cur) < .05) && (nv == null || Math.abs(nv - cur) < .05)) return cur;
         return s => { let v = cur; if (pv != null && s < run.a + TAPER) v = pv + (cur - pv) * ease((s - run.a + TAPER) / (2 * TAPER));
           if (nv != null && s > run.b - TAPER) v = cur + (nv - cur) * ease((s - run.b + TAPER) / (2 * TAPER)); return v; }; };
