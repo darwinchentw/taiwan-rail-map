@@ -96,16 +96,17 @@ if find('road_pave.shp'):
             m = p.representative_point(); tile(m.x, m.y)['s'].append([enc(p.exterior.coords[:-1])] + [enc(h.coords[:-1]) for h in p.interiors if Polygon(h).area > 1]); ns += 1
     log.append(f'{ns} road surface blocks')
 
-# Lane layout on each block's own centre line, from OpenStreetMap's lane counts
+# Lane layout on each block's own centre line, from OpenStreetMap's lane counts; the 順 and 逆 halves of a carriageway
+# that the survey split down its middle are matched as one road at their combined width (taipei_lanes.all_lanes)
 if find('road_pave.shp') and os.path.exists(os.path.join(HERE, '..', 'docs', 'data', 'roads', 'index.json')):
     import taipei_lanes as TL
     fresh('l'); blocks = TL.read_blocks(find('road_pave.shp')[0]); tree, segs = TL.index(blocks); cnt = collections.Counter()
-    for g, r in blocks:
-        kind, line, m = TL.lanes(g, r, tree, segs); cnt[kind] += 1
+    for g, r, kind, line, m in TL.all_lanes(blocks, tree, segs):
+        cnt[kind] += 1
         if not m: continue
         line = line.simplify(.15); p = line.interpolate(.5, normalized=True)
         flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0)
-        tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round((r['WIDTH'] or 0) * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords)])
+        tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round(m['w'] * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords)])
     log.append(f"lanes on {cnt['lanes'] + cnt['tight']} of {sum(cnt.values()) - cnt['junction']} blocks ({cnt['tight']} squeezed)")
 
 # Crosswalks. 08/A8 枕木紋 40 cm gaps, 18/B8 枕木紋 80 cm gaps, 09/A9 斑馬紋; 08 and 18 run east-west, A8 and B8 north-south

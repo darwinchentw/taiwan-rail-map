@@ -12,7 +12,9 @@ ending -路口). For every non-junction block:
      every 3 m, each way that runs parallel (within ~25°) and passes inside the block counts once, with its direction
      relative to the line. A two-way way that covers 40 % of the line gives both counts; one-way ways in each direction
      give a one-way road or, when both directions lie inside one block, a divided road drawn as one;
-  3. a match whose lanes cannot fit (more than 1 lane per 2.6 m of WIDTH) is kept but flagged.
+  3. where the survey splits one carriageway into a 順 and a 逆 block side by side, the two are matched as one block
+     first (all_lanes), so a two-way way along them gives one road with its centre line where they meet;
+  4. a match whose lanes cannot fit (more than 1 lane per 2.6 m of WIDTH) is kept but flagged.
 Only the geometry and lane counts come out; nothing from OpenStreetMap is moved onto the block or the other way round.
 """
 import sys, os, json, glob, math, heapq, collections
@@ -180,12 +182,64 @@ def lanes(g, x, tree, segs):
     near = g.buffer(4)                                             # a laned way must run at least 6 m inside or beside it
     if not any(segs[i][0].intersection(near).length > 1 for i in tree.query(near)) or \
        sum(segs[i][0].intersection(near).length for i in tree.query(near)) < 6: return 'none', None, None
-    line = centreline(g, x['WIDTH'])
+    # WIDTH is sometimes far too small for the block's own shape (福國路-07-順 says 3.14 m on a 14 m carriageway, the
+    # width of the lane next to it). The centre line's ends are trimmed by the width, so a wrong one leaves the kerb's
+    # corner on the line: where the block's area over the long side of its rectangle is over 1.5 times WIDTH, use that
+    W = x['WIDTH'] or 0; R = list(g.minimum_rotated_rectangle.exterior.coords)
+    long = max(math.dist(R[0], R[1]), math.dist(R[1], R[2]))
+    if long and g.area / long > 1.5 * W: W = round(g.area / long, 2)
+    line = centreline(g, W)
     if line is None: return 'odd', None, None
     m = match(g, line, tree, segs)
     if not m: return 'none', line, None
     if m.pop('reverse', False): line = LineString(list(line.coords)[::-1])
-    return ('tight' if (m['lf'] + m['lb']) * 2.6 > (x['WIDTH'] or 0) + .5 else 'lanes'), line, m
+    gw = g.area / max(line.length, 1)                              # and once more over the centre line's own length
+    if gw > 1.5 * (x['WIDTH'] or 0): W = round(gw, 2)
+    m['w'] = W
+    return ('tight' if (m['lf'] + m['lb']) * 2.6 > W + .5 else 'lanes'), line, m
+
+
+def pairs(blocks):
+    """Blocks that are the two halves of one carriageway: the survey often splits a road down its centre line into a
+    順 block and a 逆 block of the same road. They share a long edge (at least half the shorter block's length)."""
+    by = collections.defaultdict(list)
+    for i, (g, x) in enumerate(blocks):
+        c = x['NFCL_CODE'] or ''
+        if c.endswith('順') or c.endswith('逆'): by[x['ROAD']].append(i)
+    cand = []
+    for ids in by.values():
+        for a in range(len(ids)):
+            for b in range(a + 1, len(ids)):
+                i, j = ids[a], ids[b]; (gi, xi), (gj, xj) = blocks[i], blocks[j]
+                if xi['NFCL_CODE'][-1] == xj['NFCL_CODE'][-1] or gi.distance(gj) > .8: continue
+                li = gi.area / max(xi['WIDTH'] or 1, 1); lj = gj.area / max(xj['WIDTH'] or 1, 1)
+                shared = gi.boundary.intersection(gj.buffer(.8)).length
+                if shared >= .5 * min(li, lj): cand.append((shared, i, j))
+    used, out = set(), []
+    for _, i, j in sorted(cand, reverse=True):
+        if i in used or j in used: continue
+        used |= {i, j}; out.append((i, j))
+    return out
+
+
+def all_lanes(blocks, tree, segs):
+    """(block, record, kind, centre line, lane layout) for every block. The two halves of a split carriageway are tried
+    as one road first, at their combined width: a two-way OpenStreetMap way along them then gives one centre line where
+    they meet, and a one-way way (杭州南路一段: 6 lanes over two 8 m halves) its lanes across the whole width, instead
+    of the whole road drawn on each half. Halves that don't match as one stay on their own."""
+    done = set()
+    for i, j in pairs(blocks):
+        (gi, xi), (gj, xj) = blocks[i], blocks[j]
+        g = shapely.ops.unary_union([gi.buffer(.4), gj.buffer(.4)]).buffer(-.4)
+        if g.geom_type == 'MultiPolygon':                         # a seam that doesn't quite close leaves slivers
+            big = max(g.geoms, key=lambda p: p.area); g = big if big.area >= .9 * g.area else g
+        if g.geom_type != 'Polygon': continue
+        x = dict(xi, WIDTH=(xi['WIDTH'] or 0) + (xj['WIDTH'] or 0), NFCL_CODE=xi['NFCL_CODE'] + '+' + xj['NFCL_CODE'])
+        kind, line, m = lanes(g, x, tree, segs)
+        if not m: continue
+        done |= {i, j}; yield g, x, kind, line, m
+    for k, (g, x) in enumerate(blocks):
+        if k not in done: yield (g, x) + lanes(g, x, tree, segs)
 
 
 def read_blocks(src, areas=()):
