@@ -15,11 +15,18 @@ lane next to the centre line or the left kerb):
   S|3                       metres from the stop line to the crosswalk
   Z|CH|1-2|-20|-5           a zone: CH 槽化線, MB 機車停等區, LT 待轉區; lanes from-to; from and to in metres from the stop
                             line (upstream negative); any number of Z lines
+  T|2|和平東路三段|-28|1.2  a 標字: lane (or lanes from-to), the text, where its near (upstream) end is in metres from the
+                            stop line, and optionally the length of one character in metres (第150條's 變體字 is 2.5 m
+                            long and 1 m wide; road names are often painted smaller). Chinese runs along the lane, read
+                            from the far end (由遠而近); digits (速限) stand side by side across it. 禁行機車 and digits
+                            are yellow (第178、179條), the rest white. Any number of T lines
   ?|...                     what could not be seen
 Readings are merged into the district's file under their block code (the key the map's lane tiles carry) and way (f along
 the block's centre line, b against it); a later reading of the same target replaces the earlier one.
 
-File format: {code: {"f" | "b": {"id", "n", "k": [..], "a": [..], "d": [..], "s", "z": [[kind, lane from, lane to, s0, s1]], "q"}}}
+File format: {code: {"f" | "b": {"id", "n", "k": [..], "a": [..], "d": [..], "s", "z": [[kind, lane from, lane to, s0, s1]],
+  "t": [[lane from, lane to, text, s, character length or null]], "q"}}}
+The characters' outlines come from scripts/taipei-glyphs.py (docs/data/taipei-marks/glyphs.json): run it after this.
 docs/data/taipei-marks/index.json lists the districts that have a file.
 """
 import sys, os, json, re
@@ -35,7 +42,7 @@ def parse(text):
     for raw in text.splitlines():
         line = raw.strip()
         if not line: continue
-        if line.startswith('#'): cur = out.setdefault(line[1:].strip(), {'z': []}); continue
+        if line.startswith('#'): cur = out.setdefault(line[1:].strip(), {'z': [], 't': []}); continue
         if cur is None: errs.append(f'outside a target: {line}'); continue
         f = [x.strip() for x in line.split('|')]; k = f[0]
         try:
@@ -47,6 +54,9 @@ def parse(text):
             elif k == 'Z':
                 a, b = (f[2].split('-') + [f[2]])[:2]
                 cur['z'].append([f[1], int(a), int(b), float(f[3]), float(f[4])])
+            elif k == 'T':
+                a, b = (f[1].split('-') + [f[1]])[:2]
+                cur['t'].append([int(a), int(b), f[2], float(f[3]), float(f[4]) if len(f) > 4 and f[4] else None])
             elif k == '?': cur['q'] = f[1]
             else: errs.append(f'unknown line: {line}')
         except (IndexError, ValueError): errs.append(f'bad line: {line}')
@@ -61,7 +71,10 @@ def parse(text):
             if bad: errs.append(f'{i}: {key.upper()} has {bad}')
         for z in r['z']:
             if z[0] not in ZONES or not 1 <= z[1] <= z[2] <= n: errs.append(f'{i}: bad zone {z}')
+        for t in r['t']:
+            if not 1 <= t[0] <= t[1] <= n or not t[2]: errs.append(f'{i}: bad text {t}')
         if not r['z']: del r['z']
+        if not r['t']: del r['t']
     return out, errs
 
 
@@ -80,7 +93,7 @@ def main():
     for i, r in R.items():
         t = T[i]; M.setdefault(t['key'], {})[t['dir']] = {'id': i, **r}
     json.dump(dict(sorted(M.items())), open(path, 'w'), ensure_ascii=False, separators=(',', ':'))
-    files = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f != 'index.json')
+    files = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f not in ('index.json', 'glyphs.json'))
     json.dump({'files': files}, open(os.path.join(OUT, 'index.json'), 'w'), ensure_ascii=False)
     print(f'{len(R)} readings -> {os.path.relpath(path)} ({sum(len(v) for v in M.values())} ways on {len(M)} blocks)')
 

@@ -8,7 +8,8 @@
 //   In 'survey' fit, lane lines, centre lines, stop lines and arrows on a block that OpenStreetMap has lanes for follow the
 //   block's own centre line (part l, scripts/taipei_lanes.py, worked out when the tiles are built), not Mapbox's line
 //   Taipei City, where a block has a street-level imagery reading (docs/data/taipei-marks, scripts/taipei-marks.py): that block's lanes,
-//   lines, arrows, stop line and zones as read; elsewhere as worked out above
+//   lines, arrows, stop line, zones and 標字 as read (characters from Noto Sans CJK TC Bold, scripts/taipei-glyphs.py);
+//   elsewhere as worked out above
 //   Taipei City street furniture, from the same tiles: parking bays (停管處), signalled junctions, street lamps and traffic
 //   signs (交工處, 公燈處), all at their data's coordinates in 'survey' fit (in 'mapbox' fit bays move to the road edge and lamps
 //   and signs to its kerb). Lamp arms and sign faces turn to the nearest road; signal poles are placed from the junction's roads,
@@ -370,7 +371,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   for (const o of loose) walks.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...o.ring, o.ring[0]]] } });
   let nWalk = loose.length, nKerb = 0, nArrow = 0, nStop = 0, nCw = 0;
   for (const r of R) {
-    const H = r.w / 2, MW = { w: [], e: [], y: [], r: [], yl: [], pk: [], pky: [] }, PO = [], BZ = [[], []];
+    const H = r.w / 2, MW = { w: [], e: [], y: [], r: [], yl: [], pk: [], pky: [] }, PO = [], PY = [], BZ = [[], []];
     const c0 = r.c0 || 0, pos = (s, o) => off(r, s, o + c0), keep = (s, o) => { const [x, y] = pos(s, o); return owns(r, x, y); };
     // one solid piece, split so the parts under a bridge or on another road's surface are dropped; o is an offset, or a
     // function of s for a line that moves sideways (a lane change taper)
@@ -510,7 +511,19 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           for (const [kind, la, lb, s0, s1] of (S.M && S.M.z) || []) { const p0 = edge(d, la - 1), p1 = edge(d, lb), lo = Math.min(p0, p1), hi = Math.max(p0, p1);
             const A0 = Math.min(ref + d * s0, ref + d * s1), A1 = Math.max(ref + d * s0, ref + d * s1); if (A1 - A0 < .3) continue;
             thin(A0, A1, lo, hi); { const w = RULE.line / 2; box(A0 - w, A0 + w, lo, hi); box(A1 - w, A1 + w, lo, hi); }
-            if (kind === 'CH') for (let v = A0 - (hi - lo); v < A1; v += 2) { const a = Math.max(v, A0), b = Math.min(v + hi - lo, A1); if (b - a > .2) long('w', a, b, x => lo + (x - v)); } } }
+            if (kind === 'CH') for (let v = A0 - (hi - lo); v < A1; v += 2) { const a = Math.max(v, A0), b = Math.min(v + hi - lo, A1); if (b - a > .2) long('w', a, b, x => lo + (x - v)); } }
+          // 標字 (第150條): 變體字, each character 2.5 m along by at most 1 m across unless the reading gives its length;
+          // Chinese runs along the lane read from the far end, numerals stand side by side; 禁行機車 and numerals yellow
+          const area = Q => { let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } return A; };
+          for (const [la, lb, text, s0, len0] of (S.M && S.M.t) || []) { const G = S.M.G || {}, ch = [...text], n = ch.length; if (!n) continue;
+            const p0 = edge(d, la - 1), p1 = edge(d, lb), oc = (p0 + p1) / 2, span = Math.abs(p1 - p0), len = len0 || 2.5, gap = len * .2;
+            const digits = /^\d+$/.test(text), out = digits || text === '禁行機車' ? PY : PO, near = ref + d * s0;
+            // one character in its cell: u0 along from the text's near end, v0 the cell's left edge (driver's left positive), w its width
+            const put = (g, u0, v0, w) => { if (!g || !keep(near + d * (u0 + len / 2), oc + d * (v0 - w / 2))) return;
+              for (const P of g) { const rings = P.map(R => R.map(([x, y]) => pos(near + d * (u0 + y * len), oc + d * (v0 - x * w))));
+                out.push(rings.map((Q, i) => { const q = (area(Q) > 0) === (i === 0) ? Q : Q.slice().reverse(), L = q.map(T.back); L.push(L[0]); return L; })); } };
+            if (digits) { const w = Math.min(1, (span - .4) / n), g = w * .2, Wt = n * w + (n - 1) * g; ch.forEach((c, i) => put(G[c], 0, Wt / 2 - i * (w + g), w)); }
+            else { const w = Math.min(1, len / 1.4, span - .4); ch.forEach((c, i) => put(G[c], (n - 1 - i) * (len + gap), w / 2, w)); } } }
       };
       for (let ri = 0; ri < RS.length; ri++) { const run = RS[ri]; if (run.cov) continue;
         const { known, lf, lb, lo, hi, L, yc, fLo, fHi, bLo, bus, busIn } = LY[ri], { tf, tb, nopass } = known || {}, yF = yc, yB = yc;
@@ -565,6 +578,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       continue; }
     for (const k in MW) { const M = MW[k].filter(l => l.length > 1); if (M.length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: M } }); }
     if (PO.length) fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } });
+    if (PY.length) fills.push({ type: 'Feature', properties: { y: 1 }, geometry: { type: 'MultiPolygon', coordinates: PY } });
   }
   // Taipei's real crosswalks: 枕木紋 bars or 斑馬紋 stripes clipped to the surveyed outline
   const half = (P, nx, ny, d) => { const o = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], da = a[0] * nx + a[1] * ny - d, db = b[0] * nx + b[1] * ny - d; if (da >= 0) o.push(a); if (da >= 0 !== db >= 0) { const t = da / (da - db); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } return o; };
@@ -672,7 +686,8 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   const WHITE = '#f4f4f0', YELLOW = '#e8b923', RED = '#d0222e', glow = .55;
   map.addSource('rm-walks', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
   add({ id: 'rm-walks', type: 'fill', source: 'rm-walks', paint: { 'fill-color': '#3f9b6b', 'fill-emissive-strength': .3 } });
-  add({ id: 'rm-fills', type: 'fill', source: 'rm-fills', paint: { 'fill-color': WHITE, 'fill-emissive-strength': glow } });
+  add({ id: 'rm-fills', type: 'fill', source: 'rm-fills', filter: ['!=', ['get', 'y'], 1], paint: { 'fill-color': WHITE, 'fill-emissive-strength': glow } });
+  add({ id: 'rm-fills-y', type: 'fill', source: 'rm-fills', filter: ['==', ['get', 'y'], 1], paint: { 'fill-color': YELLOW, 'fill-emissive-strength': glow } });   // 黃色標字
   map.addSource('rm-bays', { type: 'geojson', data: EMPTY, maxzoom: 18, tolerance: .05, buffer: 8 });
   // Thin raised pieces. On terrain Mapbox gives a 'flat' extrusion a roof at least 2 m above the ground
   // (fill_extrusion shader: max(c_ele + height, ele + base + 2.0)), which turned them into walls; 'terrain' follows the ground.
@@ -728,7 +743,10 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
   const MARKS = {}, marksUrl = cityUrl && cityUrl.replace(/taipei\/?$/, 'taipei-marks/');
   const decode = (t, key) => { const v = decodeCity(t, key, CITY.idx); for (const b of v.l) if (b.code && MARKS[b.code]) b.mk = MARKS[b.code]; return v; };
   const marksIn = !marksUrl ? Promise.resolve() : fetch(marksUrl + 'index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : { files: [] })
-    .then(j => Promise.all((j.files || []).map(f => fetch(marksUrl + encodeURIComponent(f) + '.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => Object.assign(MARKS, m)).catch(() => {}))))
+    .then(j => Promise.all([fetch(marksUrl + 'glyphs.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      ...(j.files || []).map(f => fetch(marksUrl + encodeURIComponent(f) + '.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => Object.assign(MARKS, m)).catch(() => {}))]))
+    // each way that writes 標字 carries the outlines of its characters
+    .then(([G]) => { for (const ways of Object.values(MARKS)) for (const w of Object.values(ways)) if (w.t) { w.G = {}; for (const t of w.t) for (const c of t[2]) if (G[c]) w.G[c] = G[c]; } })
     .catch(() => {});
   if (cityUrl) marksIn.then(() => fetch(cityUrl + 'index.json', { cache: 'no-cache' })).then(r => r.ok ? r.json() : null).then(j => { if (j) { CITY.idx = j; CITY.keys = new Set(j.keys); refresh(); } }).catch(() => {});
   const cityTiles = (c, radius) => { if (!CITY.idx) return []; const t = CITY.idx.tile, dx = (radius + 100) / 101000 , dy = (radius + 100) / 111000, out = [];
@@ -765,7 +783,7 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
         map.getSource(id).setData(d); if (id === 'rm-lens') lit = ''; }
       if (jobs.length) requestAnimationFrame(step); };
     if (!running) step(); };
-  const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-deckside', 'rm-decks', 'rm-deckside-end', 'rm-decks-end', 'rm-deckmarks', 'rm-deckbits', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
+  const show = v => { if (v === active) return; active = v; for (const id of ['rm-road', 'rm-surface', 'rm-walks', 'rm-bays', 'rm-fills', 'rm-fills-y', 'rm-r', 'rm-yl', 'rm-w', 'rm-e', 'rm-y', 'rm-pk', 'rm-pky', 'rm-deckside', 'rm-decks', 'rm-deckside-end', 'rm-decks-end', 'rm-deckmarks', 'rm-deckbits', 'rm-obj', 'rm-lens']) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
   function build() {
     timer = 0; show(on());
     const z = map.getZoom(), act = active && z >= MIN_ZOOM;
