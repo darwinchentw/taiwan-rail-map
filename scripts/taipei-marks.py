@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Street-level imagery readings of Taipei's road markings -> docs/data/taipei-marks/{行政區}.json
 
-  python3 scripts/taipei-marks.py 大安區 READINGS.txt [...]
+  python3 scripts/taipei-marks.py                 rebuild every district from data/taipei-sv/readings/*.txt
+  python3 scripts/taipei-marks.py READINGS.txt    add these readings (any districts: told by the ids' prefix)
 
 The targets come from scripts/taipei-sv-targets.py (data/taipei-sv/{行政區}.json). A reading is one block of lines per
 target, in this form (fields separated by |, lists by commas, left to right; lanes are numbered from the inside, 1 = the
@@ -79,23 +80,32 @@ def parse(text):
 
 
 def main():
-    if len(sys.argv) < 3: sys.exit(__doc__)
-    name = sys.argv[1]
-    T = {t['id']: t for t in json.load(open(os.path.join(TARGETS, name + '.json')))}
+    import glob
+    args = [a for a in sys.argv[1:] if not a.endswith('區')]       # a district name first (the old form) is not needed
+    whole = not args
+    files = sorted(glob.glob(os.path.join(TARGETS, 'readings', '*.txt'))) if whole else args
     R, errs = {}, []
-    for f in sys.argv[2:]:
-        r, e = parse(open(f, encoding='utf-8').read()); R.update(r); errs += e
-    unknown = [i for i in R if i not in T]
-    errs += [f'{i}: not a target of {name}' for i in unknown]
+    for f in files:                                   # in name order, so a later file's reading of a target wins
+        r, e = parse(open(f, encoding='utf-8').read()); R.update(r); errs += [f'{os.path.basename(f)}: {x}' for x in e]
+    T = {}
+    for d in {i.split('-')[0] + '區' for i in R}:
+        p = os.path.join(TARGETS, d + '.json')
+        if os.path.exists(p): T.update({t['id']: (d, t) for t in json.load(open(p))})
+    errs += [f'{i}: not a target' for i in R if i not in T]
     if errs: sys.exit('\n'.join(errs))
-    os.makedirs(OUT, exist_ok=True); path = os.path.join(OUT, name + '.json')
-    M = json.load(open(path)) if os.path.exists(path) else {}
+    os.makedirs(OUT, exist_ok=True); by = {}
     for i, r in R.items():
-        t = T[i]; M.setdefault(t['key'], {})[t['dir']] = {'id': i, **r}
-    json.dump(dict(sorted(M.items())), open(path, 'w'), ensure_ascii=False, separators=(',', ':'))
-    files = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f not in ('index.json', 'glyphs.json'))
-    json.dump({'files': files}, open(os.path.join(OUT, 'index.json'), 'w'), ensure_ascii=False)
-    print(f'{len(R)} readings -> {os.path.relpath(path)} ({sum(len(v) for v in M.values())} ways on {len(M)} blocks)')
+        d, t = T[i]; by.setdefault(d, {}).setdefault(t['key'], {})[t['dir']] = {'id': i, **r}
+    for d, M in by.items():
+        path = os.path.join(OUT, d + '.json')
+        if not whole and os.path.exists(path):
+            old = json.load(open(path))
+            for k, v in M.items(): old.setdefault(k, {}).update(v)
+            M = old
+        json.dump(dict(sorted(M.items())), open(path, 'w'), ensure_ascii=False, separators=(',', ':'))
+        print(f'{os.path.relpath(path)}: {sum(len(v) for v in M.values())} ways on {len(M)} blocks')
+    names = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f not in ('index.json', 'glyphs.json'))
+    json.dump({'files': names}, open(os.path.join(OUT, 'index.json'), 'w'), ensure_ascii=False)
 
 
 if __name__ == '__main__':
