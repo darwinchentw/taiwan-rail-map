@@ -1,23 +1,23 @@
 # 臺北標線街景判讀：作業說明
 
 每個工作階段讀一個批次（`batches.json`，B01–B40）。開工只要讀這份說明，再跑
-`python3 scripts/taipei-sv-batch.py B05`。
+`python3 scripts/taipei-sv-batch.py B##`（B## 換成本次批次）。
 
 ## 檔案
 - `{行政區}.json`：判讀目標（scripts/taipei-sv-targets.py 產生）。每筆有 id、key（區塊代碼）、dir（f／b）、heading、
   width、osm、sig、cam（有時另有 view、near：[經度,緯度,heading]）。相機在停止線上游 35 m、該方向車道中間，pitch -15、fov 90。
 - `batches.json`：批次。phase 1 是有號誌的路口（B01–B34），phase 2 是其餘的（B35–B40）。一個 shot 是一張截圖，
   相機相距 15 m 內、方向差 20° 內的目標共用一張。
-- `readings/{批次}.txt`：判讀原文。一個批次一個檔，例如 `readings/B05.txt`。
+- `readings/{批次}.txt`：判讀原文。一個批次一個檔，例如 `readings/B04.txt`。
 - `../../docs/data/taipei-marks/`：地圖讀的資料，由下面的指令產生，不要手改。
 
 ## 流程
-1. `python3 scripts/taipei-sv-batch.py B05`：列出還沒讀的 shot，每行是 shot 編號、這張圖要讀的目標、站點（緯度,經度、heading、pitch、fov）。
+1. `python3 scripts/taipei-sv-batch.py B##`：列出還沒讀的 shot，每行是 shot 編號、這張圖要讀的目標、站點（緯度,經度、heading、pitch、fov）。
 2. 一次做 3 個 shot，每個是：到站點 → 等全景載完 → 截圖（scale 0.6）。每個 shot 只截一張；超過 6 車道才補一張。
-3. 共用一張圖的目標，每個都要寫一段判讀。看不到的就寫 `?`，不要為了它補截圖。
-4. 判讀直接追加到 `readings/B05.txt`，每讀完 10 段存一次，避免中斷時遺失。
-5. 整批讀完後：
-   - `python3 scripts/taipei-marks.py`：從所有 readings 重建每個行政區的 json。
+3. 共用一張圖的目標，每個都要寫一段判讀。看不到的欄位整行省略、原因寫在 `?|`，不要為了它補截圖。
+4. 判讀直接追加到 `readings/B##.txt`，每讀完 10 段存一次，避免中斷時遺失。
+5. 整批讀完後（第一次先 `pip install --break-system-packages shapely`，字形腳本需要）：
+   - `python3 scripts/taipei-marks.py`：從所有 readings 重建每個行政區的 json。任何一筆有錯就整個退出、什麼都不寫，要改到沒有錯誤訊息為止。
    - `python3 scripts/taipei-glyphs.py /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc 3`：重建字形。
 6. commit：author 和 committer 都是 `darwinchentw <98590696+darwinchentw@users.noreply.github.com>`，
    不加 Co-Authored-By 或任何 Claude 字樣。推送前先問。
@@ -36,10 +36,15 @@ Z|種類|起始車道-結束車道|起點公尺|終點公尺      CH 槽化線�
 T|車道或車道範圍|文字|字的近端離停止線公尺|字長   字長選填，預設 2.5；路名目測多為 1.2
 ?|看不清楚的部分，10 字以內
 ```
+- 列表用逗號分隔：`K|G,G,G`、`A|SL,S,SR`、`D|ISL,D,D,E`。
+- 不知道的值整行省略，不要寫 `N|?`、`S|?`。N、K、A、D 一定要有；某車道箭頭看不清就填 `-`，某條分隔線看不清就填最可能的那種，並在 `?|` 註記。
+- 停止線不在畫面內就省略 S，不要估。
 - T 只記路面上的指示字（公車專用、慢、停等）。不記路名或路線編號，也不要從街景標題補字。
 - 車道序號左＝內側起算：雙向路從中心線起，單行道從左側起。
 - 相機約在停止線前 35 m；判斷距離用白虛線，4 m 一段加 6 m 間隔，10 m 一組。
-- 街景若落在對向車道或路口內，照看得到的讀，並在 `?` 註記（例如「街景在對向」）。
+- 街景若落在對向車道：自己這一側的 N、K、D 看得清楚才寫，並在 `?` 註記「街景在對向」。
+- 有全景但讀不到這個目標（街景在路口內、只拍到外側機慢車道、對向看不清）：這個目標整段不寫，留給之後重讀。
+  不要寫 `?|無街景`，那只用在真的沒有全景（或只有使用者上傳照片）的情況。
 
 ## 省 token 的規則
 - 只回報數字和結果，不描述圖片，也不在對話裡複述判讀內容。
