@@ -7,6 +7,8 @@
 //   blocks and draws that surface; where there is no block, Mapbox's road and width stay. fit 'mapbox' moves the city's marks onto Mapbox's roads
 //   In 'survey' fit, lane lines, centre lines, stop lines and arrows on a block that OpenStreetMap has lanes for follow the
 //   block's own centre line (part l, scripts/taipei_lanes.py, worked out when the tiles are built), not Mapbox's line
+//   Taipei City, where a block has a street-level imagery reading (docs/data/taipei-marks, scripts/taipei-marks.py): that block's lanes,
+//   lines, arrows, stop line and zones as read; elsewhere as worked out above
 //   Taipei City street furniture, from the same tiles: parking bays (停管處), signalled junctions, street lamps and traffic
 //   signs (交工處, 公燈處), all at their data's coordinates in 'survey' fit (in 'mapbox' fit bays move to the road edge and lamps
 //   and signs to its kerb). Lamp arms and sign faces turn to the nearest road; signal poles are placed from the junction's roads,
@@ -113,7 +115,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     const pts = b.co.map(T.to); if (!pts.some(([x, y]) => Math.hypot(x, y) < radius + 60)) continue; const g = path(pts); if (!g || g.len < 6) continue;
     const cls = TCLS[b.cls] || 'tertiary';
     const r = { ...g, key: 'tl' + b.co[0], cls, gr: group(cls), one: b.one, lv: 0, w: b.w, c0: 0, city: true, paint: true,
-      tp: { lf: b.lf, lb: b.one ? 0 : b.lb, tf: b.tf, tb: b.one ? null : b.tb, nopass: false }, bus: b.bus || 0 };
+      tp: { lf: b.lf, lb: b.one ? 0 : b.lb, tf: b.tf, tb: b.one ? null : b.tb, nopass: false }, bus: b.bus || 0, mk: b.mk || null };
     R.push(r); TL.push(r); segsOf(tGrid, r, r); }
   // Is this point (heading dx, dy) on one of those blocks' roads, or within m metres past its sides or ends?
   const covered = (x, y, dx, dy, m = 1.5) => { for (const S of tGrid.near(x, y, 20 + m)) { if (Math.abs(S.dx * dx + S.dy * dy) < .8) continue; if (project(S, x, y).d < S.r.w / 2 + m) return true; } return false; };
@@ -433,9 +435,11 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     if (r.paint) {
       // Where each direction stops: before the crosswalk on its side of a signalled junction, else 1 m before the junction
       const stops = [], hb = RULE.bars.len / 2;
+      // a street-level imagery reading (docs/data/taipei-marks) gives the way's own distance from the stop line to the crosswalk
+      const gapOf = d => { const M = r.mk && r.mk[d > 0 ? 'f' : 'b']; return M && M.s != null ? M.s : RULE.stopGap; };
       for (const [a, b, sg] of r.zones) { if (!sg) continue;
         for (const d of r.one ? [1] : [1, -1]) { const e = d > 0 ? a : b, c = r.cw.filter(c => d * ((a + b) / 2 - c.s) > 0 && d * (e - c.s) >= (c.real ? -10 : 0) && d * (e - c.s) < 25).sort((p, q) => d * (p.s - q.s))[0];
-          const s = c ? c.s - d * ((c.hb || hb) + RULE.stopGap) : e - d; if (d > 0 ? s > 16 : s < r.len - 16) stops.push({ s, d, to: e }); } }
+          const s = c ? c.s - d * ((c.hb || hb) + gapOf(d)) : e - d; if (d > 0 ? s > 16 : s < r.len - 16) stops.push({ s, d, to: e }); } }
       for (const c of r.cw) if (c.sig && !r.zones.some(([a, b]) => c.s > a - 35 && c.s < b + 35)) for (const d of r.one ? [1] : [1, -1]) { const s = c.s - d * ((c.hb || hb) + RULE.stopGap); if (s > 4 && s < r.len - 4) stops.push({ s, d, to: c.s }); }
       // Traffic leaving a junction doesn't stop at the crosswalk right after it
       for (let i = stops.length - 1; i >= 0; i--) { const t = stops[i]; if (r.zones.some(([a, b]) => { const q = t.d > 0 ? t.s - b : a - t.s; return q > -1 && q < 20; })) stops.splice(i, 1); }
@@ -461,9 +465,57 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         return s => { let v = cur; if (pv != null && s < run.a + TAPER) v = pv + (cur - pv) * ease((s - run.a + TAPER) / (2 * TAPER));
           if (nv != null && s > run.b - TAPER) v = cur + (nv - cur) * ease((s - run.b + TAPER) / (2 * TAPER)); return v; }; };
       const at0 = (o, run) => typeof o === 'function' ? o((run.a + run.b) / 2) : o;
+      // A surveyed block with a street-level imagery reading (docs/data/taipei-marks, scripts/taipei-marks.py) is drawn from it.
+      // Across: each way's lanes in the reading's order (1 = next to the centre line, or the left kerb of a one-way road),
+      // a bus lane 3.5 m and the others sharing what is left of the block's surveyed width; a way with no reading keeps
+      // OpenStreetMap's count. Along: the lines read are what is painted in the 40 m before the stop line; further back a
+      // solid line between two general lanes (the no-change zone's) gives way to the dashed lane line. Zones (槽化線,
+      // 機車停等區, 待轉區) are placed in metres from the stop line, upstream negative.
+      const marked = (run, base) => {
+        const MK = r.mk, two = !r.one && !!r.tp.lb, g2 = (RULE.line + RULE.dbl) / 2;
+        const way = d => { const M = MK[d > 0 ? 'f' : 'b'], n = M ? M.n : (d > 0 ? r.tp.lf : r.tp.lb) || 0; return { M, n, k: M ? M.k : Array(n).fill('G') }; };
+        const F = way(1), B = two ? way(-1) : { M: null, n: 0, k: [] }, all = [...F.k, ...B.k], nb = all.filter(k => k === 'B').length, no = all.length - nb;
+        const wo = no ? Math.max(2.2, Math.min(4, (full - BW * nb) / no)) : 0, bw = no ? BW : Math.min(BW, full / Math.max(1, nb)), wOf = k => k === 'B' ? bw : wo;
+        const total = all.reduce((q, k) => q + wOf(k), 0), yc0 = total / 2 - B.k.reduce((q, k) => q + wOf(k), 0);
+        const edge = (d, i) => { const k = d > 0 ? F.k : B.k; let o = yc0; for (let j = 0; j < i; j++) o += (d > 0 ? -1 : 1) * wOf(k[j]); return o; };
+        const paint = (t, RR, o, outer) => { if (!RR.length) return; const c = bayCut(RR, o);
+          if (t === 'D') dashed('w', c, o); else if (t === 'W') solid(outer ? 'e' : 'w', c, o);
+          else if (t === 'WW') { solid('w', c, o - g2); solid('w', c, o + g2); }
+          else if (t === 'YY') { solid('y', RR, o - g2); solid('y', RR, o + g2); } else if (t === 'Y') dashed('y', RR, o); };
+        const thin = (a, b, o0, o1) => { const w = RULE.line / 2; box(a, b, o0 - w, o0 + w); box(a, b, o1 - w, o1 + w); };
+        for (const [d, S] of [[1, F], [-1, B]]) { if (!S.n) continue;
+          const mine = stops.filter(t => t.d === d), st = mine.find(t => t.s >= run.a - 1 && t.s <= run.b + 1);
+          const RR = cut(base, mine.map(t => d > 0 ? [t.s, Math.max(t.s, t.to)] : [Math.min(t.s, t.to), t.s]));
+          const ref = st ? st.s : d > 0 ? run.b : run.a, near = d > 0 ? [ref - 40, ref] : [ref, ref + 40], nr = clip(RR, near[0], near[1]), far = cut(RR, [near]);
+          const D = S.M && S.M.d, other = d > 0 ? B : F;
+          for (let i = 0; i <= S.n; i++) { if (i === 0 && d < 0 && F.M) continue;        // the centre line: the forward reading's
+            let t = D ? D[i] : i === 0 ? (two ? (other.M ? other.M.d[0] : F.n >= 2 || B.n >= 2 ? 'YY' : 'Y') : 'E') : i === S.n ? 'E' : 'D';
+            const o = edge(d, i), outer = (i === 0 && !two) || i === S.n, inner = i > 0 && i < S.n, bus = inner && (S.k[i - 1] === 'B' || S.k[i] === 'B');
+            paint(t, nr, o, outer); paint(inner && !bus && t === 'W' ? 'D' : t, far, o, outer); }
+          // 公車專用道: diamonds along the lane
+          S.k.forEach((k, j) => { if (k !== 'B') return; const oc = (edge(d, j) + edge(d, j + 1)) / 2, DM = RULE.busDiamond;
+            for (const [a, b] of bayCut(RR, oc)) for (let s = a + 12; s + DM.len / 2 < b - 6; s += DM.every) { const h = DM.len / 2, w = DM.w / 2, kk = w / h;
+              long('w', s - h, s, x => oc + (x - s + h) * kk); long('w', s, s + h, x => oc + w - (x - s) * kk); long('w', s - h, s, x => oc - (x - s + h) * kk); long('w', s, s + h, x => oc - w + (x - s) * kk); } });
+          if (!st) continue;
+          // 停止線 across the way's lanes
+          { const [a, b] = d > 0 ? [st.s - RULE.stop, st.s] : [st.s, st.s + RULE.stop], e0 = edge(d, 0) + (two ? -d * .2 : 0), e1 = edge(d, S.n), o0 = Math.min(e0, e1), o1 = Math.max(e0, e1), k = Math.max(1, Math.round((o1 - o0) / 1.2)), n0 = PO.length;
+            for (let i = 0; i < k; i++) box(a, b, o0 + (o1 - o0) * i / k, o0 + (o1 - o0) * (i + 1) / k); if (PO.length > n0) nStop++; }
+          // 指向線: the reading's arrows, else OpenStreetMap's turn lanes where they match the count
+          const osmT = (d > 0 ? r.tp.tf : r.tp.tb), sp = S.M ? S.M.a.map(v => v === '-' ? null : new Set(v.split(''))) : osmT && osmT.split('|').length === S.n ? osmT.split('|').map(v => new Set(v.split(';').map(x => TURNK[x]).filter(Boolean))) : [];
+          sp.forEach((K, j) => { if (!K || !K.size) return; const o = (edge(d, j) + edge(d, j + 1)) / 2, A = RULE.arrow, q = Math.min(1, wOf(S.k[j]) / 2.6);
+            for (const back of [A.tip, A.tip + A.again]) { const tip = st.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
+              if (cross.some(([x, y]) => Math.max(x, Math.min(tip, tail)) < Math.min(y, Math.max(tip, tail))) || inBay(o, tip, tail) || !keep((tip + tail) / 2, o)) continue;
+              for (const Q of arrow(K)) poly(Q.map(([u, w]) => pos(tail + d * u, o + d * w * q))); nArrow++; } });
+          // 槽化線 (outline and 45° stripes 2 m apart), 機車停等區 and 待轉區 (outlines)
+          for (const [kind, la, lb, s0, s1] of (S.M && S.M.z) || []) { const p0 = edge(d, la - 1), p1 = edge(d, lb), lo = Math.min(p0, p1), hi = Math.max(p0, p1);
+            const A0 = Math.min(ref + d * s0, ref + d * s1), A1 = Math.max(ref + d * s0, ref + d * s1); if (A1 - A0 < .3) continue;
+            thin(A0, A1, lo, hi); { const w = RULE.line / 2; box(A0 - w, A0 + w, lo, hi); box(A1 - w, A1 + w, lo, hi); }
+            if (kind === 'CH') for (let v = A0 - (hi - lo); v < A1; v += 2) { const a = Math.max(v, A0), b = Math.min(v + hi - lo, A1); if (b - a > .2) long('w', a, b, x => lo + (x - v)); } } }
+      };
       for (let ri = 0; ri < RS.length; ri++) { const run = RS[ri]; if (run.cov) continue;
         const { known, lf, lb, lo, hi, L, yc, fLo, fHi, bLo, bus, busIn } = LY[ri], { tf, tb, nopass } = known || {}, yF = yc, yB = yc;
         const base = cut([[run.a, run.b]], cross).filter(([a, b]) => b - a > 10 || b - a > (run.b - run.a) * .9);
+        if (r.mk) { marked(run, base); continue; }
         // 路面邊線
         if (!r.city) { const eb = cut([[run.a, run.b]], r.zones.map(([a, b]) => [a, b])); solid('e', cut(eb, kb[1]), lo - RULE.edge / 2); solid('e', cut(eb, kb[0]), hi + RULE.edge / 2); }
         // 行車分向線／分向限制線
@@ -599,7 +651,7 @@ export function arrow(kinds) {
 export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, y = 0, i0 = 0) => { const o = []; for (let i = i0; i + 1 < e.length; i += 2) { x += e[i]; y += e[i + 1]; o.push([x / K, y / K]); } return o; };
     // chained items: each one's position is a delta from the previous one's, starting at the tile's corner
     const [tx, ty] = key.split('_').map(Number), chain = (A, n, f) => { let x = Math.round(tx * idx.tile * K), y = Math.round(ty * idx.tile * K); return (A || []).map(it => { x += it[n]; y += it[n + 1]; return f(it, [x / K, y / K], x, y); }); };
-    return { s: (t.s || []).map(p => p.map(e => pts(e))), l: (t.l || []).map(([cls, f, lf, lb, w, tf, tb, e]) => ({ cls, one: !!(f & 1), bus: f & 216, lf, lb, w: w / 100, tf: tf || null, tb: tb || null, co: pts(e) })), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
+    return { s: (t.s || []).map(p => p.map(e => pts(e))), l: (t.l || []).map(([cls, f, lf, lb, w, tf, tb, e, code]) => ({ cls, one: !!(f & 1), bus: f & 216, lf, lb, w: w / 100, tf: tf || null, tb: tb || null, co: pts(e), code })), c: (t.c || []).map(([k, a, e]) => [k, a, pts(e)]), r: (t.r || []).map(e => pts(e)), y: (t.y || []).map(e => pts(e)), w: (t.w || []).map(([w, e]) => [w, pts(e)]),
       p: chain(t.p, 1, (it, ll, x, y) => it[0] < 10 ? { c: it[0], ll, ang: it[3] / 10, a: it[4] / 100, b: it[5] / 100 } : { c: it[0] - 10, ring: pts(it, x, y, 3) }),
       L: chain(t.L, 2, (it, ll) => ({ k: it[0], h: it[1] / 10, ll })), g: chain(t.g, 0, (it, ll) => ll), n: chain(t.n, 1, (it, ll) => ({ m: (idx.signs || [])[it[0]], ll })).filter(n => n.m) };
 }
@@ -671,8 +723,14 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
 
   // Taipei tiles around the view
   const CITY = { idx: null, has: new Map() };
-  const decode = (t, key) => decodeCity(t, key, CITY.idx);
-  if (cityUrl) fetch(cityUrl + 'index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => { if (j) { CITY.idx = j; CITY.keys = new Set(j.keys); refresh(); } }).catch(() => {});
+  // Street-level imagery readings (docs/data/taipei-marks, by district) are attached to the lane blocks they name, so the
+  // tiles wait for them; without them the blocks keep the layout worked out from OpenStreetMap
+  const MARKS = {}, marksUrl = cityUrl && cityUrl.replace(/taipei\/?$/, 'taipei-marks/');
+  const decode = (t, key) => { const v = decodeCity(t, key, CITY.idx); for (const b of v.l) if (b.code && MARKS[b.code]) b.mk = MARKS[b.code]; return v; };
+  const marksIn = !marksUrl ? Promise.resolve() : fetch(marksUrl + 'index.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : { files: [] })
+    .then(j => Promise.all((j.files || []).map(f => fetch(marksUrl + encodeURIComponent(f) + '.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => Object.assign(MARKS, m)).catch(() => {}))))
+    .catch(() => {});
+  if (cityUrl) marksIn.then(() => fetch(cityUrl + 'index.json', { cache: 'no-cache' })).then(r => r.ok ? r.json() : null).then(j => { if (j) { CITY.idx = j; CITY.keys = new Set(j.keys); refresh(); } }).catch(() => {});
   const cityTiles = (c, radius) => { if (!CITY.idx) return []; const t = CITY.idx.tile, dx = (radius + 100) / 101000 , dy = (radius + 100) / 111000, out = [];
     for (let x = Math.floor((c[0] - dx) / t); x <= Math.floor((c[0] + dx) / t); x++) for (let y = Math.floor((c[1] - dy) / t); y <= Math.floor((c[1] + dy) / t); y++) { const k = x + '_' + y; if (!CITY.keys.has(k)) continue;
       const v = CITY.has.get(k); if (v && v.s) out.push(v); else if (!v) { CITY.has.set(k, {}); fetch(cityUrl + k + '.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(j => { const v = decode(j, k); v._k = k; CITY.has.set(k, v); refresh(); }).catch(() => setTimeout(() => CITY.has.delete(k), 10000)); } }

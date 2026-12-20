@@ -235,7 +235,7 @@ def all_lanes(blocks, tree, segs):
         if g.geom_type == 'MultiPolygon':                         # a seam that doesn't quite close leaves slivers
             big = max(g.geoms, key=lambda p: p.area); g = big if big.area >= .9 * g.area else g
         if g.geom_type != 'Polygon': continue
-        x = dict(xi, WIDTH=(xi['WIDTH'] or 0) + (xj['WIDTH'] or 0), NFCL_CODE=xi['NFCL_CODE'] + '+' + xj['NFCL_CODE'])
+        x = dict(xi, WIDTH=(xi['WIDTH'] or 0) + (xj['WIDTH'] or 0), NFCL_CODE=xi['NFCL_CODE'] + '+' + xj['NFCL_CODE'], KEY=xi['KEY'] + '+' + xj['KEY'])
         kind, line, m = lanes(g, x, tree, segs)
         # only where one OpenStreetMap way carries both halves; where OpenStreetMap maps the two carriageways as ways of
         # their own (南京東路, 忠孝東路: a bus lane runs between them) each half stays the one-way road it is
@@ -291,10 +291,12 @@ def bus_flags(line, x, m, routes):
 
 
 def read_blocks(src, areas=()):
-    r = shapefile.Reader(src, encoding='utf-8'); out = []
+    """[(polygon, record)]. record['KEY'] is NFCL_CODE, made unique: a code the survey uses more than once (239 of them,
+    嘉興街-01-順 …) gets ~2, ~3 … on its later records, in the file's order. It keys docs/data/taipei-marks."""
+    r = shapefile.Reader(src, encoding='utf-8'); out = []; seen = collections.Counter()
     for s, rec in zip(r.shapes(), r.records()):
+        x = rec.as_dict(); c = x['NFCL_CODE'] or ''; seen[c] += 1; x['KEY'] = c if seen[c] == 1 else f'{c}~{seen[c]}'
         if s.shapeType == 0 or len(s.points) < 3: continue
-        x = rec.as_dict()
         if areas and x['AREACODE'] not in areas: continue
         g = shape(s.__geo_interface__).buffer(0)
         if g.geom_type == 'MultiPolygon': g = max(g.geoms, key=lambda p: p.area)

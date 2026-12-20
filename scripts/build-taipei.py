@@ -25,12 +25,14 @@ Only shapes, types and sizes are kept; the staff and petitioner names in the sou
 Tile format, per 0.01° tile (integers are 1e-6 degrees; "chained" means each item's first point is a delta from the
 previous item's, starting at the tile's south-west corner):
   s [[outer ring, holes...]] road surface (銑鋪區塊)
-  l [[cls, flags, lanes forward, lanes backward, width cm, turn:lanes forward or 0, backward or 0, line]]
+  l [[cls, flags, lanes forward, lanes backward, width cm, turn:lanes forward or 0, backward or 0, line, code]]
                              a block's centre line (delta-coded), forward = the line's direction; cls as in data/roads
                              (0 motorway … 4 tertiary); flags 1 one-way, 2 two carriageways in one block, 4 the lanes are
                              wider than the block allows (drawn squeezed), 8 a bus lane (公車專用道), 16 at the kerb
                              rather than next to the middle (the left side of a one-way road), 64 / 128 only the
-                             forward / backward way of a two-way road has one; only blocks that OpenStreetMap gives lanes for
+                             forward / backward way of a two-way road has one; only blocks that OpenStreetMap gives lanes for;
+                             last, the block's code (NFCL_CODE, ~2 … on a repeated one, A+B for two halves matched as one),
+                             the key of docs/data/taipei-marks
   c [[kind, bar angle*10, ring]]   w [[width cm, ring]]   r, y [line]   (rings and lines delta-coded)
   p [cat, dx, dy, angle*10, length cm, width cm]   chained bay centres; angle of the long side, from east, anticlockwise
     [cat + 10, dx, dy, ...]                          a bay that is not a rectangle: its corners, delta-coded on from the centre
@@ -109,7 +111,7 @@ if find('road_pave.shp') and os.path.exists(os.path.join(HERE, '..', 'docs', 'da
         if not m: continue
         line = line.simplify(.15); p = line.interpolate(.5, normalized=True)
         flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0) | TL.bus_flags(line, r, m, BUS)
-        tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round(m['w'] * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords)])
+        tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round(m['w'] * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords), r['KEY']])
     log.append(f"lanes on {cnt['lanes'] + cnt['tight']} of {sum(cnt.values()) - cnt['junction']} blocks ({cnt['tight']} squeezed)")
 
 # Crosswalks. 08/A8 枕木紋 40 cm gaps, 18/B8 枕木紋 80 cm gaps, 09/A9 斑馬紋; 08 and 18 run east-west, A8 and B8 north-south
@@ -273,7 +275,7 @@ if Sg:
 
 # Signal and lamp models; drop sign models nothing uses any more
 for k, m in F.statics().items(): open(os.path.join(MODELS, k + '.glb'), 'wb').write(m.glb())
-keep = set(signs) | set(F.statics())
+keep = set(signs) | set(F.statics()) | {'hydrant', 'bus-stop'}      # those two are scripts/build-audit.py's
 for f in glob.glob(os.path.join(MODELS, '*.glb')):
     if os.path.basename(f)[:-4] not in keep: os.remove(f)
 
