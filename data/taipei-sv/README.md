@@ -10,6 +10,7 @@
   相機相距 15 m 內、方向差 20° 內的目標共用一張。
 - `readings/{批次}.txt`：判讀原文。一個批次一個檔，例如 `readings/B04.txt`。
 - `../../docs/data/taipei-marks/`：地圖讀的資料，由下面的指令產生，不要手改。
+- 人工比對：地圖網址加 `#sv=緯度,經度,heading`，相機會放到跟街景同樣的位置、pitch -15、fov 90、眼高 2.5 m。
 
 ## 流程
 1. `python3 scripts/taipei-sv-batch.py B##`：列出還沒讀的 shot，每行是 shot 編號、這張圖要讀的目標、站點（緯度,經度、heading、pitch、fov）。

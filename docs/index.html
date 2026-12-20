@@ -1596,6 +1596,7 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
  whenIdle(loadAirspace,800);
  {const q=new URLSearchParams(location.hash.slice(1)),m=q.get('mode');if(m&&m!=='live'&&MODES[m])setMode(m,q.get('check'))}
+ {const v=new URLSearchParams(location.hash.slice(1)).get('sv');if(v&&isMB())whenIdle(()=>svView(...v.split(',').map(Number)),300)}
  whenIdle(loadRain,1200);
  refresh()}
 
@@ -1629,6 +1630,17 @@ const DPR={real:null,cap:2,install(){if(this.real)return;const d=Object.getOwnPr
   try{Object.defineProperty(window,'devicePixelRatio',{configurable:true,get(){return Math.min(self.real.get()||1,self.cap)}})}catch(e){this.real=null}},
  restore(){if(!this.real)return;try{if(this.real.d)Object.defineProperty(window,'devicePixelRatio',this.real.d);else delete window.devicePixelRatio}catch(e){}this.real=null},
  };
+// Street-level camera: #sv=lat,lng,heading[,pitch,fov] matches a street-level panorama (pitch -15, horizontal fov 90, eye ~2.5 m).
+function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+lng+hd))return;
+ set3d(true,false);map.setMaxZoom(24);map.setMaxPitch(89);
+ const c=map.getCanvas(),asp=c.clientWidth/c.clientHeight,vfov=2*Math.atan(Math.tan(hfov*Math.PI/360)/asp)*180/Math.PI;
+ try{map.transform.fov=vfov}catch(e){}
+ const g=(map.queryTerrainElevation&&map.queryTerrainElevation([lng,lat]))||0,o=map.getFreeCameraOptions();
+ o.position=mapboxgl.MercatorCoordinate.fromLngLat([lng,lat],g+eye);o.setPitchBearing(90+pitch,hd);map.setFreeCameraOptions(o);
+ const q=new URLSearchParams(location.hash.slice(1));q.set('sv',[lat,lng,hd,pitch,hfov].join(','));history.replaceState(null,'','#'+q);
+ window.__rail&&(window.__rail.svView=svView);
+ return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
+window.svView=svView;
 async function tryMapbox(opts){const q=new URLSearchParams(location.search).get('engine');
  if(!MAPBOX_TOKEN||q==='maplibre')return false;
  if(q!=='mapbox'&&store.get('mbfail')===twDay())return false;
