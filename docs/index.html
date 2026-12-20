@@ -1650,9 +1650,9 @@ function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+
  const q=new URLSearchParams(location.hash.slice(1)),v=q.get('sv');if(!v||/^[\d.,-]+$/.test(v))q.set('sv',[lat,lng,hd,pitch,hfov].join(','));  // keep an id
  history.replaceState(null,'','#'+q);
  return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
-// #sv=中正-158: the reading's pano (C| line) and heading, from docs/data/taipei-marks; falls back to nothing if unread.
+// #sv=中正-158: the reading's pano (C| line, else the target's own camera) and heading, from docs/data/taipei-marks; falls back to nothing if unread.
 async function svTarget(id){try{const M=await(await fetch(`data/taipei-marks/${id.split('-')[0]}區.json`)).json();
- for(const v of Object.values(M))for(const r of Object.values(v))if(r.id===id&&r.c&&r.h!=null)return svView(r.c[1],r.c[0],r.h)}catch(e){}
+ for(const v of Object.values(M))for(const r of Object.values(v))if(r.id===id&&(r.c||r.cam)&&r.h!=null){const c=r.c||r.cam;return svView(c[1],c[0],r.h)}}catch(e){}
  console.warn('svTarget: no pano for',id)}
 window.svView=svView;window.svTarget=svTarget;
 async function tryMapbox(opts){const q=new URLSearchParams(location.search).get('engine');

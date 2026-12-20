@@ -28,7 +28,7 @@ Readings are merged into the district's file under their block code (the key the
 the block's centre line, b against it); a later reading of the same target replaces the earlier one.
 
 File format: {code: {"f" | "b": {"id", "n", "k": [..], "a": [..], "d": [..], "s", "z": [[kind, lane from, lane to, s0, s1]],
-  "t": [[lane from, lane to, text, s, character length or null]], "q", "c": [lng, lat], "h": heading, "off": [along,
+  "t": [[lane from, lane to, text, s, character length or null]], "q", "c": [lng, lat], "h": heading, "cam": [lng, lat] the target's own camera, "off": [along,
   across] metres from the target's cam (along + downstream, across + to the right; the cam is width/4 right of the centre line, so across < -width/4 is the far side)}}}
 The characters' outlines come from scripts/taipei-glyphs.py (docs/data/taipei-marks/glyphs.json): run it after this.
 docs/data/taipei-marks/index.json lists the districts that have a file.
@@ -104,7 +104,7 @@ def main():
     R = {i: r for i, r in R.items() if r.get('n')}  # 無街景: read, nothing to draw
     import math
     for i, r in R.items():                          # how far the panorama sits from where the target asked for it
-        t = T[i][1]; r['h'] = t['heading']
+        t = T[i][1]; r['h'] = t['heading']; r['cam'] = t['cam']   # the map's #sv falls back to it when there is no C
         if 'c' not in r: continue
         (lo0, la0), (lo, la) = t['cam'], r['c']; h = math.radians(t['heading'])
         dx = (lo - lo0) * 111320 * math.cos(math.radians(la0)); dy = (la - la0) * 110540
