@@ -1634,10 +1634,11 @@ const DPR={real:null,cap:2,install(){if(this.real)return;const d=Object.getOwnPr
 let SV0=null,SVOFF=false;
 function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+lng+hd))return;
  if(SV0){try{map.transform.fov=SV0.fov}catch(e){}}  // fresh start, so the cap below is measured the same way each time
+ else SV0={fov:map.transform.fov,maxZ:map.getMaxZoom(),maxP:map.getMaxPitch()};   // the normal map's limits, before they change
  state.is3d=true;$('#d3').setAttribute('aria-pressed',true);apply3d(true);map.setMaxZoom(24);map.setMaxPitch(85);
  // Mapbox caps the vertical fov at 60°, so on a landscape screen the horizontal view is narrower than the panorama's 90°.
  const c=map.getCanvas(),asp=c.clientWidth/c.clientHeight,vfov=Math.min(60,2*Math.atan(Math.tan(hfov*Math.PI/360)/asp)*180/Math.PI);
- if(!SV0)SV0={fov:map.transform.fov,maxZ:map.getMaxZoom(),maxP:map.getMaxPitch()};try{map.transform.fov=vfov}catch(e){}
+ try{map.transform.fov=vfov}catch(e){}
  const put=()=>{const g=(map.queryTerrainElevation&&map.queryTerrainElevation([lng,lat]))||0,o=map.getFreeCameraOptions();
   o.position=mapboxgl.MercatorCoordinate.fromLngLat([lng,lat],g+eye);o.setPitchBearing(90+pitch,hd);map.setFreeCameraOptions(o)};
  put();requestAnimationFrame(put);   // again once the new fov is in, and while the terrain under it sharpens
