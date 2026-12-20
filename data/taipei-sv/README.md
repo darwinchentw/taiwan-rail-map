@@ -11,7 +11,7 @@
 - `readings/{批次}.txt`：判讀原文。一個批次一個檔，例如 `readings/B04.txt`。
 - `../../docs/data/taipei-marks/`：地圖讀的資料，由下面的指令產生，不要手改。
 - 人工比對：地圖網址加 `#sv=中正-158`（用判讀的 `C|` 位置和目標的 heading），或 `#sv=緯度,經度,heading`。相機放到跟街景
-  同一點、pitch -15、fov 90、眼高 2.5 m。同一頁可在主控台連續呼叫 `svTarget('中正-159')`，不會多算 Mapbox 載入。
+  同一點、pitch -15、眼高 2.5 m；Mapbox 垂直視角上限 60°，橫向畫面的左右會比街景的 90° 窄一些。同一頁可在主控台連續呼叫 `svTarget('中正-159')`，不會多算 Mapbox 載入。
 
 ## 流程
 1. `python3 scripts/taipei-sv-batch.py B##`：列出還沒讀的 shot，每行是 shot 編號、這張圖要讀的目標、站點（緯度,經度、heading、pitch、fov）。

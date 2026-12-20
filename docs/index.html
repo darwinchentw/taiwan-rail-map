@@ -1632,13 +1632,15 @@ const DPR={real:null,cap:2,install(){if(this.real)return;const d=Object.getOwnPr
  };
 // Street-level camera: #sv=lat,lng,heading[,pitch,fov] matches a street-level panorama (pitch -15, horizontal fov 90, eye ~2.5 m).
 function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+lng+hd))return;
- set3d(true,false);map.setMaxZoom(24);map.setMaxPitch(89);
- const c=map.getCanvas(),asp=c.clientWidth/c.clientHeight,vfov=2*Math.atan(Math.tan(hfov*Math.PI/360)/asp)*180/Math.PI;
+ state.is3d=true;$('#d3').setAttribute('aria-pressed',true);apply3d(true);map.setMaxZoom(24);map.setMaxPitch(85);
+ // Mapbox caps the vertical fov at 60°, so on a landscape screen the horizontal view is narrower than the panorama's 90°.
+ const c=map.getCanvas(),asp=c.clientWidth/c.clientHeight,vfov=Math.min(60,2*Math.atan(Math.tan(hfov*Math.PI/360)/asp)*180/Math.PI);
  try{map.transform.fov=vfov}catch(e){}
- const g=(map.queryTerrainElevation&&map.queryTerrainElevation([lng,lat]))||0,o=map.getFreeCameraOptions();
- o.position=mapboxgl.MercatorCoordinate.fromLngLat([lng,lat],g+eye);o.setPitchBearing(90+pitch,hd);map.setFreeCameraOptions(o);
- const q=new URLSearchParams(location.hash.slice(1));q.set('sv',[lat,lng,hd,pitch,hfov].join(','));history.replaceState(null,'','#'+q);
- window.__rail&&(window.__rail.svView=svView);
+ const put=()=>{const g=(map.queryTerrainElevation&&map.queryTerrainElevation([lng,lat]))||0,o=map.getFreeCameraOptions();
+  o.position=mapboxgl.MercatorCoordinate.fromLngLat([lng,lat],g+eye);o.setPitchBearing(90+pitch,hd);map.setFreeCameraOptions(o)};
+ put();requestAnimationFrame(put);   // again once the new fov has taken effect
+ const q=new URLSearchParams(location.hash.slice(1)),v=q.get('sv');if(!v||/^[\d.,-]+$/.test(v))q.set('sv',[lat,lng,hd,pitch,hfov].join(','));  // keep an id
+ history.replaceState(null,'','#'+q);
  return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
 // #sv=中正-158: the reading's pano (C| line) and heading, from docs/data/taipei-marks; falls back to nothing if unread.
 async function svTarget(id){try{const M=await(await fetch(`data/taipei-marks/${id.split('-')[0]}區.json`)).json();
