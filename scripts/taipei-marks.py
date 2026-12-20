@@ -63,7 +63,9 @@ def parse(text):
         except (IndexError, ValueError): errs.append(f'bad line: {line}')
     for i, r in out.items():
         n = r.get('n')
-        if not n: errs.append(f'{i}: no N'); continue
+        if not n:
+            if r.get('q') == '無街景': continue
+            errs.append(f'{i}: no N'); continue
         for key, ln, ok in (('k', n, KINDS), ('a', n, ARROWS), ('d', n + 1, LINES)):
             v = r.get(key)
             if v is None: errs.append(f'{i}: no {key.upper()}'); continue
@@ -93,6 +95,7 @@ def main():
         if os.path.exists(p): T.update({t['id']: (d, t) for t in json.load(open(p))})
     errs += [f'{i}: not a target' for i in R if i not in T]
     if errs: sys.exit('\n'.join(errs))
+    R = {i: r for i, r in R.items() if r.get('n')}  # 無街景: read, nothing to draw
     os.makedirs(OUT, exist_ok=True); by = {}
     for i, r in R.items():
         d, t = T[i]; by.setdefault(d, {}).setdefault(t['key'], {})[t['dir']] = {'id': i, **r}
