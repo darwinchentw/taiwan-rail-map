@@ -1638,7 +1638,7 @@ function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+
  try{map.transform.fov=vfov}catch(e){}
  const put=()=>{const g=(map.queryTerrainElevation&&map.queryTerrainElevation([lng,lat]))||0,o=map.getFreeCameraOptions();
   o.position=mapboxgl.MercatorCoordinate.fromLngLat([lng,lat],g+eye);o.setPitchBearing(90+pitch,hd);map.setFreeCameraOptions(o)};
- put();requestAnimationFrame(put);   // again once the new fov has taken effect
+ put();requestAnimationFrame(put);map.once("idle",put);   // again once the new fov and the terrain under it are in
  const q=new URLSearchParams(location.hash.slice(1)),v=q.get('sv');if(!v||/^[\d.,-]+$/.test(v))q.set('sv',[lat,lng,hd,pitch,hfov].join(','));  // keep an id
  history.replaceState(null,'','#'+q);
  return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
