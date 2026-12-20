@@ -1631,15 +1631,21 @@ const DPR={real:null,cap:2,install(){if(this.real)return;const d=Object.getOwnPr
  restore(){if(!this.real)return;try{if(this.real.d)Object.defineProperty(window,'devicePixelRatio',this.real.d);else delete window.devicePixelRatio}catch(e){}this.real=null},
  };
 // Street-level camera: #sv=lat,lng,heading[,pitch,fov] matches a street-level panorama (pitch -15, horizontal fov 90, eye ~2.5 m).
+let SV0=null,SVOFF=false;
 function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+lng+hd))return;
+ if(SV0){try{map.transform.fov=SV0.fov}catch(e){}}  // fresh start, so the cap below is measured the same way each time
  state.is3d=true;$('#d3').setAttribute('aria-pressed',true);apply3d(true);map.setMaxZoom(24);map.setMaxPitch(85);
  // Mapbox caps the vertical fov at 60°, so on a landscape screen the horizontal view is narrower than the panorama's 90°.
  const c=map.getCanvas(),asp=c.clientWidth/c.clientHeight,vfov=Math.min(60,2*Math.atan(Math.tan(hfov*Math.PI/360)/asp)*180/Math.PI);
- try{map.transform.fov=vfov}catch(e){}
+ if(!SV0)SV0={fov:map.transform.fov,maxZ:map.getMaxZoom(),maxP:map.getMaxPitch()};try{map.transform.fov=vfov}catch(e){}
  const put=()=>{const g=(map.queryTerrainElevation&&map.queryTerrainElevation([lng,lat]))||0,o=map.getFreeCameraOptions();
   o.position=mapboxgl.MercatorCoordinate.fromLngLat([lng,lat],g+eye);o.setPitchBearing(90+pitch,hd);map.setFreeCameraOptions(o)};
  put();requestAnimationFrame(put);   // again once the new fov is in, and while the terrain under it sharpens
- const t0=performance.now(),again=()=>{put();if(performance.now()-t0<10000)map.once("idle",again)};map.once("idle",again);
+ let user=false;const stop=()=>{user=true};map.once("dragstart",stop);map.once("wheel",stop);map.once("touchstart",stop);map.once("mousedown",stop);
+ const t0=performance.now(),again=()=>{if(user)return;put();if(performance.now()-t0<10000)map.once("idle",again)};map.once("idle",again);
+ if(!SVOFF){SVOFF=true;map.on("moveend",()=>{if(!SV0||map.getZoom()>=19)return;   // zoomed back out: the normal map again
+  try{map.transform.fov=SV0.fov}catch(e){}map.setMaxPitch(SV0.maxP);map.setMaxZoom(SV0.maxZ);SV0=null;
+  const q=new URLSearchParams(location.hash.slice(1));q.delete("sv");history.replaceState(null,"","#"+q)})}
  const q=new URLSearchParams(location.hash.slice(1)),v=q.get('sv');if(!v||/^[\d.,-]+$/.test(v))q.set('sv',[lat,lng,hd,pitch,hfov].join(','));  // keep an id
  history.replaceState(null,'','#'+q);
  return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
