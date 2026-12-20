@@ -1596,7 +1596,7 @@ function init(){if(isMB())rdMbRead();addLayers();addLabels();ready=true;map.on('
  map.on('dragstart',e=>{if(state.follow&&e.originalEvent){setFollow('off')}});
  whenIdle(loadAirspace,800);
  {const q=new URLSearchParams(location.hash.slice(1)),m=q.get('mode');if(m&&m!=='live'&&MODES[m])setMode(m,q.get('check'))}
- {const v=new URLSearchParams(location.hash.slice(1)).get('sv');if(v&&isMB())whenIdle(()=>svView(...v.split(',').map(Number)),300)}
+ {const v=new URLSearchParams(location.hash.slice(1)).get('sv');if(v&&isMB())whenIdle(()=>/^[\d.,-]+$/.test(v)?svView(...v.split(',').map(Number)):svTarget(v),300)}
  whenIdle(loadRain,1200);
  refresh()}
 
@@ -1640,7 +1640,11 @@ function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+
  const q=new URLSearchParams(location.hash.slice(1));q.set('sv',[lat,lng,hd,pitch,hfov].join(','));history.replaceState(null,'','#'+q);
  window.__rail&&(window.__rail.svView=svView);
  return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
-window.svView=svView;
+// #sv=中正-158: the reading's pano (C| line) and heading, from docs/data/taipei-marks; falls back to nothing if unread.
+async function svTarget(id){try{const M=await(await fetch(`data/taipei-marks/${id.split('-')[0]}區.json`)).json();
+ for(const v of Object.values(M))for(const r of Object.values(v))if(r.id===id&&r.c&&r.h!=null)return svView(r.c[1],r.c[0],r.h)}catch(e){}
+ console.warn('svTarget: no pano for',id)}
+window.svView=svView;window.svTarget=svTarget;
 async function tryMapbox(opts){const q=new URLSearchParams(location.search).get('engine');
  if(!MAPBOX_TOKEN||q==='maplibre')return false;
  if(q!=='mapbox'&&store.get('mbfail')===twDay())return false;

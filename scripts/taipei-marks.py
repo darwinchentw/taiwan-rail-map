@@ -21,12 +21,15 @@ lane next to the centre line or the left kerb):
                             long and 1 m wide; road names are often painted smaller). Chinese runs along the lane, read
                             from the far end (由遠而近); digits (速限) stand side by side across it. 禁行機車 and digits
                             are yellow (第178、179條), the rest white. Any number of T lines
+  C|25.0114695,121.5360108  where the panorama actually is (lat,lng): street-level imagery
+                            snaps to the nearest pano, often metres away from the target's cam; optional
   ?|...                     what could not be seen
 Readings are merged into the district's file under their block code (the key the map's lane tiles carry) and way (f along
 the block's centre line, b against it); a later reading of the same target replaces the earlier one.
 
 File format: {code: {"f" | "b": {"id", "n", "k": [..], "a": [..], "d": [..], "s", "z": [[kind, lane from, lane to, s0, s1]],
-  "t": [[lane from, lane to, text, s, character length or null]], "q"}}}
+  "t": [[lane from, lane to, text, s, character length or null]], "q", "c": [lng, lat], "h": heading, "off": [along,
+  across] metres from the target's cam (along + downstream, across + to the right; the cam is width/4 right of the centre line, so across < -width/4 is the far side)}}}
 The characters' outlines come from scripts/taipei-glyphs.py (docs/data/taipei-marks/glyphs.json): run it after this.
 docs/data/taipei-marks/index.json lists the districts that have a file.
 """
@@ -58,6 +61,9 @@ def parse(text):
             elif k == 'T':
                 a, b = (f[1].split('-') + [f[1]])[:2]
                 cur['t'].append([int(a), int(b), f[2], float(f[3]), float(f[4]) if len(f) > 4 and f[4] else None])
+            elif k == 'C':
+                la, lo = (float(x) for x in f[1].split(','))
+                cur['c'] = [round(lo, 7), round(la, 7)]
             elif k == '?': cur['q'] = f[1]
             else: errs.append(f'unknown line: {line}')
         except (IndexError, ValueError): errs.append(f'bad line: {line}')
@@ -96,6 +102,16 @@ def main():
     errs += [f'{i}: not a target' for i in R if i not in T]
     if errs: sys.exit('\n'.join(errs))
     R = {i: r for i, r in R.items() if r.get('n')}  # 無街景: read, nothing to draw
+    import math
+    for i, r in R.items():                          # how far the panorama sits from where the target asked for it
+        t = T[i][1]; r['h'] = t['heading']
+        if 'c' not in r: continue
+        (lo0, la0), (lo, la) = t['cam'], r['c']; h = math.radians(t['heading'])
+        dx = (lo - lo0) * 111320 * math.cos(math.radians(la0)); dy = (la - la0) * 110540
+        a, c = dx * math.sin(h) + dy * math.cos(h), dx * math.cos(h) - dy * math.sin(h)
+        r['off'] = [round(a, 1), round(c, 1)]
+        if abs(a) > 15 or c < -t['width'] / 4: print(f'check {i}: pano {a:+.0f} m along, {c:+.0f} m across'
+                                                       + (' (可能在對向，分隔島路段常誤報)' if c < -t['width'] / 4 else ''))
     os.makedirs(OUT, exist_ok=True); by = {}
     for i, r in R.items():
         d, t = T[i]; by.setdefault(d, {}).setdefault(t['key'], {})[t['dir']] = {'id': i, **r}

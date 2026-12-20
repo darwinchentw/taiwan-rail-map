@@ -10,15 +10,17 @@
   相機相距 15 m 內、方向差 20° 內的目標共用一張。
 - `readings/{批次}.txt`：判讀原文。一個批次一個檔，例如 `readings/B04.txt`。
 - `../../docs/data/taipei-marks/`：地圖讀的資料，由下面的指令產生，不要手改。
-- 人工比對：地圖網址加 `#sv=緯度,經度,heading`，相機會放到跟街景同樣的位置、pitch -15、fov 90、眼高 2.5 m。
+- 人工比對：地圖網址加 `#sv=中正-158`（用判讀的 `C|` 位置和目標的 heading），或 `#sv=緯度,經度,heading`。相機放到跟街景
+  同一點、pitch -15、fov 90、眼高 2.5 m。同一頁可在主控台連續呼叫 `svTarget('中正-159')`，不會多算 Mapbox 載入。
 
 ## 流程
 1. `python3 scripts/taipei-sv-batch.py B##`：列出還沒讀的 shot，每行是 shot 編號、這張圖要讀的目標、站點（緯度,經度、heading、pitch、fov）。
-2. 一次做 3 個 shot，每個是：到站點 → 等全景載完 → 截圖（scale 0.6）。每個 shot 只截一張；超過 6 車道才補一張。
+2. 一次做 3 個 shot，每個是：到站點 → 等全景載完 → 截圖（scale 0.6）。   全景實際所在的位置（常和站點差幾公尺）寫成 `C|`。全景還沒載完、截到模糊縮圖時，那段不寫 `C|`，看得清楚的照讀。
 3. 共用一張圖的目標，每個都要寫一段判讀。看不到的欄位整行省略、原因寫在 `?|`，不要為了它補截圖。
-4. 判讀直接追加到 `readings/B##.txt`，每讀完 10 段存一次，避免中斷時遺失。
+4. 判讀直接追加到 `readings/B##.txt`，每 5 個 shot 用一次 Bash 寫入，不要每張各寫一次。
 5. 整批讀完後（第一次先 `pip install --break-system-packages shapely`，字形腳本需要）：
    - `python3 scripts/taipei-marks.py`：從所有 readings 重建每個行政區的 json。任何一筆有錯就整個退出、什麼都不寫，要改到沒有錯誤訊息為止。
+     它會用 `C|` 算全景離目標相機的偏移，印出 `check 目標: …`。這些目標回頭看一下判讀，尤其是可能在對向的。
    - `python3 scripts/taipei-glyphs.py /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc 3`：重建字形。
 6. commit：author 和 committer 都是 `darwinchentw <98590696+darwinchentw@users.noreply.github.com>`，
    不加 Co-Authored-By 或任何 Claude 字樣。推送前先問。
@@ -35,6 +37,7 @@ D|分隔線，車道數+1 條（含兩側）：D 白虛線、W 白實線、WW �
 S|停止線離斑馬線的公尺數
 Z|種類|起始車道-結束車道|起點公尺|終點公尺      CH 槽化線、MB 機車停等區、LT 待轉區（上游為負）
 T|車道或車道範圍|文字|字的近端離停止線公尺|字長   字長選填，預設 2.5；路名目測多為 1.2
+C|實際全景的緯度,經度（選填）
 ?|看不清楚的部分，10 字以內
 ```
 - 列表用逗號分隔：`K|G,G,G`、`A|SL,S,SR`、`D|ISL,D,D,E`。
@@ -49,6 +52,7 @@ T|車道或車道範圍|文字|字的近端離停止線公尺|字長   字長選
 
 ## 省 token 的規則
 - 只回報數字和結果，不描述圖片，也不在對話裡複述判讀內容。
-- 截圖一律 scale 0.6，不用 zoom，不 read_page。
+- 截圖一律 scale 0.5，不用 zoom，不 read_page。
+- 判讀時不截自己的地圖；比對由人用 `#sv` 做，或每批最多抽查 3 個。
 - 不畫比對圖，不重建車道圖磚，不讀 roadmarks.js。整批讀完只跑第 5 步。
 - 一個 shot 失敗（沒全景、載入失敗）就在每個目標寫 `?|無街景`，直接跳下一個，不重試。
