@@ -629,11 +629,12 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     if (PO.length) { fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); nCw++; } }
   // Junction marks read from street-level imagery (docs/data/taipei-marks/junctions.json), at their own coordinates:
   // lt 待轉區 [centre, heading, width across, depth along], gl 導引線 (dashed), wl 左彎待轉區 [lines from the right side to the left], bx 自行車穿越道 (two lines, a symbol at each
-  // end), sy a symbol [near end, heading, kind], ar 指向線 away from any stop line [tip, heading, kinds]
-  if (!snap) { const PO = [], put = Q => { const c = Q.map(T.back); let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) c.reverse(); c.push(c[0]); PO.push([c]); };
+  // end), sy a symbol [near end, heading, kind], ar 指向線 away from any stop line [tip, heading, kinds], yb 網狀線 [corners, spacing],
+  // ch 槽化線 [outline, heading of the bars, [on, gap]], ln a white line [points, width], tx 標字 [near end, heading, text, length, pitch or width, glyphs]
+  if (!snap) { const PO = [], PY = [], put = (Q, out = PO) => { if (Q.length < 3) return; const c = Q.map(T.back); let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) c.reverse(); c.push(c[0]); out.push([c]); };
     const place = ([x, y], h) => { const r = h * Math.PI / 180, f = [Math.sin(r), Math.cos(r)]; return ([u, v]) => [x + f[0] * u - f[1] * v, y + f[1] * u + f[0] * v]; };
     for (const t of city) for (const [kind, ...a] of t.j || []) { if (kind === 'cw' || kind === 'cx' || kind === 'bl') continue;
-      const first = T.to('gl bx wl sl'.includes(kind) ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
+      const first = T.to('gl bx wl sl yb ch ln'.includes(kind) ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
       if (kind === 'lt') { const f = place(first, a[1]), w = a[2] / 2, d = a[3] / 2; for (const Q of strokes([[-d, -w], [d, -w], [d, w], [-d, w], [-d, -w]], .15)) put(Q.map(f)); }
       else if (kind === 'sl') for (const q of strokes(a[0].map(T.to), RULE.stop)) put(q);
       else if (kind === 'gl') { const g = path(a[0].map(T.to)), [on, gap] = a[1] || [.5, .5]; if (g) for (let s = 0; s + on <= g.len; s += on + gap) { const P = at(g, s), Q = at(g, s + on); for (const q of strokes([[P.x, P.y], [Q.x, Q.y]], .1)) put(q); } }
@@ -646,9 +647,20 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         for (const s of [1, -1]) { const E = C.map((p, i) => { const m = un[Math.max(0, i - 1)], n = un[Math.min(N - 1, i)], k = w * s / (1 + m[0] * n[0] + m[1] * n[1]); return [p[0] + (m[0] + n[0]) * k, p[1] + (m[1] + n[1]) * k]; }); for (const q of strokes(E, .1)) put(q); }
         const hd = (P, Q) => Math.atan2(Q[0] - P[0], Q[1] - P[1]) * 180 / Math.PI, k = Math.min(1, (a[1] - .3) / 2);
         for (const [c, hh] of [[C[0], hd(C[0], C[1])], [C[N], hd(C[N], C[N - 1])]]) { const f = place(c, hh); for (const q of symbol('BI')) put(q.map(([u, v]) => f([1 + u * k, v * k]))); } }
+      else if (kind === 'yb' || kind === 'ch') { const L = a[0].map(T.to), yb = kind === 'yb', out = yb ? PY : PO;
+        const bars = (h, on, step) => { const n = [Math.cos(h), -Math.sin(h)], v = L.map(q => q[0] * n[0] + q[1] * n[1]), hi = Math.max(...v); for (let s = Math.min(...v) + step / 2; s < hi; s += step) put(band(L, n, s, s + on), out); };
+        if (yb) { const h = Math.atan2(L[1][0] - L[0][0], L[1][1] - L[0][1]); for (const d of [1, -1]) bars(h + d * Math.PI / 4, .15, a[1]); }
+        else bars(a[1] * Math.PI / 180, a[2][0], a[2][0] + a[2][1]);
+        for (const q of strokes([...L, L[0]], yb ? .2 : .15)) put(q, out); }
+      else if (kind === 'ln') for (const q of strokes(a[0].map(T.to), a[1])) put(q);
+      else if (kind === 'tx') { const f = place(first, a[1]), G = a[5] || {}, ch = [...a[2]], n = ch.length, num = /^[\d-]+$/.test(a[2]), out = a[2] === '禁行機車' || /^\d+$/.test(a[2]) ? PY : PO, len = a[3];
+        const w = num ? a[4] / (n * 1.2 - .2) : Math.min(1, len / 1.4);
+        ch.forEach((c, i) => { const u0 = num ? 0 : (n - 1 - i) * a[4], v0 = num ? a[4] / 2 - i * w * 1.2 : w / 2;
+          for (const P of G[c] || []) out.push(P.map((R, k) => { const q = R.map(([x, y]) => T.back(f([u0 + y * len, v0 - x * w]))); let A = 0; q.forEach((p, m) => { const r = q[(m + 1) % q.length]; A += p[0] * r[1] - r[0] * p[1]; }); if ((A > 0) !== (k === 0)) q.reverse(); q.push(q[0]); return q; })); }); }
       else if (kind === 'sy') { const f = place(first, a[1]); for (const Q of symbol(a[2])) put(Q.map(([u, v]) => f([u, v]))); }
       else if (kind === 'ar') { const f = place(first, a[1]); for (const Q of arrow(new Set(a[2].split('')))) put(Q.map(([u, v]) => f([u - RULE.arrow.len, v]))); } }
-    if (PO.length) fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); }
+    if (PO.length) fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } });
+    if (PY.length) fills.push({ type: 'Feature', properties: { y: 1 }, geometry: { type: 'MultiPolygon', coordinates: PY } }); }
   if (!snap) for (const k of ['r', 'yl']) if (CL[k].length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: CL[k] } });
 
   // ---- street furniture (3D models) ----
@@ -837,7 +849,8 @@ export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUr
       fetch(marksUrl + 'junctions.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => Object.assign(JUNC, m)).catch(() => {}),
       ...(j.files || []).map(f => fetch(marksUrl + encodeURIComponent(f) + '.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : {}).then(m => Object.assign(MARKS, m)).catch(() => {}))]))
     // each way that writes 標字 carries the outlines of its characters
-    .then(([G]) => { for (const ways of Object.values(MARKS)) for (const w of Object.values(ways)) if (w.t) { w.G = {}; for (const t of w.t) for (const c of t[2]) if (G[c]) w.G[c] = G[c]; } })
+    .then(([G]) => { for (const ways of Object.values(MARKS)) for (const w of Object.values(ways)) if (w.t) { w.G = {}; for (const t of w.t) for (const c of t[2]) if (G[c]) w.G[c] = G[c]; }
+      for (const its of Object.values(JUNC)) for (const it of its) if (it[0] === 'tx') it[6] = Object.fromEntries([...it[3]].filter(c => G[c]).map(c => [c, G[c]])); })
     .catch(() => {});
   if (cityUrl) marksIn.then(() => fetch(cityUrl + 'index.json', { cache: 'no-cache' })).then(r => r.ok ? r.json() : null).then(j => { if (j) { CITY.idx = j; CITY.keys = new Set(j.keys); refresh(); } }).catch(() => {});
   const cityTiles = (c, radius) => { if (!CITY.idx) return []; const t = CITY.idx.tile, dx = (radius + 100) / 101000 , dy = (radius + 100) / 111000, out = [];

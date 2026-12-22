@@ -114,6 +114,13 @@ def junctions():
       BX|lat,lng;lat,lng;...|width       a 自行車穿越道 along its middle, with a point at each bend
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
       SY|lat,lng|heading|SB              a symbol by its near end: SB 自行車 with chevrons (共用車道), MO, BI
+      YB|lat,lng;lat,lng;...|spacing     a 網狀線 (yellow box): its corners in turn, the first two along its long side; the
+                                         lines inside run at 45 degrees to that side, spacing metres apart
+      CH|lat,lng;...|heading|on,gap      a 槽化線 off the lanes: its outline, the way its bars point, their width and gap
+      LN|lat,lng;lat,lng;...|width       a white solid line: 行人對角線's sides, 視障引導標線, a turn's edge line
+      TX|lat,lng|heading|text|len|pitch  a 標字 off the lanes: the middle of its near end and the way its reader faces. Chinese
+                                         runs along the way, each character len metres long, one every pitch metres; numerals
+                                         stand side by side, pitch metres wide in all. 禁行機車 and speed limits are yellow
       ?|...                              what is uncertain (not published)"""
     src = os.path.join(TARGETS, 'junctions.txt')
     if not os.path.exists(src): return
@@ -134,10 +141,14 @@ def junctions():
         elif f[0] == 'SY':
             if f[3] not in SYMBOLS: sys.exit(f'junctions.txt: {raw}')
             it = ['sy', ll(f[1]), float(f[2]), f[3]]
+        elif f[0] == 'YB': it = ['yb', [ll(p) for p in f[1].split(';')], float(f[2])]
+        elif f[0] == 'CH': it = ['ch', [ll(p) for p in f[1].split(';')], float(f[2]), [float(x) for x in f[3].split(',')]]
+        elif f[0] == 'LN': it = ['ln', [ll(p) for p in f[1].split(';')], float(f[2])]
+        elif f[0] == 'TX': it = ['tx', ll(f[1]), float(f[2]), f[3], float(f[4]), float(f[5])]
         elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]
         elif not f[0] or f[0][0] in '#?': continue
         else: sys.exit(f'junctions.txt: {raw}')
-        p = it[1] if f[0] in ('LT', 'AR', 'CX', 'SY') else it[3][0] if f[0] == 'CW' else it[2][0] if f[0] == 'BL' else it[1][0]
+        p = it[1] if f[0] in ('LT', 'AR', 'CX', 'SY', 'TX') else it[3][0] if f[0] == 'CW' else it[2][0] if f[0] == 'BL' else it[1][0]
         by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
     json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
     print(f'junctions.json: {sum(map(len, by.values()))} marks')

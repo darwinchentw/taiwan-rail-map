@@ -4,7 +4,8 @@
   pip install fonttools shapely
   python3 scripts/taipei-glyphs.py FONT [FACE]      e.g. NotoSansCJK-Bold.ttc 3 (Noto Sans CJK TC Bold; SIL OFL)
 
-Run after scripts/taipei-marks.py: it takes every character of every T line (標字) in docs/data/taipei-marks/*.json.
+Run after scripts/taipei-marks.py: it takes every character of every T line (標字) in docs/data/taipei-marks/*.json and every TX
+line of junctions.json.
 roadmarks.js stretches each outline into the character's box on the road (第150條: 變體字, 250 x 100 cm unless the
 reading gives another length), so the outlines are kept in the font's own box: x from 0 to the glyph's advance, y from
 the ideographic bottom to the top, both scaled to 0..1 (a numeral: its own outline's box, so it fills the box on the road). Each character is a list of polygons, [outer ring, holes ...],
@@ -73,6 +74,9 @@ def main():
     chars = set()
     for f in glob.glob(os.path.join(DIR, '*.json')):
         if os.path.basename(f) in ('index.json', 'glyphs.json'): continue
+        if os.path.basename(f) == 'junctions.json':
+            for its in json.load(open(f)).values(): chars |= {c for it in its if it[0] == 'tx' for c in it[3]}
+            continue
         for ways in json.load(open(f)).values():
             for w in ways.values():
                 for t in w.get('t', []): chars |= set(t[2])

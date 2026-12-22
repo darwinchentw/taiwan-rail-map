@@ -10,6 +10,7 @@ const read = f => JSON.parse(fs.readFileSync(f)), m = await import('file://' + R
 const idx = read(D + 'taipei/index.json'), G = read(D + 'taipei-marks/glyphs.json'), MARKS = {}, J = fs.existsSync(D + 'taipei-marks/junctions.json') ? read(D + 'taipei-marks/junctions.json') : {};
 for (const f of read(D + 'taipei-marks/index.json').files) Object.assign(MARKS, read(D + 'taipei-marks/' + f + '.json'));
 for (const b of Object.values(MARKS)) for (const w of Object.values(b)) if (w.t) w.G = G.glyphs || G;
+for (const its of Object.values(J)) for (const it of its) if (it[0] === 'tx') it[6] = G;
 const marks = (c, radius) => { const T = idx.tile, a = Math.floor(c[0] / T), b = Math.floor(c[1] / T), city = [];
   for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = (a + i) + '_' + (b + j), p = D + 'taipei/' + k + '.json'; if (!fs.existsSync(p)) continue;
     const v = m.decodeCity(read(p), k, idx); if (m.addBlocks) m.addBlocks(v, J[k]); for (const l of v.l) if (l.code && MARKS[l.code]) l.mk = MARKS[l.code]; v.j = J[k] || []; city.push(v); }
