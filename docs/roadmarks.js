@@ -765,7 +765,9 @@ export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, 
 // Carriageways the tiles have no lanes for, read from street-level imagery (junctions.json 'bl'): [code, line, width, lanes]
 // A sixth field names the tile's block it takes over from: that block then starts where this one ends.
 export function addBlocks(v, J) { for (const [k, code, co, w, lf, from] of J || []) if (k === 'bl') {
-    const o = from && v.l.find(b => b.code === from); if (o) {
+    const all = from && from[0] === '!', o = from && v.l.find(b => b.code === (all ? from.slice(1) : from));   // '!code': stands in for the whole block
+    if (o && all) v.l.splice(v.l.indexOf(o), 1);
+    else if (o) {
       const D = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, A = co[0], Z = co[co.length - 1], n = o.co.length;
       // on the way in it stands in for the end of the block, on the way out for its start
       const inb = D(Z, o.co[n - 1]) < D(A, o.co[0]), E = inb || D(A, o.co[0]) > D(Z, o.co[0]) ? A : Z;   // a way in may also run against its block
