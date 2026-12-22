@@ -13,6 +13,9 @@ Only the fields named in KINDS are written. The sources also hold names of staff
 addresses, and petition records (editby, pkpern, pkaply, pkadrs, pkgoup, rpfrom, rparea, rplocation, rpdate, memo …):
 none of those is ever copied.
 
+At the end scripts/taipei-ids.py gives every record its own number (編號: XW-44819, TS-0001 …), in place of the city's bare one.
+Its list data/taipei-ids/市府設施編號.csv keeps the numbers the same from one build to the next: commit it with the tiles.
+
 Tile format (integers are 1e-6 degrees): {"s": [strings], "f": [[kind, shape, coords, values]]}
   kind     index into index.json "kinds"
   shape    0 point, 1 line, 2 polygon; coords: first point from the tile's south-west corner, then deltas
@@ -247,6 +250,7 @@ json.dump({'built': datetime.datetime.now(datetime.timezone(datetime.timedelta(h
            'sources': {'crosswalks': {'name': '臺北市標線型人行道（含行穿線）', 'by': '臺北市交通管制工程處', 'file': os.path.basename((dated or find('grapline_*.shp'))[-1])}},
            'cats': ['枕木紋 40', '枕木紋 80', '斑馬紋'], 'refs': used, 'items': F4},
           open(os.path.join(AUDIT, 'facility.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+import subprocess; subprocess.run([sys.executable, os.path.join(HERE, 'taipei-ids.py'), 'city'], check=True)   # one number per record
 ac = collections.Counter(f[2] for f in F4)
 print(f"劃設 kept: {sorted(USUAL.get('劃設', ()))}; staff names screened: {len(STAFF)}")
 print(f"{dict(cnt)}; {len(tiles)} tiles, {size / 1e6:.1f} MB; F4 crosswalks {len(F4)} by age class {dict(sorted(ac.items()))} "

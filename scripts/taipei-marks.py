@@ -211,6 +211,7 @@ def main():
         json.dump(dict(sorted(M.items())), open(path, 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{os.path.relpath(path)}: {sum(len(v) for v in M.values())} ways on {len(M)} blocks')
     junctions()
+    import subprocess; subprocess.run([sys.executable, os.path.join(HERE, 'taipei-ids.py'), 'entry'], check=True)   # the readings' marks, one number each
     names = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f not in ('index.json', 'glyphs.json', 'junctions.json'))
     json.dump({'files': names}, open(os.path.join(OUT, 'index.json'), 'w'), ensure_ascii=False)
 
