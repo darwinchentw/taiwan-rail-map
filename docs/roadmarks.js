@@ -620,14 +620,17 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     else { const c = Math.SQRT1_2, d = [(o.u[0] + o.n[0]) * c, (o.u[1] + o.n[1]) * c], pd = o.L.map(q => q[0] * d[0] + q[1] * d[1]), p1 = Math.max(...pd), Z = RULE.zebra; for (let v = Math.min(...pd); v < p1; v += Z.w + Z.gap) put(band(o.L, d, v, v + Z.w)); put(band(o.L, o.u, o.u0, o.u0 + Z.line)); put(band(o.L, o.u, o.u1 - Z.line, o.u1)); }
     if (PO.length) { fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); nCw++; } }
   // Junction marks read from street-level imagery (docs/data/taipei-marks/junctions.json), at their own coordinates:
-  // lt 待轉區 [centre, heading, width across, depth along], gl 導引線 (dashed), bx 自行車穿越道 (two lines, a symbol at each
+  // lt 待轉區 [centre, heading, width across, depth along], gl 導引線 (dashed), wl 左彎待轉區 [right side, left side], bx 自行車穿越道 (two lines, a symbol at each
   // end), ar 指向線 away from any stop line [tip, heading, kinds]
   if (!snap) { const PO = [], put = Q => { const c = Q.map(T.back); let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) c.reverse(); c.push(c[0]); PO.push([c]); };
     const place = ([x, y], h) => { const r = h * Math.PI / 180, f = [Math.sin(r), Math.cos(r)]; return ([u, v]) => [x + f[0] * u - f[1] * v, y + f[1] * u + f[0] * v]; };
     for (const t of city) for (const [kind, ...a] of t.j || []) {
-      const first = T.to(kind === 'gl' || kind === 'bx' ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
+      const first = T.to(kind === 'gl' || kind === 'bx' || kind === 'wl' ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
       if (kind === 'lt') { const f = place(first, a[1]), w = a[2] / 2, d = a[3] / 2; for (const Q of strokes([[-d, -w], [d, -w], [d, w], [-d, w], [-d, -w]], .15)) put(Q.map(f)); }
       else if (kind === 'gl') { const g = path(a[0].map(T.to)), [on, gap] = a[1] || [.5, .5]; if (g) for (let s = 0; s + on <= g.len; s += on + gap) { const P = at(g, s), Q = at(g, s + on); for (const q of strokes([[P.x, P.y], [Q.x, Q.y]], .1)) put(q); } }
+      // 左彎待轉區: both sides dashed, a stop line across the far end
+      else if (kind === 'wl') { const E = []; for (const l of a) { const g = path(l.map(T.to)); if (!g) continue; for (let s = 0; s + .5 <= g.len; s += 1) { const P = at(g, s), Q = at(g, s + .5); for (const q of strokes([[P.x, P.y], [Q.x, Q.y]], .1)) put(q); } const e = at(g, g.len); E.push([e.x, e.y]); }
+        if (E.length === 2) for (const q of strokes(E, RULE.stop)) put(q); }
       else if (kind === 'bx') { const [P, Q] = a[0].map(T.to), l = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = [-(Q[1] - P[1]) / l * a[1] / 2, (Q[0] - P[0]) / l * a[1] / 2];
         for (const s of [1, -1]) for (const q of strokes([[P[0] + n[0] * s, P[1] + n[1] * s], [Q[0] + n[0] * s, Q[1] + n[1] * s]], .1)) put(q);
         const h = Math.atan2(Q[0] - P[0], Q[1] - P[1]) * 180 / Math.PI, k = Math.min(1, (a[1] - .3) / 2); for (const [c, hh] of [[P, h], [Q, h + 180]]) { const f = place(c, hh); for (const q of symbol('BI')) put(q.map(([u, v]) => f([1 + u * k, v * k]))); } }

@@ -99,6 +99,8 @@ def junctions():
     """data/taipei-sv/junctions.txt -> docs/data/taipei-marks/junctions.json, by Taipei tile. One junction per # block:
       LT|lat,lng|heading|width|depth     a 待轉區: its centre, the way its riders face on entering, metres across and along
       GL|lat,lng;lat,lng;...|on,gap      a 導引線 through the junction and its dash pattern in metres
+      WL|lat,lng;...|lat,lng;...         a 左彎待轉區 (left-turn waiting lane): its right side, then its left side, each from
+                                         the approach to the far end; dashed 0.5 m, with a stop line across the far end
       BX|lat,lng;lat,lng|width           a 自行車穿越道 along its middle
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
       ?|...                              what is uncertain (not published)"""
@@ -110,6 +112,7 @@ def junctions():
         f = [x.strip() for x in raw.strip().split('|')]
         if f[0] == 'LT': it = ['lt', ll(f[1]), *map(float, f[2:5])]
         elif f[0] == 'GL': it = ['gl', [ll(p) for p in f[1].split(';')], [float(x) for x in f[2].split(',')]]
+        elif f[0] == 'WL': it = ['wl', [ll(p) for p in f[1].split(';')], [ll(p) for p in f[2].split(';')]]
         elif f[0] == 'BX': it = ['bx', [ll(p) for p in f[1].split(';')], float(f[2])]
         elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]
         elif not f[0] or f[0][0] in '#?': continue
