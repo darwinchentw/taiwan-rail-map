@@ -1,0 +1,2 @@
+# junctions put off: name|lng,lat|why
+和平新生|121.5348993,25.0260473|天橋拆除前後街景混雜，行穿線後退約 7 m

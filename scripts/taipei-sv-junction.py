@@ -4,13 +4,18 @@
   python3 scripts/taipei-sv-junction.py urls 大安-062 大安-070 ...        the junction's approaches: street-level imagery links to shoot
   python3 scripts/taipei-sv-junction.py plan SHOTS.json OUT.png           the shots laid flat, over the city's outlines
   python3 scripts/taipei-sv-junction.py ll SHOTS.json x,y x,y ...         plan metres -> lat,lng for junctions.txt
+  python3 scripts/taipei-sv-junction.py list [N]                          signalled junctions not done yet, the busiest first
+  python3 scripts/taipei-sv-junction.py shots lng,lat                     the standard set of views round one
+  python3 scripts/taipei-sv-junction.py put lng,lat FILE                  append FILE to junctions.txt; @x,y in it is metres
+                                                                          east and north of the centre
 
 SHOTS.json: {"center": [lng, lat], "shots": [{"img", "lat", "lng", "h", "pitch": -25, "sx": 0, "sy": 0, "dh": 0}, ...]}.
 lat and lng are where the panorama itself stands. sx, sy (metres east, north) and dh (degrees) move a shot
-until its crosswalk lies on the city's outline (red). The camera is taken to be 2.5 m up with a 90 degree vertical view.
+until its crosswalk lies on the city's outline (red). Optional: "box": [x0, y0, x1, y1] in metres, "zoom" and "cols" crop
+and enlarge every shot's plan; "at": [x, y] moves the plan's middle, the labels staying metres from the centre. The camera is taken to be 2.5 m up with a 90 degree vertical view.
 Things standing up are smeared outwards; only what is painted on the road is true. Needs opencv-python-headless, numpy.
 """
-import sys, os, json, math, glob
+import sys, os, re, json, math, glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TILES = os.path.join(HERE, '..', 'docs', 'data', 'taipei')
@@ -31,6 +36,62 @@ def urls(ids):
     print('center', json.dumps([round(sum(p[1] for p in P) / len(P), 7), round(sum(p[0] for p in P) / len(P), 7)]))
 
 
+def near(a, b): return math.hypot((a[0] - b[0]) * kx(b[1]), (a[1] - b[1]) * KY)
+
+
+def signalled():
+    """Each signalled approach of the survey targets, moved on to the junction it runs into."""
+    O = []
+    for f in glob.glob(os.path.join(SV, '*區.json')):
+        if '補充' in f: continue
+        for t in json.load(open(f)):
+            if t.get('sig'): h = math.radians(t['heading']); x, y = t['cam']; O.append((x + math.sin(h) * 50 / kx(y), y + math.cos(h) * 50 / KY, t))
+    return O
+
+
+def todo(n):
+    A = signalled(); par = list(range(len(A)))
+    def root(i):
+        while par[i] != i: i = par[i]
+        return i
+    for i in range(len(A)):
+        for j in range(i):
+            if near(A[i], A[j]) < 35: par[root(i)] = root(j)
+    G = {}
+    for i, a in enumerate(A): G.setdefault(root(i), []).append(a)
+    done = [tuple(map(float, reversed(m))) for m in re.findall(r'(\d+\.\d+),(\d+\.\d+)', open(os.path.join(SV, 'junctions.txt')).read())]
+    held = [tuple(map(float, l.split('|')[1].split(','))) for l in open(os.path.join(SV, 'junctions-held.txt')) if l[0] not in '#\n']
+    L = []
+    for g in G.values():
+        c = [sum(a[k] for a in g) / len(g) for k in (0, 1)]
+        if not any(near(d, c) < 45 for d in done + held): L.append((-len(g), g[0][2]['id'], c, g))
+    L.sort(key=lambda r: r[:2]); print(len(L), 'junctions left,', sum(r[0] < -1 for r in L), 'with two approaches or more')
+    for _, _, c, g in L[:n]: print(f'{c[0]:.7f},{c[1]:.7f}', ' '.join(f"{a[2]['id']} {a[2]['key']}({a[2]['heading']})" for a in g))
+
+
+def shots(c):
+    H = []
+    for a in signalled():
+        if near(a, c) < 45:
+            for h in (a[2]['heading'], (a[2]['heading'] + 180) % 360):
+                if not any(abs((h - o + 180) % 360 - 180) < 30 for o in H): H.append(h)
+    def go(name, h, along, right, look, pitch):
+        r = math.radians(h); x = math.sin(r) * along + math.cos(r) * right; y = math.cos(r) * along - math.sin(r) * right
+        print(f'{name} viewpoint={c[1] + y / KY:.7f},{c[0] + x / kx(c[1]):.7f}&heading={round(look) % 360}&pitch={pitch}')
+    print('<below>&fov=90')
+    for h in sorted(H): go(f'{h} in', h, -26, 6, h, -25); go(f'{h} upstream', h, -48, 6, h, -20); go(f'{h} back', h, -22, 6, h + 180, -20); go(f'{h} out', h, 26, 6, h, -20)
+    for h in sorted(H)[:2]: go(f'{h + 60} middle', h, -6, 6, h + 60, -25)
+
+
+def put(c, f):
+    m = lambda g: f'{c[1] + float(g[2]) / KY:.7f},{c[0] + float(g[1]) / kx(c[1]):.7f}'
+    t = re.sub(r'@(-?[\d.]+),(-?[\d.]+)', m, open(f).read()).strip(); p = os.path.join(SV, 'junctions.txt'); old = open(p).read().rstrip('\n')
+    name = t.split('\n')[0]
+    if name[0] != '#': sys.exit('the first line is #name')
+    old = re.sub(rf'(?m)^{re.escape(name)}\n(?:(?!#).*\n?)*', '', old + '\n').rstrip('\n')      # written again: replaced
+    open(p, 'w').write(old + '\n' + t + '\n'); print(name, t.count('\n'), 'marks')
+
+
 def outlines(c):
     idx = json.load(open(os.path.join(TILES, 'index.json'))); K, T = idx['scale'], idx['tile']; C, S = [], []
     for i in (-1, 0, 1):
@@ -48,7 +109,7 @@ def outlines(c):
 
 def plan(J, out):
     import numpy as np, cv2
-    c = J['center']; N = 2 * R * PX; C, S = outlines(c); tiles = []
+    c0 = J['center']; ax, ay = J.get('at', [0, 0]); c = [c0[0] + ax / kx(c0[1]), c0[1] + ay / KY]; N = 2 * R * PX; C, S = outlines(c); tiles = []
     X, Y = np.meshgrid(np.arange(N) / PX - R, R - np.arange(N) / PX)
     q = lambda A: np.array([[(x + R) * PX, (R - y) * PX] for x, y in A], np.int32)
     for s in J['shots']:
@@ -59,18 +120,26 @@ def plan(J, out):
         u = np.where(z > .2, W / 2 + F * rt / zz, -9).astype('f4'); w = np.where(z > .2, H / 2 + F * v / zz, -9).astype('f4')
         o = cv2.remap(im, u, w, cv2.INTER_LINEAR, borderValue=(40, 40, 40))
         cv2.polylines(o, [q(A) for A in C], 1, (0, 0, 255), 1); cv2.polylines(o, [q(A) for A in S], 1, (255, 160, 0), 1)
-        for g in range(-30, 31, 5):
-            a = (g + R) * PX; col = (0, 255, 255) if g % 10 == 0 else (0, 120, 120)
-            cv2.line(o, (a, 0), (a, N), col, 1); cv2.line(o, (0, a), (N, a), col, 1)
-            cv2.putText(o, str(g), (a + 2, 12), 0, .4, (255, 255, 255), 1); cv2.putText(o, str(-g), (2, a - 2), 0, .4, (255, 255, 255), 1)
+        B = J.get('box'); z = J.get('zoom', 1)                              # metres from the centre
+        if B: x0, y0, x1, y1 = B; o = o[max(0, int((R - y1 + ay) * PX)):int((R - y0 + ay) * PX), max(0, int((x0 - ax + R) * PX)):int((x1 - ax + R) * PX)]
+        else: x0, y0, x1, y1 = ax - R, ay - R, ax + R, ay + R
+        if z != 1: o = cv2.resize(o, None, fx=z, fy=z, interpolation=cv2.INTER_CUBIC)
+        o = np.ascontiguousarray(o); k = PX * z
+        for g in range(math.ceil(x0 / 5) * 5, int(x1) + 1, 5):
+            a = int((g - x0) * k); cv2.line(o, (a, 0), (a, o.shape[0]), (0, 255, 255) if g % 10 == 0 else (0, 120, 120), 1); cv2.putText(o, str(g), (a + 2, 12), 0, .4, (255, 255, 255), 1)
+        for g in range(math.ceil(y0 / 5) * 5, int(y1) + 1, 5):
+            a = int((y1 - g) * k); cv2.line(o, (0, a), (o.shape[1], a), (0, 255, 255) if g % 10 == 0 else (0, 120, 120), 1); cv2.putText(o, str(g), (2, a - 2), 0, .4, (255, 255, 255), 1)
         tiles.append(o)
-    if len(tiles) % 2: tiles.append(np.zeros_like(tiles[0]))
-    cv2.imwrite(out, np.vstack([np.hstack(tiles[i:i + 2]) for i in range(0, len(tiles), 2)]))
+    n = J.get('cols', 2)
+    while len(tiles) % n: tiles.append(np.zeros_like(tiles[0]))
+    cv2.imwrite(out, np.vstack([np.hstack(tiles[i:i + n]) for i in range(0, len(tiles), n)]))
 
 
 def main():
     a = sys.argv[1:]
-    if len(a) < 2 or a[0] not in ('urls', 'plan', 'll'): sys.exit(__doc__)
+    if a[:1] == ['list']: return todo(int(a[1]) if len(a) > 1 else 20)
+    if len(a) < 2 or a[0] not in ('urls', 'plan', 'll', 'shots', 'put'): sys.exit(__doc__)
+    if a[0] in ('shots', 'put'): c = list(map(float, a[1].split(','))); return shots(c) if a[0] == 'shots' else put(c, a[2])
     if a[0] == 'urls': return urls(a[1:])
     J = json.load(open(a[1])); c = J['center']
     if a[0] == 'plan': return plan(J, a[2])
