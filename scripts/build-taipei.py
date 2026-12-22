@@ -110,7 +110,7 @@ if find('road_pave.shp') and os.path.exists(os.path.join(HERE, '..', 'docs', 'da
         cnt[kind] += 1
         if not m: continue
         line = line.simplify(.15); p = line.interpolate(.5, normalized=True)
-        flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0) | TL.bus_flags(line, r, m, BUS)
+        flags = (1 if m['one'] else 0) | (2 if m.get('divided') else 0) | (4 if kind == 'tight' else 0) | (256 if m.get('guess') else 0) | TL.bus_flags(line, r, m, BUS)
         tile(p.x, p.y)['l'].append([m['cls'], flags, m['lf'], m['lb'], round(m['w'] * 100), m['tf'] or 0, m['tb'] or 0, enc(line.coords), r['KEY']])
     log.append(f"lanes on {cnt['lanes'] + cnt['tight']} of {sum(cnt.values()) - cnt['junction']} blocks ({cnt['tight']} squeezed)")
 

@@ -112,6 +112,14 @@ def main():
         r['off'] = [round(a, 1), round(c, 1)]
         if abs(a) > 15 or c < -t['width'] / 4: print(f'check {i}: pano {a:+.0f} m along, {c:+.0f} m across'
                                                        + (' (可能在對向，分隔島路段常誤報)' if c < -t['width'] / 4 else ''))
+    for i, r in sorted(R.items()):                  # readings worth a second look
+        t = T[i][1]; why = []
+        if t.get('osm') and r['n'] != t['osm']: why.append(f"車道數 {r['n']}，OpenStreetMap {t['osm']}")
+        if r['d'][0] == 'WW': why.append('左邊界是雙白線，可能漏了左側車道')
+        if t['sig'] and 's' not in r: why.append('沒有停止線距離，17 m 那張可補')
+        if t.get('check') == 'dir': why.append('方向是推測的')
+        if '對向' in r.get('q', ''): why.append('街景在對向')
+        if why: print(f'check {i}: ' + '；'.join(why))
     os.makedirs(OUT, exist_ok=True); by = {}
     for i, r in R.items():
         d, t = T[i]; by.setdefault(d, {}).setdefault(t['key'], {})[t['dir']] = {'id': i, **r}

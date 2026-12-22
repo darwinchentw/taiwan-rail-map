@@ -15,6 +15,9 @@ within 30 m) is a target:
   width    the block's surveyed width in metres (WIDTH, or its area over its length where that is clearly wrong)
   osm      the lane count OpenStreetMap gives that way, for reference
   sig      a signalled junction at that end
+  check    'dir' where the block has no OpenStreetMap way of its own and its direction was inferred (flag 256): look at the
+           traffic first, and don't read it if it runs the other way
+  near     a second camera 17 m from the stop line, where arrows, 機車停等區 and the stop line itself can be read
   cam      where the camera stands: on the way's lanes (the middle of its share of the width), 35 m back from the stop
            line, facing the junction. The stop line is taken 2.5 m before the first surveyed crosswalk (part c) the way
            meets near the end of its block, else at the end of the block
@@ -35,7 +38,7 @@ LL = Transformer.from_crs(3826, 4326, always_xy=True).transform
 XY = Transformer.from_crs(4326, 3826, always_xy=True).transform
 AREAS = {'松山區': '63000010', '信義區': '63000020', '大安區': '63000030', '中山區': '63000040', '中正區': '63000050', '大同區': '63000060',
          '萬華區': '63000070', '文山區': '63000080', '南港區': '63000090', '內湖區': '63000100', '士林區': '63000110', '北投區': '63000120'}
-BACK, PITCH, FOV = 35.0, -15, 90
+BACK, NEAR, PITCH, FOV = 35.0, 17.0, -15, 90
 
 
 def url(lng, lat, heading):
@@ -56,7 +59,7 @@ def tiles():
             if len(it) < 9: sys.exit('docs/data/taipei has no block codes: rebuild it with scripts/build-taipei.py')
             cls, f, lf, lb, w, tf, tb, e, code = it; x = y = 0; P = []
             for i in range(0, len(e), 2): x += e[i]; y += e[i + 1]; P.append(XY(x / K, y / K))
-            L.append((code, bool(f & 1), lf, lb or 0, w / 100, LineString(P)))
+            L.append((code, bool(f & 1), lf, lb or 0, w / 100, LineString(P), bool(f & 256)))
         a, b = map(int, k.split('_')); x, y = round(a * T * K), round(b * T * K)
         for d in t.get('g', []): x += d[0]; y += d[1]; G.append(Point(XY(x / K, y / K)))
         for kind, ang, e in t.get('c', []):
@@ -93,7 +96,7 @@ def main():
     jt, (L, G, C) = STRtree(junc), tiles()
     gt, ct = STRtree(G), STRtree(C)
     out = []
-    for code, one, lf, lb, w, line in sorted(L, key=lambda b: b[0]):
+    for code, one, lf, lb, w, line, guess in sorted(L, key=lambda b: b[0]):
         if not any(c in codes for c in code.split('+')): continue
         for d in ('f',) if one else ('f', 'b'):
             ln = line if d == 'f' else LineString(list(line.coords)[::-1])
@@ -116,8 +119,10 @@ def main():
             tx, ty = q.x - p.x, q.y - p.y; tl = math.hypot(tx, ty) or 1
             cx, cy = p.x + ty / tl * side, p.y - tx / tl * side          # to the right of travel
             lng, lat = LL(cx, cy)
+            h = math.radians(heading); nlng, nlat = LL(cx + math.sin(h) * (BACK - NEAR), cy + math.cos(h) * (BACK - NEAR))
             out.append({'key': code, 'dir': d, 'heading': round(heading), 'width': round(w, 2), 'osm': n_me, 'sig': sig,
-                        'cam': [round(lng, 7), round(lat, 7)], 'url': url(lng, lat, heading)})
+                        'cam': [round(lng, 7), round(lat, 7)], 'url': url(lng, lat, heading),
+                        'near': url(nlng, nlat, heading), **({'check': 'dir'} if guess else {})})
     for i, t in enumerate(out): t['id'] = f'{name[:-1]}-{i + 1:03d}'
     out = [{'id': t.pop('id'), **t} for t in out]
     os.makedirs(OUT, exist_ok=True)

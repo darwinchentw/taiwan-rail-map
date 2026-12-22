@@ -125,17 +125,28 @@ def osm_segments(bbox):
     return segs
 
 
-def match(g, line, tree, segs):
+class Others:
+    """The survey's other carriageway blocks: does a point lie on one of them, apart from the block(s) being matched?"""
+    def __init__(self, blocks):
+        self.g = [g for g, x in blocks if not (x['NFCL_CODE'] or '').endswith('路口') and (x['WIDTH'] or 0) >= 2.5]
+        self.t = STRtree(self.g)
+
+    def on(self, p, own):
+        return any(self.g[i].contains(p) and self.g[i].representative_point().distance(own) > .5 for i in self.t.query(p))
+
+
+def match(g, line, tree, segs, others=None):
     """Lane layout of the block from the OpenStreetMap ways along its centre line, in the line's direction.
     First only ways that pass inside the block count; if none of them carries the block, ways up to 4 m outside it
-    (OpenStreetMap is often drawn a few metres off the survey) may, but then only the nearest one, never a divided pair."""
+    (OpenStreetMap is often drawn a few metres off the survey) may, but then only the nearest one, never a divided pair, and never a way that runs on another block
+    (安和路二段-13-逆 has no way of its own and used to take the southbound one of -12-順, direction and all)."""
     for loose in (False, True):
-        m = vote(g, line, tree, segs, g.buffer(4 if loose else 1.5), loose)
+        m = vote(g, line, tree, segs, g.buffer(4 if loose else 1.5), loose, others if loose else None)
         if m: return m
     return None
 
 
-def vote(g, line, tree, segs, near, loose):
+def vote(g, line, tree, segs, near, loose, others=None):
     n = max(2, int(line.length / STEP)); votes = collections.Counter(); dist = collections.Counter(); ref = {}
     for k in range(n):
         s = (k + .5) * line.length / n; p = line.interpolate(s)
@@ -148,6 +159,7 @@ def vote(g, line, tree, segs, near, loose):
             if abs(dot) < MINCOS: continue
             f = L.project(p); foot = L.interpolate(f)          # where this way passes level with p
             if f <= 0 or f >= L.length or not near.contains(foot): continue
+            if others and others.on(foot, g): continue
             v = (W['sig'], 1 if dot > 0 else -1); d = foot.distance(p)
             if v not in seen or d < seen[v]: seen[v] = d; ref[v[0]] = W
         for v, d in seen.items(): votes[v] += 1; dist[v] += d
@@ -174,7 +186,7 @@ def orient(W, d, **kw):
            dict(one=False, lf=W['lb'], lb=W['lf'], tf=W['tb'], tb=W['tf'], cls=W['cls'], **kw)
 
 
-def lanes(g, x, tree, segs):
+def lanes(g, x, tree, segs, others=None):
     """(kind, centre line, lane layout) for one block; kind is junction / narrow / none / odd / lanes / tight.
     Blocks with no laned OpenStreetMap way within 10 m are 'none' without computing their centre line."""
     if x['NFCL_CODE'].endswith('路口'): return 'junction', None, None
@@ -190,7 +202,7 @@ def lanes(g, x, tree, segs):
     if long and g.area / long > 1.5 * W: W = round(g.area / long, 2)
     line = centreline(g, W)
     if line is None: return 'odd', None, None
-    m = match(g, line, tree, segs)
+    m = match(g, line, tree, segs, others)
     if not m: return 'none', line, None
     if m.pop('reverse', False): line = LineString(list(line.coords)[::-1])
     gw = g.area / max(line.length, 1)                              # and once more over the centre line's own length
@@ -228,7 +240,7 @@ def all_lanes(blocks, tree, segs):
     they meet, and a one-way way (杭州南路一段: 6 lanes over two 8 m halves) its lanes across the whole width, instead
     of the whole road drawn on each half. Halves that OpenStreetMap maps as two carriageways, or that don't match as
     one, stay on their own."""
-    done = set()
+    done, others, rest = set(), Others(blocks), []
     for i, j in pairs(blocks):
         (gi, xi), (gj, xj) = blocks[i], blocks[j]
         g = shapely.ops.unary_union([gi.buffer(.4), gj.buffer(.4)]).buffer(-.4)
@@ -236,13 +248,39 @@ def all_lanes(blocks, tree, segs):
             big = max(g.geoms, key=lambda p: p.area); g = big if big.area >= .9 * g.area else g
         if g.geom_type != 'Polygon': continue
         x = dict(xi, WIDTH=(xi['WIDTH'] or 0) + (xj['WIDTH'] or 0), NFCL_CODE=xi['NFCL_CODE'] + '+' + xj['NFCL_CODE'], KEY=xi['KEY'] + '+' + xj['KEY'])
-        kind, line, m = lanes(g, x, tree, segs)
+        kind, line, m = lanes(g, x, tree, segs, others)
         # only where one OpenStreetMap way carries both halves; where OpenStreetMap maps the two carriageways as ways of
         # their own (南京東路, 忠孝東路: a bus lane runs between them) each half stays the one-way road it is
         if not m or m.get('divided'): continue
         done |= {i, j}; yield g, x, kind, line, m
     for k, (g, x) in enumerate(blocks):
-        if k not in done: yield (g, x) + lanes(g, x, tree, segs)
+        if k not in done: rest.append((g, x) + lanes(g, x, tree, segs, others))
+    yield from opposite(rest)
+
+
+def opposite(rows):
+    """A 順 or 逆 block with no way of its own beside a one-way block of the same road with the other suffix is taken as the
+    other carriageway: the opposite direction, its neighbour's lane count (at most what fits at 2.6 m) and 'guess' set, so
+    that taipei-sv-targets.py asks for its direction to be checked. The suffix alone never decides a direction: both sides
+    of a one-way street carry one."""
+    by = collections.defaultdict(list)
+    for r in rows:
+        if r[4] and r[4]['one'] and (r[1]['NFCL_CODE'] or '')[-1:] in ('順', '逆'): by[r[1]['ROAD']].append(r)
+    for g, x, kind, line, m in rows:
+        c = x['NFCL_CODE'] or ''
+        if kind == 'none' and c[-1:] in ('順', '逆'):
+            line = line or centreline(g, x['WIDTH'])
+            mid = line and line.interpolate(.5, normalized=True)
+            near = [r for r in by[x['ROAD']] if r[1]['NFCL_CODE'][-1] != c[-1] and r[3].distance(mid) < 30] if line else []
+            if near:
+                r = min(near, key=lambda r: r[3].distance(mid)); (ax, ay), (bx, by_) = line.coords[0], line.coords[-1]
+                L, n = r[3], r[4]; s = L.project(mid); p, q = L.interpolate(max(0, s - 5)), L.interpolate(min(L.length, s + 5))
+                dot = ((bx - ax) * (q.x - p.x) + (by_ - ay) * (q.y - p.y)) / (math.hypot(bx - ax, by_ - ay) * math.hypot(q.x - p.x, q.y - p.y) or 1)
+                if abs(dot) > .9:
+                    if dot > 0: line = LineString(list(line.coords)[::-1])
+                    lf = max(1, min(n['lf'], int(x['WIDTH'] / 2.6)))
+                    kind, m = 'lanes', dict(one=True, lf=lf, lb=0, tf=None, tb=None, cls=n['cls'], w=x['WIDTH'], guess=True)
+        yield g, x, kind, line, m
 
 
 def bus_routes(path):

@@ -215,11 +215,19 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
 
   // Which roads each real crosswalk goes over, so stop lines and lane lines end in front of it
   for (const o of XW) { o.sig = signal(o.x, o.y, 22); const h = (o.n1 - o.n0) / 2 + 1, seenR = new Set();
-    for (const S of grid.near(o.x, o.y, h + 6)) { const r = S.r; if (r.lv || seenR.has(r) || Math.abs(S.dx * o.u[0] + S.dy * o.u[1]) < .8) continue;
-      const pa = (S.x0 - o.x) * o.n[0] + (S.y0 - o.y) * o.n[1], ua = (S.x0 - o.x) * o.u[0] + (S.y0 - o.y) * o.u[1], du = S.dx * o.u[0] + S.dy * o.u[1], t = -ua / du; if (t < -.5 || t > S.l + .5) continue;
+    // a surveyed block can end short of its crosswalk (安和路二段-12-順: 11 m): its end pieces look on up to 18 m past it
+    for (const S of grid.near(o.x, o.y, h + (snap ? 6 : 20))) { const r = S.r; if (r.lv || seenR.has(r) || Math.abs(S.dx * o.u[0] + S.dy * o.u[1]) < .8) continue;
+      const pa = (S.x0 - o.x) * o.n[0] + (S.y0 - o.y) * o.n[1], ua = (S.x0 - o.x) * o.u[0] + (S.y0 - o.y) * o.u[1], du = S.dx * o.u[0] + S.dy * o.u[1], t = -ua / du; const x0 = S.r.tp && S.s < .01 ? 18 : .5, x1 = S.r.tp && S.s + S.l > S.r.len - .01 ? 18 : .5; if (t < -x0 || t > S.l + x1) continue;
       const side = pa + t * (S.dx * o.n[0] + S.dy * o.n[1]); if (Math.abs(side) > h + 3) continue;
       seenR.add(r); const hb = Math.max(1, Math.min(4, (o.u1 - o.u0) / 2)); if (snap && r.cw.some(c => Math.abs(c.s - S.s - t) < c.hb + hb + .5)) continue;
-      r.cw.push({ s: S.s + t, kind: o.kind, hb: snap ? hb : (o.u1 - o.u0) / 2, real: true, sig: o.sig, ladder: o.kind < 2 }); } }
+      // where the crosswalk's outline starts and ends along this road, within its lanes: a slanting one's whole extent is
+      // longer than what the road meets, and put the stop line too far back
+      let c0 = S.s + t, h0 = (o.u1 - o.u0) / 2;
+      if (!snap) { let a = 1e9, b = -1e9; for (const k of [-.35, 0, .35]) { const X = S.x0 - S.dy * k * r.w, Y = S.y0 + S.dx * k * r.w;
+          for (let i = 0; i < o.L.length; i++) { const P = o.L[i], Q = o.L[(i + 1) % o.L.length], ex = Q[0] - P[0], ey = Q[1] - P[1], den = S.dx * ey - S.dy * ex; if (Math.abs(den) < 1e-6) continue;
+            const v = ((P[0] - X) * S.dy - (P[1] - Y) * S.dx) / den, q = ((P[0] - X) * ey - (P[1] - Y) * ex) / den; if (v >= 0 && v <= 1) { a = Math.min(a, q); b = Math.max(b, q); } } }
+        if (b - a > 1 && b - a <= h0 * 2 + .5) { c0 = S.s + (a + b) / 2; h0 = (b - a) / 2; } }
+      r.cw.push({ s: c0, kind: o.kind, hb: snap ? hb : h0, real: true, sig: o.sig, ladder: o.kind < 2 }); } }
 
   // Red and yellow lines: find the road each stretch runs along and which side it is on, to redraw it at that road's edge
   for (const r of R) { r.kerb = { r: [[], []], yl: [[], []], w: [[], []], ww: [[0, 0], [0, 0]] }; r.bays = [[], []]; }
@@ -439,8 +447,9 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       // a street-level imagery reading (docs/data/taipei-marks) gives the way's own distance from the stop line to the crosswalk
       const gapOf = d => { const M = r.mk && r.mk[d > 0 ? 'f' : 'b']; return M && M.s != null ? M.s : RULE.stopGap; };
       for (const [a, b, sg] of r.zones) { if (!sg) continue;
-        for (const d of r.one ? [1] : [1, -1]) { const e = d > 0 ? a : b, c = r.cw.filter(c => d * ((a + b) / 2 - c.s) > 0 && d * (e - c.s) >= (c.real ? -10 : 0) && d * (e - c.s) < 25).sort((p, q) => d * (p.s - q.s))[0];
-          const s = c ? c.s - d * ((c.hb || hb) + gapOf(d)) : e - d; if (d > 0 ? s > 16 : s < r.len - 16) stops.push({ s, d, to: e }); } }
+        for (const d of r.one ? [1] : [1, -1]) { const e = d > 0 ? a : b, own = r.tp && (d > 0 ? a >= r.len - .01 : b <= .01), c = r.cw.filter(c => (own || d * ((a + b) / 2 - c.s) > 0) && d * (e - c.s) >= (c.real ? r.tp ? -18 : -10 : 0) && d * (e - c.s) < 25).sort((p, q) => d * (p.s - q.s))[0];
+          let s = c ? c.s - d * ((c.hb || hb) + gapOf(d)) : e - d; if (own && d * (s - e) > -1) s = e - d;   // never past the block's own end
+          if (d > 0 ? s > 16 : s < r.len - 16) stops.push({ s, d, to: e }); } }
       for (const c of r.cw) if (c.sig && !r.zones.some(([a, b]) => c.s > a - 35 && c.s < b + 35)) for (const d of r.one ? [1] : [1, -1]) { const s = c.s - d * ((c.hb || hb) + RULE.stopGap); if (s > 4 && s < r.len - 4) stops.push({ s, d, to: c.s }); }
       // Traffic leaving a junction doesn't stop at the crosswalk right after it
       for (let i = stops.length - 1; i >= 0; i--) { const t = stops[i]; if (r.zones.some(([a, b]) => { const q = t.d > 0 ? t.s - b : a - t.s; return q > -1 && q < 20; })) stops.splice(i, 1); }
@@ -476,23 +485,38 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         const MK = r.mk, two = !r.one && !!r.tp.lb, g2 = (RULE.line + RULE.dbl) / 2;
         const way = d => { const M = MK[d > 0 ? 'f' : 'b'], n = M ? M.n : (d > 0 ? r.tp.lf : r.tp.lb) || 0; return { M, n, k: M ? M.k : Array(n).fill('G') }; };
         const F = way(1), B = two ? way(-1) : { M: null, n: 0, k: [] }, all = [...F.k, ...B.k], nb = all.filter(k => k === 'B').length, no = all.length - nb;
-        const wo = no ? Math.max(2.2, Math.min(4, (full - BW * nb) / no)) : 0, bw = no ? BW : Math.min(BW, full / Math.max(1, nb)), wOf = k => k === 'B' ? bw : wo;
-        const total = all.reduce((q, k) => q + wOf(k), 0), yc0 = total / 2 - B.k.reduce((q, k) => q + wOf(k), 0);
-        const edge = (d, i) => { const k = d > 0 ? F.k : B.k; let o = yc0; for (let j = 0; j < i; j++) o += (d > 0 ? -1 : 1) * wOf(k[j]); return o; };
-        const paint = (t, RR, o, outer) => { if (!RR.length) return; const c = bayCut(RR, o);
+        // the lanes across a width, centred `mid` metres left of the block's centre line
+        const lay = (full, mid) => { const wo = no ? Math.max(2.2, Math.min(4, (full - BW * nb) / no)) : 0, bw = no ? BW : Math.min(BW, full / Math.max(1, nb)), wOf = k => k === 'B' ? bw : wo;
+          const total = all.reduce((q, k) => q + wOf(k), 0), yc0 = mid + total / 2 - B.k.reduce((q, k) => q + wOf(k), 0);
+          return { wOf, edge: (d, i) => { const k = d > 0 ? F.k : B.k; let o = yc0; for (let j = 0; j < i; j++) o += (d > 0 ? -1 : 1) * wOf(k[j]); return o; } }; };
+        // A block's width is its average: at the stop line the island is often wider or the centre line off the middle. On a
+        // one-way block the road surface is measured there (median of 4 places, each side at most half the average width)
+        const LA = lay(full, 0), here = r.one && stops.find(t => t.d === 1 && t.s >= run.a - 1 && t.s <= run.b + 1), LN = (() => { if (!here) return LA;
+          const go = (c, sg) => { let q = 0; while (q + .25 <= r.w / 2 && paved(c.x - c.dy * sg * (q + .25), c.y + c.dx * sg * (q + .25))) q += .25; return q; }, wl = [], wr = [];
+          for (const back of [2, 6, 10, 14]) { const c = at(r, Math.max(0, here.s - back)); if (paved(c.x, c.y)) { wl.push(go(c, 1)); wr.push(go(c, -1)); } }
+          if (wl.length < 3) return LA; const md = a => a.sort((p, q) => p - q)[a.length >> 1], a = md(wl), b = md(wr);
+          return a + b < r.w * .5 || a + b > r.w * .97 ? LA : lay(a + b - 2 * in_, (a - b) / 2); })();
+        const { wOf, edge } = LN;
+        // further back than 40 m from the stop line the lanes ease over to the block's average layout, in 20 m
+        const farO = (d, i, ref) => { const p = edge(d, i), q = LA.edge(d, i); return Math.abs(p - q) < .05 ? p : s => p + (q - p) * ease((Math.abs(s - ref) - 40) / 20); };
+        const sh = (o, e) => typeof o === 'function' ? s => o(s) + e : o + e;
+        const paint = (t, RR, o, outer, at = o) => { if (!RR.length) return; const c = bayCut(RR, at);
           if (t === 'D') dashed('w', c, o); else if (t === 'W') solid(outer ? 'e' : 'w', c, o);
-          else if (t === 'WW') { solid('w', c, o - g2); solid('w', c, o + g2); }
-          else if (t === 'YY') { solid('y', RR, o - g2); solid('y', RR, o + g2); } else if (t === 'Y') dashed('y', RR, o); };
+          else if (t === 'WW') { solid('w', c, sh(o, -g2)); solid('w', c, sh(o, g2)); }
+          else if (t === 'YY') { solid('y', RR, sh(o, -g2)); solid('y', RR, sh(o, g2)); } else if (t === 'Y') dashed('y', RR, o); };
         const thin = (a, b, o0, o1) => { const w = RULE.line / 2; box(a, b, o0 - w, o0 + w); box(a, b, o1 - w, o1 + w); };
         for (const [d, S] of [[1, F], [-1, B]]) { if (!S.n) continue;
           const mine = stops.filter(t => t.d === d), st = mine.find(t => t.s >= run.a - 1 && t.s <= run.b + 1);
           const RR = cut(base, mine.map(t => d > 0 ? [t.s, Math.max(t.s, t.to)] : [Math.min(t.s, t.to), t.s]));
           const ref = st ? st.s : d > 0 ? run.b : run.a, near = d > 0 ? [ref - 40, ref] : [ref, ref + 40], nr = clip(RR, near[0], near[1]), far = cut(RR, [near]);
           const D = S.M && S.M.d, other = d > 0 ? B : F;
+          // 機車停等區: lane lines inside it end at its back line, and its lanes' arrows stand upstream of it
+          const MB = st ? ((S.M && S.M.z) || []).filter(z => z[0] === 'MB') : [];
+          const mbCut = (RR, i) => cut(RR, MB.filter(([, la, lb]) => i >= la && i < lb).map(([, , , s0, s1]) => { const q0 = ref + d * s0, q1 = ref + d * s1; return [Math.min(q0, q1), Math.max(q0, q1)]; }));
           for (let i = 0; i <= S.n; i++) { if (i === 0 && d < 0 && F.M) continue;        // the centre line: the forward reading's
             let t = D ? D[i] : i === 0 ? (two ? (other.M ? other.M.d[0] : F.n >= 2 || B.n >= 2 ? 'YY' : 'Y') : 'E') : i === S.n ? 'E' : 'D';
             const o = edge(d, i), outer = (i === 0 && !two) || i === S.n, inner = i > 0 && i < S.n, bus = inner && (S.k[i - 1] === 'B' || S.k[i] === 'B');
-            paint(t, nr, o, outer); paint(inner && !bus && t === 'W' ? 'D' : t, far, o, outer); }
+            paint(t, mbCut(nr, i), o, outer); paint(inner && !bus && t === 'W' ? 'D' : t, far, farO(d, i, ref), outer, LA.edge(d, i)); }
           // 公車專用道: diamonds along the lane
           S.k.forEach((k, j) => { if (k !== 'B') return; const oc = (edge(d, j) + edge(d, j + 1)) / 2, DM = RULE.busDiamond;
             for (const [a, b] of bayCut(RR, oc)) for (let s = a + 12; s + DM.len / 2 < b - 6; s += DM.every) { const h = DM.len / 2, w = DM.w / 2, kk = w / h;
@@ -504,7 +528,8 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           // 指向線: the reading's arrows, else OpenStreetMap's turn lanes where they match the count
           const osmT = (d > 0 ? r.tp.tf : r.tp.tb), sp = S.M ? S.M.a.map(v => v === '-' ? null : new Set(v.split(''))) : osmT && osmT.split('|').length === S.n ? osmT.split('|').map(v => new Set(v.split(';').map(x => TURNK[x]).filter(Boolean))) : [];
           sp.forEach((K, j) => { if (!K || !K.size) return; const o = (edge(d, j) + edge(d, j + 1)) / 2, A = RULE.arrow, q = Math.min(1, wOf(S.k[j]) / 2.6);
-            for (const back of [A.tip, A.tip + A.again]) { const tip = st.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
+            const tip0 = Math.max(A.tip, ...MB.filter(([, la, lb]) => j + 1 >= la && j + 1 <= lb).map(z => 1 - Math.min(z[3], z[4])));
+            for (const back of [tip0, tip0 + A.again]) { const tip = st.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
               if (cross.some(([x, y]) => Math.max(x, Math.min(tip, tail)) < Math.min(y, Math.max(tip, tail))) || inBay(o, tip, tail) || !keep((tip + tail) / 2, o)) continue;
               for (const Q of arrow(K)) poly(Q.map(([u, w]) => pos(tail + d * u, o + d * w * q))); nArrow++; } });
           // 槽化線 (outline and 45° stripes 2 m apart), 機車停等區 and 待轉區 (outlines)
