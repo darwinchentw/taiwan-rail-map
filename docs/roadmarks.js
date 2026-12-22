@@ -713,10 +713,15 @@ export function symbol(kind) {
   // 自行車 on a shared lane: the bicycle at three quarters, with two chevrons ahead of it
   if (kind === 'SB') return [...symbol('BI').map(Q => Q.map(([u, v]) => [u * .75, v * .75])), ...[1.9, 2.3].flatMap(u => strokes([[u, .45], [u + .4, 0], [u, -.45]], .16))];
   if (kind === 'BI') { const A = [.45, .62], B = [.45, -.62], S = [1.0, .28], C = [.45, .05], H = [1.05, -.38];   // bicycle seen from the side, with a rider
-    return [...ring(...A, .4, .13), ...ring(...B, .4, .13), ...strokes([A, S, C, A], .12), ...strokes([S, H, C], .12), ...strokes([B, H, [1.2, -.3]], .12), ...strokes([S, [1.62, .02], [1.2, -.3]], .16), ...ring(1.88, -.12, .1, .2)]; }
-  // motorcycle and rider seen from above
-  return [...ring(2.32, 0, .16, .13), ...strokes([[1.95, .3], [1.6, .5], [1.35, .38]], .14), ...strokes([[1.95, -.3], [1.6, -.5], [1.35, -.38]], .14), ...strokes([[2.1, 0], [1.4, 0]], .34),
-    ...strokes([[1.25, 0], [.98, 0]], .34), ...strokes([[1.05, .2], [.6, .42], [.3, .3]], .16), ...strokes([[1.05, -.2], [.6, -.42], [.3, -.3]], .16), ...strokes([[.9, 0], [0, 0]], .16)];
+    return [...ring(...A, .4, .13), ...ring(...B, .4, .13), ...strokes([A, S, C, A], .12), ...strokes([S, H, C], .12), ...strokes([B, H, [1.2, -.3]], .12), ...strokes([S, [1.62, .02], [1.2, -.3]], .16), Array.from({ length: 12 }, (_, i) => [1.88 + .16 * Math.cos(i * Math.PI / 6), -.12 + .16 * Math.sin(i * Math.PI / 6)])]; }
+  // motorcycle and rider seen from above, 2.6 m long, traced from a rectified photo: helmet with its visor slit, body, arms,
+  // handlebar, headlight, legs, tail
+  const mir = P => [P, P.map(([u, v]) => [u, -v]).reverse()], arc = (a, b, f) => Array.from({ length: 9 }, (_, i) => f(a + (b - a) * i / 8));
+  return [[...arc(0, Math.PI, t => [2.39 + .21 * Math.sin(t), .215 * Math.cos(t)]), ...arc(Math.PI, 0, t => [2.39 + .07 * Math.sin(t), .17 * Math.cos(t)])],
+    [...arc(0, Math.PI, t => [2.36 - .22 * Math.sin(t), .215 * Math.cos(t)]), ...arc(Math.PI, 0, t => [2.36 - .07 * Math.sin(t), .17 * Math.cos(t)])],
+    [[2.12, .21], [2.12, -.21], [1.5, -.14], [1.5, .14]], [[1.53, .38], [1.53, -.38], [1.49, -.42], [1.4, -.42], [1.36, -.38], [1.42, 0], [1.36, .38], [1.4, .42], [1.49, .42]],
+    ...mir([[2.1, .25], [1.86, .46], [1.57, .36], [1.57, .23], [1.83, .31], [1.93, .24]]), Array.from({ length: 16 }, (_, i) => [1.2 + .165 * Math.cos(i * Math.PI / 8), .165 * Math.sin(i * Math.PI / 8)]),
+    ...mir([[1.2, .22], [.76, .48], [.28, .27], [.28, .15], [.5, .15], [.7, .24], [1.04, .14]]), [[.97, .07], [.97, -.07], [.9, -.085], [0, -.085], [0, .085], [.9, .085]]];
 }
 
 // 指向線 as polygons: u along travel (0 = tail), v to the left
