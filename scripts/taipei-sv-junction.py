@@ -7,7 +7,8 @@
   python3 scripts/taipei-sv-junction.py list [N]                          signalled junctions not done yet, the busiest first
   python3 scripts/taipei-sv-junction.py shots lng,lat                     the standard set of views round one
   python3 scripts/taipei-sv-junction.py put lng,lat FILE                  append FILE to junctions.txt and number its marks; @x,y in it is metres
-                                                                          east and north of the centre
+                                                                          east and north of the centre. One junction a FILE;
+                                                                          nothing is written if a mark is wrong or far away
 
 SHOTS.json: {"center": [lng, lat], "shots": [{"img", "lat", "lng", "h", "pitch": -25, "sx": 0, "sy": 0, "dh": 0}, ...]}.
 lat and lng are where the panorama itself stands. sx, sy (metres east, north) and dh (degrees) move a shot
@@ -88,17 +89,42 @@ def put(c, f):
     t = re.sub(r'@(-?[\d.]+),(-?[\d.]+)', m, open(f).read()).strip(); p = os.path.join(SV, 'junctions.txt'); old = open(p).read().rstrip('\n')
     name = t.split('\n')[0]
     if name[0] != '#': sys.exit('the first line is #name')
+    more = [l for l in t.split('\n')[1:] if l.startswith('#')]
+    if more: sys.exit(f'nothing written: one junction a file, and {f} also has {" ".join(more)}')
     import importlib.util
     s = importlib.util.spec_from_file_location('marks', os.path.join(HERE, 'taipei-sv-marks.py')); mk = importlib.util.module_from_spec(s); s.loader.exec_module(mk)
+    for l in t.split('\n')[1:]:
+        if l.strip() and l[0] != '?' and l.split('|')[0] not in mk.TYPES: sys.exit(f'nothing written: unknown line {l}')
+    for _, _, k, num, body, _ in mk.rows(t.split('\n')):                 # another junction's marks, or the wrong centre
+        Q = mk.LL.findall(body)
+        if not Q: sys.exit(f'nothing written: no coordinates in {body[:80]}')
+        far = min(near((float(b), float(a)), c) for a, b in Q)
+        if far > (90 if k == 'BL' else 60): sys.exit(f'nothing written: {far:.0f} m from the centre: {body[:80]}')
+    for o, p2 in middles(mk, old.split('\n')).items():
+        d = near(p2, c)
+        if o == name[1:].strip() and d > 30: sys.exit(f'nothing written: {name} is already {d:.0f} m from here')
+        if o != name[1:].strip() and d < 30: sys.exit(f'nothing written: this is {o} ({d:.0f} m away)')
+    t = re.sub(r'(?m)^\?中心\|.*\n?', '', t).rstrip('\n') + f'\n?中心|{c[1]:.7f},{c[0]:.7f}'
     # written again: replaced. A mark that has not changed keeps its number, a number that is gone stays taken
     pat = rf'(?m)^{re.escape(name)}\n(?:(?!#).*\n?)*'; was = re.search(pat, old + '\n'); T = t.split('\n')
     if was:
         W = was[0].rstrip('\n').split('\n'); R = [r for r in mk.rows(W) if r[3]]; T += [l for l in W if l.startswith('?刪除|') and l not in T]
+        for q in ('?核|', '?側|'):                                        # the checklist's answers stay unless given anew
+            if not any(l.startswith(q) for l in T): T += [l for l in W if l.startswith(q)]
         for i, _, k, num, body, src in list(mk.rows(T)):
             if not num and (o := next((r for r in R if r[4] == body), None)): T[i] = W[o[0]]
         kept = {r[3] for r in mk.rows(T)}; T += [f'?刪除|{r[3]}|重寫' for r in R if r[3] not in kept and r[2] != 'BL']
         old = re.sub(pat, '', old + '\n').rstrip('\n')
-    L = (old + '\n' + '\n'.join(T)).split('\n'); mk.number(L); mk.save(L); print(name, sum(r[1] == name[1:].strip() for r in mk.rows(L)), 'marks')
+    L = (old + '\n' + '\n'.join(T)).split('\n'); mk.number(L); E = mk.check(L)
+    if E: sys.exit('\n'.join(['nothing written:'] + E))
+    mk.save(L); print(name, sum(r[1] == name[1:].strip() for r in mk.rows(L)), 'marks')
+
+
+def middles(mk, L):
+    P = {}
+    for _, n, k, _, body, _ in mk.rows(L):
+        if k != 'BL': P.setdefault(n, []).append(mk.middle(body))
+    return {n: [(min(q[i] for q in p) + max(q[i] for q in p)) / 2 for i in (1, 0)] for n, p in P.items()}
 
 
 def outlines(c):
