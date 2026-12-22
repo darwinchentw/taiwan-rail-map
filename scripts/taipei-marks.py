@@ -99,10 +99,14 @@ def junctions():
     """data/taipei-sv/junctions.txt -> docs/data/taipei-marks/junctions.json, by Taipei tile. One junction per # block:
       LT|lat,lng|heading|width|depth     a 待轉區: its centre, the way its riders face on entering, metres across and along
       GL|lat,lng;lat,lng;...|on,gap      a 導引線 through the junction and its dash pattern in metres
-      WL|lat,lng;...|lat,lng;...         a 左彎待轉區 (left-turn waiting lane): its right side, then its left side, each from
+      WL|lat,lng;...|lat,lng;...         a 左彎待轉區 (left-turn waiting lane): its lines from the right side to the left (three
+                                         or more where two lanes wait side by side), each from
                                          the approach to the far end; dashed 0.5 m, with a stop line across the far end
       CX|lat,lng                         the city's crosswalk over this point is gone or has moved: leave it out
       CW|lat,lng;lat,lng;lat,lng;lat,lng its replacement: corners in turn, the first two along the way people walk
+      BL|code|lat,lng;lat,lng|width|lanes|from  a one-way carriageway the tiles have no lanes for, in its direction; it can be read
+                                         like any other through a target in data/taipei-sv/補充區.json with that key.
+                                         from (optional): the tile's block it stands in for, which then starts at its end
       BX|lat,lng;lat,lng|width           a 自行車穿越道 along its middle
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
       ?|...                              what is uncertain (not published)"""
@@ -114,7 +118,8 @@ def junctions():
         f = [x.strip() for x in raw.strip().split('|')]
         if f[0] == 'LT': it = ['lt', ll(f[1]), *map(float, f[2:5])]
         elif f[0] == 'GL': it = ['gl', [ll(p) for p in f[1].split(';')], [float(x) for x in f[2].split(',')]]
-        elif f[0] == 'WL': it = ['wl', [ll(p) for p in f[1].split(';')], [ll(p) for p in f[2].split(';')]]
+        elif f[0] == 'WL': it = ['wl', *[[ll(p) for p in l.split(';')] for l in f[1:]]]
+        elif f[0] == 'BL': it = ['bl', f[1], [ll(p) for p in f[2].split(';')], float(f[3]), int(f[4]), *f[5:6]]
         elif f[0] == 'CX': it = ['cx', ll(f[1])]
         elif f[0] == 'CW':
             Q = [ll(p) for p in f[1].split(';')]; k = math.cos(math.radians(Q[0][1]))
@@ -123,7 +128,7 @@ def junctions():
         elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]
         elif not f[0] or f[0][0] in '#?': continue
         else: sys.exit(f'junctions.txt: {raw}')
-        p = it[1] if f[0] in ('LT', 'AR', 'CX') else it[3][0] if f[0] == 'CW' else it[1][0]
+        p = it[1] if f[0] in ('LT', 'AR', 'CX') else it[3][0] if f[0] == 'CW' else it[2][0] if f[0] == 'BL' else it[1][0]
         by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
     json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
     print(f'junctions.json: {sum(map(len, by.values()))} marks')
