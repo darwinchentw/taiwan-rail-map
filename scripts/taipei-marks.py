@@ -121,13 +121,14 @@ def junctions():
       TX|lat,lng|heading|text|len|pitch  a 標字 off the lanes: the middle of its near end and the way its reader faces. Chinese
                                          runs along the way, each character len metres long, one every pitch metres; numerals
                                          stand side by side, pitch metres wide in all. 禁行機車 and speed limits are yellow
-      ?|...                              what is uncertain (not published)"""
+      ?|...                              what is uncertain (not published)
+    What follows " # " on a line is the mark's number and source (scripts/taipei-sv-marks.py), not published either."""
     src = os.path.join(TARGETS, 'junctions.txt')
     if not os.path.exists(src): return
     T = json.load(open(os.path.join(HERE, '..', 'docs', 'data', 'taipei', 'index.json')))['tile']; by = {}
     ll = lambda s: [round(float(x), 7) for x in reversed(s.split(','))]
     for raw in open(src, encoding='utf-8'):
-        f = [x.strip() for x in raw.strip().split('|')]
+        f = [x.strip() for x in raw.split(' # ')[0].strip().split('|')]
         if f[0] == 'LT': it = ['lt', ll(f[1]), *map(float, f[2:5])]
         elif f[0] == 'GL': it = ['gl', [ll(p) for p in f[1].split(';')], [float(x) for x in f[2].split(',')]]
         elif f[0] == 'WL': it = ['wl', *[[ll(p) for p in l.split(';')] for l in f[1:]]]
@@ -152,6 +153,11 @@ def junctions():
         by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
     json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
     print(f'junctions.json: {sum(map(len, by.values()))} marks')
+    import importlib.util                                   # the marks' numbers and sources, and the list of them
+    s = importlib.util.spec_from_file_location('marks', os.path.join(HERE, 'taipei-sv-marks.py')); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+    L = m.lines(); e = m.check(L)
+    if e: sys.exit('\n'.join(['junctions.txt:'] + e))
+    m.write_csv(L)
 
 
 def main():

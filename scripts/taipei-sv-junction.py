@@ -6,7 +6,7 @@
   python3 scripts/taipei-sv-junction.py ll SHOTS.json x,y x,y ...         plan metres -> lat,lng for junctions.txt
   python3 scripts/taipei-sv-junction.py list [N]                          signalled junctions not done yet, the busiest first
   python3 scripts/taipei-sv-junction.py shots lng,lat                     the standard set of views round one
-  python3 scripts/taipei-sv-junction.py put lng,lat FILE                  append FILE to junctions.txt; @x,y in it is metres
+  python3 scripts/taipei-sv-junction.py put lng,lat FILE                  append FILE to junctions.txt and number its marks; @x,y in it is metres
                                                                           east and north of the centre
 
 SHOTS.json: {"center": [lng, lat], "shots": [{"img", "lat", "lng", "h", "pitch": -25, "sx": 0, "sy": 0, "dh": 0}, ...]}.
@@ -88,8 +88,17 @@ def put(c, f):
     t = re.sub(r'@(-?[\d.]+),(-?[\d.]+)', m, open(f).read()).strip(); p = os.path.join(SV, 'junctions.txt'); old = open(p).read().rstrip('\n')
     name = t.split('\n')[0]
     if name[0] != '#': sys.exit('the first line is #name')
-    old = re.sub(rf'(?m)^{re.escape(name)}\n(?:(?!#).*\n?)*', '', old + '\n').rstrip('\n')      # written again: replaced
-    open(p, 'w').write(old + '\n' + t + '\n'); print(name, t.count('\n'), 'marks')
+    import importlib.util
+    s = importlib.util.spec_from_file_location('marks', os.path.join(HERE, 'taipei-sv-marks.py')); mk = importlib.util.module_from_spec(s); s.loader.exec_module(mk)
+    # written again: replaced. A mark that has not changed keeps its number, a number that is gone stays taken
+    pat = rf'(?m)^{re.escape(name)}\n(?:(?!#).*\n?)*'; was = re.search(pat, old + '\n'); T = t.split('\n')
+    if was:
+        W = was[0].rstrip('\n').split('\n'); R = [r for r in mk.rows(W) if r[3]]; T += [l for l in W if l.startswith('?刪除|') and l not in T]
+        for i, _, k, num, body, src in list(mk.rows(T)):
+            if not num and (o := next((r for r in R if r[4] == body), None)): T[i] = W[o[0]]
+        kept = {r[3] for r in mk.rows(T)}; T += [f'?刪除|{r[3]}|重寫' for r in R if r[3] not in kept and r[2] != 'BL']
+        old = re.sub(pat, '', old + '\n').rstrip('\n')
+    L = (old + '\n' + '\n'.join(T)).split('\n'); mk.number(L); mk.save(L); print(name, sum(r[1] == name[1:].strip() for r in mk.rows(L)), 'marks')
 
 
 def outlines(c):
