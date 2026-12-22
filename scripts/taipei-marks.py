@@ -37,7 +37,7 @@ File format: {code: {"f" | "b": {"id", "n", "k": [..], "a": [..], "d": [..], "s"
 The characters' outlines come from scripts/taipei-glyphs.py (docs/data/taipei-marks/glyphs.json): run it after this.
 docs/data/taipei-marks/index.json lists the districts that have a file.
 """
-import sys, os, json, re
+import sys, os, json, re, math
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'docs', 'data', 'taipei-marks')
@@ -101,6 +101,8 @@ def junctions():
       GL|lat,lng;lat,lng;...|on,gap      a 導引線 through the junction and its dash pattern in metres
       WL|lat,lng;...|lat,lng;...         a 左彎待轉區 (left-turn waiting lane): its right side, then its left side, each from
                                          the approach to the far end; dashed 0.5 m, with a stop line across the far end
+      CX|lat,lng                         the city's crosswalk over this point is gone or has moved: leave it out
+      CW|lat,lng;lat,lng;lat,lng;lat,lng its replacement: corners in turn, the first two along the way people walk
       BX|lat,lng;lat,lng|width           a 自行車穿越道 along its middle
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
       ?|...                              what is uncertain (not published)"""
@@ -113,11 +115,15 @@ def junctions():
         if f[0] == 'LT': it = ['lt', ll(f[1]), *map(float, f[2:5])]
         elif f[0] == 'GL': it = ['gl', [ll(p) for p in f[1].split(';')], [float(x) for x in f[2].split(',')]]
         elif f[0] == 'WL': it = ['wl', [ll(p) for p in f[1].split(';')], [ll(p) for p in f[2].split(';')]]
+        elif f[0] == 'CX': it = ['cx', ll(f[1])]
+        elif f[0] == 'CW':
+            Q = [ll(p) for p in f[1].split(';')]; k = math.cos(math.radians(Q[0][1]))
+            it = ['cw', 0, round(math.degrees(math.atan2(Q[1][1] - Q[0][1], (Q[1][0] - Q[0][0]) * k)) * 10 + 900), Q]
         elif f[0] == 'BX': it = ['bx', [ll(p) for p in f[1].split(';')], float(f[2])]
         elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]
         elif not f[0] or f[0][0] in '#?': continue
         else: sys.exit(f'junctions.txt: {raw}')
-        p = it[1] if f[0] in ('LT', 'AR') else it[1][0]
+        p = it[1] if f[0] in ('LT', 'AR', 'CX') else it[3][0] if f[0] == 'CW' else it[1][0]
         by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
     json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
     print(f'junctions.json: {sum(map(len, by.values()))} marks')
