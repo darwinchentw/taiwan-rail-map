@@ -512,7 +512,10 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           else if (t === 'YY') { solid('y', RR, sh(o, -g2)); solid('y', RR, sh(o, g2)); } else if (t === 'Y') dashed('y', RR, o); };
         const thin = (a, b, o0, o1) => { const w = RULE.line / 2; box(a, b, o0 - w, o0 + w); box(a, b, o1 - w, o1 + w); };
         for (const [d, S] of [[1, F], [-1, B]]) { if (!S.n) continue;
-          const mine = stops.filter(t => t.d === d), st = mine.find(t => t.s >= run.a - 1 && t.s <= run.b + 1);
+          const mine = stops.filter(t => t.d === d), own = mine.filter(t => t.s >= run.a - 1 && t.s <= run.b + 1);
+          // a long block can stop at several crossings: the reading belongs to the one its camera stood 35 m before
+          const cam = S.M && S.M.cam && T.to(S.M.cam), miss = t => { if (!cam) return -d * t.s; const c = at(r, Math.max(0, Math.min(r.len, t.s - d * 35))); return Math.hypot(c.x - cam[0], c.y - cam[1]); };
+          const st = own.sort((p, q) => miss(p) - miss(q))[0];
           const RR = cut(base, mine.map(t => d > 0 ? [t.s, Math.max(t.s, t.to)] : [Math.min(t.s, t.to), t.s]));
           const ref = st ? st.s : d > 0 ? run.b : run.a, near = d > 0 ? [ref - 40, ref] : [ref, ref + 40], nr = clip(RR, near[0], near[1]), far = cut(RR, [near]);
           const D = S.M && S.M.d, other = d > 0 ? B : F;
@@ -529,7 +532,9 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
               long('w', s - h, s, x => oc + (x - s + h) * kk); long('w', s, s + h, x => oc + w - (x - s) * kk); long('w', s - h, s, x => oc - (x - s + h) * kk); long('w', s, s + h, x => oc - w + (x - s) * kk); } });
           if (!st) continue;
           // 停止線 across the way's lanes
-          { const [a, b] = d > 0 ? [st.s - RULE.stop, st.s] : [st.s, st.s + RULE.stop], e0 = edge(d, 0) + (two ? -d * .2 : 0), e1 = edge(d, S.n), o0 = Math.min(e0, e1), o1 = Math.max(e0, e1), k = Math.max(1, Math.round((o1 - o0) / 1.2)), n0 = PO.length;
+          // the others too, but not the far crosswalk of the junction just entered
+          for (const t of own) { if (t !== st && own.some(u => u !== t && d * (t.s - u.s) > 0 && d * (t.s - u.s) < 25)) continue;
+            const [a, b] = d > 0 ? [t.s - RULE.stop, t.s] : [t.s, t.s + RULE.stop], e0 = edge(d, 0) + (two ? -d * .2 : 0), e1 = edge(d, S.n), o0 = Math.min(e0, e1), o1 = Math.max(e0, e1), k = Math.max(1, Math.round((o1 - o0) / 1.2)), n0 = PO.length;
             for (let i = 0; i < k; i++) box(a, b, o0 + (o1 - o0) * i / k, o0 + (o1 - o0) * (i + 1) / k); if (PO.length > n0) nStop++; }
           // 指向線: the reading's arrows, else OpenStreetMap's turn lanes where they match the count
           const osmT = (d > 0 ? r.tp.tf : r.tp.tb), sp = S.M ? S.M.a.map(v => v === '-' ? null : new Set(v.split(''))) : osmT && osmT.split('|').length === S.n ? osmT.split('|').map(v => new Set(v.split(';').map(x => TURNK[x]).filter(Boolean))) : [];
@@ -635,9 +640,12 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       // 左彎待轉區: both sides dashed, a stop line across the far end
       else if (kind === 'wl') { const E = []; for (const l of a) { const g = path(l.map(T.to)); if (!g) continue; for (let s = 0; s + .5 <= g.len; s += 1) { const P = at(g, s), Q = at(g, s + .5); for (const q of strokes([[P.x, P.y], [Q.x, Q.y]], .1)) put(q); } const e = at(g, g.len); E.push([e.x, e.y]); }
         if (E.length > 1) for (const q of strokes([E[0], E[E.length - 1]], RULE.stop)) put(q); }
-      else if (kind === 'bx') { const [P, Q] = a[0].map(T.to), l = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = [-(Q[1] - P[1]) / l * a[1] / 2, (Q[0] - P[0]) / l * a[1] / 2];
-        for (const s of [1, -1]) for (const q of strokes([[P[0] + n[0] * s, P[1] + n[1] * s], [Q[0] + n[0] * s, Q[1] + n[1] * s]], .1)) put(q);
-        const h = Math.atan2(Q[0] - P[0], Q[1] - P[1]) * 180 / Math.PI, k = Math.min(1, (a[1] - .3) / 2); for (const [c, hh] of [[P, h], [Q, h + 180]]) { const f = place(c, hh); for (const q of symbol('BI')) put(q.map(([u, v]) => f([1 + u * k, v * k]))); } }
+      else if (kind === 'bx') { const C = a[0].map(T.to), N = C.length - 1, w = a[1] / 2;
+        const un = C.slice(1).map((q, i) => { const l = Math.hypot(q[0] - C[i][0], q[1] - C[i][1]); return [-(q[1] - C[i][1]) / l, (q[0] - C[i][0]) / l]; });
+        // both edges, mitred where the crossing bends
+        for (const s of [1, -1]) { const E = C.map((p, i) => { const m = un[Math.max(0, i - 1)], n = un[Math.min(N - 1, i)], k = w * s / (1 + m[0] * n[0] + m[1] * n[1]); return [p[0] + (m[0] + n[0]) * k, p[1] + (m[1] + n[1]) * k]; }); for (const q of strokes(E, .1)) put(q); }
+        const hd = (P, Q) => Math.atan2(Q[0] - P[0], Q[1] - P[1]) * 180 / Math.PI, k = Math.min(1, (a[1] - .3) / 2);
+        for (const [c, hh] of [[C[0], hd(C[0], C[1])], [C[N], hd(C[N], C[N - 1])]]) { const f = place(c, hh); for (const q of symbol('BI')) put(q.map(([u, v]) => f([1 + u * k, v * k]))); } }
       else if (kind === 'ar') { const f = place(first, a[1]); for (const Q of arrow(new Set(a[2].split('')))) put(Q.map(([u, v]) => f([u - RULE.arrow.len, v]))); } }
     if (PO.length) fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); }
   if (!snap) for (const k of ['r', 'yl']) if (CL[k].length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: CL[k] } });
@@ -737,8 +745,12 @@ export function decodeCity(t, key, idx) { const K = idx.scale, pts = (e, x = 0, 
 // Carriageways the tiles have no lanes for, read from street-level imagery (junctions.json 'bl'): [code, line, width, lanes]
 // A sixth field names the tile's block it takes over from: that block then starts where this one ends.
 export function addBlocks(v, J) { for (const [k, code, co, w, lf, from] of J || []) if (k === 'bl') {
-    const o = from && v.l.find(b => b.code === from); if (o) { const E = co[co.length - 1]; let i = 1; while (i < o.co.length - 1) { const [a, b] = [o.co[i - 1], o.co[i]]; if ((E[0] - a[0]) * (b[0] - a[0]) + (E[1] - a[1]) * (b[1] - a[1]) <= (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) break; i++; }
-      const a = o.co[i - 1], b = o.co[i], l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, t = Math.max(0, Math.min(.95, ((E[0] - a[0]) * (b[0] - a[0]) + (E[1] - a[1]) * (b[1] - a[1])) / l)); o.co = [[a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], ...o.co.slice(i)]; }
+    const o = from && v.l.find(b => b.code === from); if (o) {
+      const D = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, A = co[0], Z = co[co.length - 1], n = o.co.length;
+      // on the way in it stands in for the end of the block, on the way out for its start
+      const inb = D(Z, o.co[n - 1]) < D(A, o.co[0]), E = inb ? A : Z;
+      let i = 1, a, b, t; for (; ; i++) { a = o.co[i - 1]; b = o.co[i]; t = ((E[0] - a[0]) * (b[0] - a[0]) + (E[1] - a[1]) * (b[1] - a[1])) / D(a, b); if (t <= 1 || i === n - 1) break; }
+      t = Math.max(.05, Math.min(.95, t)); const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; o.co = inb ? [...o.co.slice(0, i), q] : [q, ...o.co.slice(i)]; }
     v.l.push({ cls: 2, one: true, bus: 0, lf, lb: 0, w, tf: null, tb: null, co, code }); } return v; }
 export function attachRoadMarks({ map, on, osm, fit = 'survey', cityUrl, modelUrl = cityUrl && cityUrl.replace(/data\/taipei\/?$/, 'models/taipei/'), color, debug }) {
   const EMPTY = { type: 'FeatureCollection', features: [] };

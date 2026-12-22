@@ -109,8 +109,9 @@ def junctions():
       CW|lat,lng;lat,lng;lat,lng;lat,lng its replacement: corners in turn, the first two along the way people walk
       BL|code|lat,lng;lat,lng|width|lanes|from  a one-way carriageway the tiles have no lanes for, in its direction; it can be read
                                          like any other through a target in data/taipei-sv/補充區.json with that key.
-                                         from (optional): the tile's block it stands in for, which then starts at its end
-      BX|lat,lng;lat,lng|width           a 自行車穿越道 along its middle
+                                         from (optional): the tile's block it stands in for, which keeps the rest: the part
+                                         after it on the way out, before it on the way in
+      BX|lat,lng;lat,lng;...|width       a 自行車穿越道 along its middle, with a point at each bend
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
       ?|...                              what is uncertain (not published)"""
     src = os.path.join(TARGETS, 'junctions.txt')
