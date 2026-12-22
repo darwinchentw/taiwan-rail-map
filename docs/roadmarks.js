@@ -535,7 +535,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           const osmT = (d > 0 ? r.tp.tf : r.tp.tb), sp = S.M ? S.M.a.map(v => v === '-' ? null : new Set(v.split(''))) : osmT && osmT.split('|').length === S.n ? osmT.split('|').map(v => new Set(v.split(';').map(x => TURNK[x]).filter(Boolean))) : [];
           sp.forEach((K, j) => { if (!K || !K.size) return; const o = (edge(d, j) + edge(d, j + 1)) / 2, A = RULE.arrow, q = Math.min(1, wOf(S.k[j]) / 2.6);
             const tip0 = Math.max(A.tip, ...MB.filter(([, la, lb]) => j + 1 >= la && j + 1 <= lb).map(z => 1 - Math.min(z[3], z[4])));
-            for (const back of S.M ? S.M.p ? S.M.p.map(v => -v) : [tip0] : [tip0, tip0 + A.again]) { const tip = st.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
+            for (const back of S.M ? S.M.pl && S.M.pl[j + 1] ? S.M.pl[j + 1].map(v => -v) : S.M.p ? S.M.p.map(v => -v) : [tip0] : [tip0, tip0 + A.again]) { const tip = st.s - d * back, tail = tip - d * A.len; if (Math.min(tip, tail) < run.a || Math.max(tip, tail) > run.b) continue;
               if (cross.some(([x, y]) => Math.max(x, Math.min(tip, tail)) < Math.min(y, Math.max(tip, tail))) || inBay(o, tip, tail) || !keep((tip + tail) / 2, o)) continue;
               for (const Q of arrow(K)) poly(Q.map(([u, w]) => pos(tail + d * u, o + d * w * q))); nArrow++; } });
           // 槽化線 (outline and 45° stripes 2 m apart), 機車停等區 and 待轉區 (outlines)
@@ -628,8 +628,9 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   if (!snap) { const PO = [], put = Q => { const c = Q.map(T.back); let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) c.reverse(); c.push(c[0]); PO.push([c]); };
     const place = ([x, y], h) => { const r = h * Math.PI / 180, f = [Math.sin(r), Math.cos(r)]; return ([u, v]) => [x + f[0] * u - f[1] * v, y + f[1] * u + f[0] * v]; };
     for (const t of city) for (const [kind, ...a] of t.j || []) { if (kind === 'cw' || kind === 'cx' || kind === 'bl') continue;
-      const first = T.to(kind === 'gl' || kind === 'bx' || kind === 'wl' ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
+      const first = T.to('gl bx wl sl'.includes(kind) ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
       if (kind === 'lt') { const f = place(first, a[1]), w = a[2] / 2, d = a[3] / 2; for (const Q of strokes([[-d, -w], [d, -w], [d, w], [-d, w], [-d, -w]], .15)) put(Q.map(f)); }
+      else if (kind === 'sl') for (const q of strokes(a[0].map(T.to), RULE.stop)) put(q);
       else if (kind === 'gl') { const g = path(a[0].map(T.to)), [on, gap] = a[1] || [.5, .5]; if (g) for (let s = 0; s + on <= g.len; s += on + gap) { const P = at(g, s), Q = at(g, s + on); for (const q of strokes([[P.x, P.y], [Q.x, Q.y]], .1)) put(q); } }
       // 左彎待轉區: both sides dashed, a stop line across the far end
       else if (kind === 'wl') { const E = []; for (const l of a) { const g = path(l.map(T.to)); if (!g) continue; for (let s = 0; s + .5 <= g.len; s += 1) { const P = at(g, s), Q = at(g, s + .5); for (const q of strokes([[P.x, P.y], [Q.x, Q.y]], .1)) put(q); } const e = at(g, g.len); E.push([e.x, e.y]); }

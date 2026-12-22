@@ -25,6 +25,7 @@ lane next to the centre line or the left kerb):
                             snaps to the nearest pano, often metres away from the target's cam; optional
   P|-38,-53                 where the lanes' arrow tips are, metres from the stop line, one number per set along the road; without
                             it one set is drawn, just upstream of the 停等區 or 4 m before the stop line
+  P|1|-31                   the same for one lane, where it differs from the others
   I|MO|2|-5                 a symbol in the 停等區: MO motorcycle, BI bicycle, aS aL aR small arrow; its lane (2.5 = on the line
                             between lanes 2 and 3) and near end in metres from the stop line
   ?|...                     what could not be seen
@@ -62,6 +63,7 @@ def parse(text):
             elif k == 'Z':
                 a, b = (f[2].split('-') + [f[2]])[:2]
                 cur['z'].append([f[1], int(a), int(b), float(f[3]), float(f[4])])
+            elif k == 'P' and len(f) > 2: cur.setdefault('pl', {})[f[1]] = [float(x) for x in f[2].split(',')]
             elif k == 'P': cur['p'] = [float(x) for x in f[1].split(',')]
             elif k == 'I':
                 if f[1] not in SYMBOLS: errs.append(f'bad symbol: {line}')
@@ -102,6 +104,7 @@ def junctions():
       WL|lat,lng;...|lat,lng;...         a 左彎待轉區 (left-turn waiting lane): its lines from the right side to the left (three
                                          or more where two lanes wait side by side), each from
                                          the approach to the far end; dashed 0.5 m, with a stop line across the far end
+      SL|lat,lng;lat,lng                 a stop line on a street with no lane data
       CX|lat,lng                         the city's crosswalk over this point is gone or has moved: leave it out
       CW|lat,lng;lat,lng;lat,lng;lat,lng its replacement: corners in turn, the first two along the way people walk
       BL|code|lat,lng;lat,lng|width|lanes|from  a one-way carriageway the tiles have no lanes for, in its direction; it can be read
@@ -120,6 +123,7 @@ def junctions():
         elif f[0] == 'GL': it = ['gl', [ll(p) for p in f[1].split(';')], [float(x) for x in f[2].split(',')]]
         elif f[0] == 'WL': it = ['wl', *[[ll(p) for p in l.split(';')] for l in f[1:]]]
         elif f[0] == 'BL': it = ['bl', f[1], [ll(p) for p in f[2].split(';')], float(f[3]), int(f[4]), *f[5:6]]
+        elif f[0] == 'SL': it = ['sl', [ll(p) for p in f[1].split(';')]]
         elif f[0] == 'CX': it = ['cx', ll(f[1])]
         elif f[0] == 'CW':
             Q = [ll(p) for p in f[1].split(';')]; k = math.cos(math.radians(Q[0][1]))
