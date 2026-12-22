@@ -469,7 +469,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       const fits = (p, q) => p && q && p.known && q.known && !p.lb === !q.lb;
       // the layout across a join to another road, as an offset in this road's frame
       const across = (J, end) => { if (!J) return null; const q = J.q, l = end ? q.LY[0] : q.LY[q.LY.length - 1], k = J.rev ? -1 : 1;
-        if (!l) return null; const m = J.rev ? { known: l.known, lf: l.lb, lb: l.lf, lo: -l.hi, hi: -l.lo, L: l.L, yc: -l.yc } : l, sh = k * (q.c0 || 0) - c0r;
+        if (!l) return null; const m = J.rev ? { known: l.known, lf: l.lb, lb: l.lf, lo: -l.hi, hi: -l.lo, L: l.L, yc: -l.yc, fLo: -(l.bLo + l.lb * l.L), fHi: -l.bLo, bLo: -l.fHi } : l, sh = k * (q.c0 || 0) - c0r;
         return { l: m, sh }; };
       const moving = (ri, val) => { const run = RS[ri], cur = val(LY[ri]);
         let pv = ri > 0 && RS[ri - 1].b === run.a && fits(LY[ri - 1], LY[ri]) ? val(LY[ri - 1]) : null, nv = ri < RS.length - 1 && RS[ri + 1].a === run.b && fits(LY[ri], LY[ri + 1]) ? val(LY[ri + 1]) : null;
@@ -768,7 +768,7 @@ export function addBlocks(v, J) { for (const [k, code, co, w, lf, from] of J || 
     const o = from && v.l.find(b => b.code === from); if (o) {
       const D = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2, A = co[0], Z = co[co.length - 1], n = o.co.length;
       // on the way in it stands in for the end of the block, on the way out for its start
-      const inb = D(Z, o.co[n - 1]) < D(A, o.co[0]), E = inb ? A : Z;
+      const inb = D(Z, o.co[n - 1]) < D(A, o.co[0]), E = inb || D(A, o.co[0]) > D(Z, o.co[0]) ? A : Z;   // a way in may also run against its block
       let i = 1, a, b, t; for (; ; i++) { a = o.co[i - 1]; b = o.co[i]; t = ((E[0] - a[0]) * (b[0] - a[0]) + (E[1] - a[1]) * (b[1] - a[1])) / D(a, b); if (t <= 1 || i === n - 1) break; }
       t = Math.max(.05, Math.min(.95, t)); const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; o.co = inb ? [...o.co.slice(0, i), q] : [q, ...o.co.slice(i)]; }
     v.l.push({ cls: 2, one: true, bus: 0, lf, lb: 0, w, tf: null, tb: null, co, code }); } return v; }

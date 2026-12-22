@@ -126,7 +126,10 @@ def junctions():
     src = os.path.join(TARGETS, 'junctions.txt')
     if not os.path.exists(src): return
     T = json.load(open(os.path.join(HERE, '..', 'docs', 'data', 'taipei', 'index.json')))['tile']; by = {}
-    ll = lambda s: [round(float(x), 7) for x in reversed(s.split(','))]
+    ll = lambda s: [round(float(x), 7) for x in reversed(s.split(','))]; seen = {}
+    def blocks(k):
+        if k not in seen: q = os.path.join(HERE, '..', 'docs', 'data', 'taipei', k + '.json'); seen[k] = {l[8] for l in json.load(open(q)).get('l', []) if len(l) > 8} if os.path.exists(q) else set()
+        return seen[k]
     for raw in open(src, encoding='utf-8'):
         f = [x.strip() for x in raw.split(' # ')[0].strip().split('|')]
         if f[0] == 'LT': it = ['lt', ll(f[1]), *map(float, f[2:5])]
@@ -150,7 +153,10 @@ def junctions():
         elif not f[0] or f[0][0] in '#?': continue
         else: sys.exit(f'junctions.txt: {raw}')
         p = it[1] if f[0] in ('LT', 'AR', 'CX', 'SY', 'TX') else it[3][0] if f[0] == 'CW' else it[2][0] if f[0] == 'BL' else it[1][0]
-        by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
+        a, b = int(p[0] // T), int(p[1] // T); key = f'{a}_{b}'
+        if f[0] == 'BL' and len(it) > 5 and it[5]:              # a BL that stands in for a block goes with the tile that has it
+            near = [key] + [f'{a + i}_{b + j}' for i in (-1, 0, 1) for j in (-1, 0, 1)]; key = next((k for k in near if it[5] in blocks(k)), key)
+        by.setdefault(key, []).append(it)
     json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
     print(f'junctions.json: {sum(map(len, by.values()))} marks')
     import importlib.util                                   # the marks' numbers and sources, and the list of them
