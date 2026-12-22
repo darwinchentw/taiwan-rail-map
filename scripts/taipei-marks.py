@@ -23,6 +23,10 @@ lane next to the centre line or the left kerb):
                             are yellow (第178、179條), the rest white. Any number of T lines
   C|25.0114695,121.5360108  where the panorama actually is (lat,lng): street-level imagery
                             snaps to the nearest pano, often metres away from the target's cam; optional
+  P|-38,-53                 where the lanes' arrow tips are, metres from the stop line, one number per set along the road; without
+                            it one set is drawn, just upstream of the 停等區 or 4 m before the stop line
+  I|MO|2|-5                 a symbol in the 停等區: MO motorcycle, BI bicycle, aS aL aR small arrow; its lane (2.5 = on the line
+                            between lanes 2 and 3) and near end in metres from the stop line
   ?|...                     what could not be seen
 Readings are merged into the district's file under their block code (the key the map's lane tiles carry) and way (f along
 the block's centre line, b against it); a later reading of the same target replaces the earlier one.
@@ -38,7 +42,7 @@ import sys, os, json, re
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'docs', 'data', 'taipei-marks')
 TARGETS = os.path.join(HERE, '..', 'data', 'taipei-sv')
-KINDS, ARROWS, LINES, ZONES = set('GBMR'), {'S', 'L', 'R', 'SL', 'SR', 'U', 'LR', 'SLR', '-'}, {'D', 'W', 'WW', 'YY', 'Y', 'ISL', 'E'}, {'CH', 'MB', 'LT'}
+KINDS, ARROWS, LINES, ZONES, SYMBOLS = set('GBMR'), {'S', 'L', 'R', 'SL', 'SR', 'U', 'LR', 'SLR', '-'}, {'D', 'W', 'WW', 'YY', 'Y', 'ISL', 'E'}, {'CH', 'MB', 'LT'}, {'MO', 'BI', 'aS', 'aL', 'aR'}
 
 
 def parse(text):
@@ -58,6 +62,10 @@ def parse(text):
             elif k == 'Z':
                 a, b = (f[2].split('-') + [f[2]])[:2]
                 cur['z'].append([f[1], int(a), int(b), float(f[3]), float(f[4])])
+            elif k == 'P': cur['p'] = [float(x) for x in f[1].split(',')]
+            elif k == 'I':
+                if f[1] not in SYMBOLS: errs.append(f'bad symbol: {line}')
+                cur.setdefault('i', []).append([f[1], float(f[2]), float(f[3])])
             elif k == 'T':
                 a, b = (f[1].split('-') + [f[1]])[:2]
                 cur['t'].append([int(a), int(b), f[2], float(f[3]), float(f[4]) if len(f) > 4 and f[4] else None])
@@ -85,6 +93,31 @@ def parse(text):
         if not r['z']: del r['z']
         if not r['t']: del r['t']
     return out, errs
+
+
+def junctions():
+    """data/taipei-sv/junctions.txt -> docs/data/taipei-marks/junctions.json, by Taipei tile. One junction per # block:
+      LT|lat,lng|heading|width|depth     a 待轉區: its centre, the way its riders face on entering, metres across and along
+      GL|lat,lng;lat,lng;...|on,gap      a 導引線 through the junction and its dash pattern in metres
+      BX|lat,lng;lat,lng|width           a 自行車穿越道 along its middle
+      AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
+      ?|...                              what is uncertain (not published)"""
+    src = os.path.join(TARGETS, 'junctions.txt')
+    if not os.path.exists(src): return
+    T = json.load(open(os.path.join(HERE, '..', 'docs', 'data', 'taipei', 'index.json')))['tile']; by = {}
+    ll = lambda s: [round(float(x), 7) for x in reversed(s.split(','))]
+    for raw in open(src, encoding='utf-8'):
+        f = [x.strip() for x in raw.strip().split('|')]
+        if f[0] == 'LT': it = ['lt', ll(f[1]), *map(float, f[2:5])]
+        elif f[0] == 'GL': it = ['gl', [ll(p) for p in f[1].split(';')], [float(x) for x in f[2].split(',')]]
+        elif f[0] == 'BX': it = ['bx', [ll(p) for p in f[1].split(';')], float(f[2])]
+        elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]
+        elif not f[0] or f[0][0] in '#?': continue
+        else: sys.exit(f'junctions.txt: {raw}')
+        p = it[1] if f[0] in ('LT', 'AR') else it[1][0]
+        by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
+    json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
+    print(f'junctions.json: {sum(map(len, by.values()))} marks')
 
 
 def main():
@@ -131,7 +164,8 @@ def main():
             M = old
         json.dump(dict(sorted(M.items())), open(path, 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{os.path.relpath(path)}: {sum(len(v) for v in M.values())} ways on {len(M)} blocks')
-    names = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f not in ('index.json', 'glyphs.json'))
+    junctions()
+    names = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f not in ('index.json', 'glyphs.json', 'junctions.json'))
     json.dump({'files': names}, open(os.path.join(OUT, 'index.json'), 'w'), ensure_ascii=False)
 
 
