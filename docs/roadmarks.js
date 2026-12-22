@@ -629,7 +629,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
     if (PO.length) { fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); nCw++; } }
   // Junction marks read from street-level imagery (docs/data/taipei-marks/junctions.json), at their own coordinates:
   // lt 待轉區 [centre, heading, width across, depth along], gl 導引線 (dashed), wl 左彎待轉區 [lines from the right side to the left], bx 自行車穿越道 (two lines, a symbol at each
-  // end), ar 指向線 away from any stop line [tip, heading, kinds]
+  // end), sy a symbol [near end, heading, kind], ar 指向線 away from any stop line [tip, heading, kinds]
   if (!snap) { const PO = [], put = Q => { const c = Q.map(T.back); let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) c.reverse(); c.push(c[0]); PO.push([c]); };
     const place = ([x, y], h) => { const r = h * Math.PI / 180, f = [Math.sin(r), Math.cos(r)]; return ([u, v]) => [x + f[0] * u - f[1] * v, y + f[1] * u + f[0] * v]; };
     for (const t of city) for (const [kind, ...a] of t.j || []) { if (kind === 'cw' || kind === 'cx' || kind === 'bl') continue;
@@ -646,6 +646,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         for (const s of [1, -1]) { const E = C.map((p, i) => { const m = un[Math.max(0, i - 1)], n = un[Math.min(N - 1, i)], k = w * s / (1 + m[0] * n[0] + m[1] * n[1]); return [p[0] + (m[0] + n[0]) * k, p[1] + (m[1] + n[1]) * k]; }); for (const q of strokes(E, .1)) put(q); }
         const hd = (P, Q) => Math.atan2(Q[0] - P[0], Q[1] - P[1]) * 180 / Math.PI, k = Math.min(1, (a[1] - .3) / 2);
         for (const [c, hh] of [[C[0], hd(C[0], C[1])], [C[N], hd(C[N], C[N - 1])]]) { const f = place(c, hh); for (const q of symbol('BI')) put(q.map(([u, v]) => f([1 + u * k, v * k]))); } }
+      else if (kind === 'sy') { const f = place(first, a[1]); for (const Q of symbol(a[2])) put(Q.map(([u, v]) => f([u, v]))); }
       else if (kind === 'ar') { const f = place(first, a[1]); for (const Q of arrow(new Set(a[2].split('')))) put(Q.map(([u, v]) => f([u - RULE.arrow.len, v]))); } }
     if (PO.length) fills.push({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: PO } }); }
   if (!snap) for (const k of ['r', 'yl']) if (CL[k].length) lines.push({ type: 'Feature', properties: { k }, geometry: { type: 'MultiLineString', coordinates: CL[k] } });
@@ -709,6 +710,8 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
 const strokes = (P, w) => { const o = []; for (let i = 1; i < P.length; i++) { const [a, b] = P[i - 1], [c, d] = P[i], l = Math.hypot(c - a, d - b) || 1, x = -(d - b) / l * w / 2, y = (c - a) / l * w / 2; o.push([[a + x, b + y], [c + x, d + y], [c - x, d - y], [a - x, b - y]]); } return o; };
 const ring = (u, v, r, w) => strokes(Array.from({ length: 17 }, (_, i) => [u + r * Math.cos(i * Math.PI / 8), v + r * Math.sin(i * Math.PI / 8)]), w);
 export function symbol(kind) {
+  // 自行車 on a shared lane: the bicycle at three quarters, with two chevrons ahead of it
+  if (kind === 'SB') return [...symbol('BI').map(Q => Q.map(([u, v]) => [u * .75, v * .75])), ...[1.9, 2.3].flatMap(u => strokes([[u, .45], [u + .4, 0], [u, -.45]], .16))];
   if (kind === 'BI') { const A = [.45, .62], B = [.45, -.62], S = [1.0, .28], C = [.45, .05], H = [1.05, -.38];   // bicycle seen from the side, with a rider
     return [...ring(...A, .4, .13), ...ring(...B, .4, .13), ...strokes([A, S, C, A], .12), ...strokes([S, H, C], .12), ...strokes([B, H, [1.2, -.3]], .12), ...strokes([S, [1.62, .02], [1.2, -.3]], .16), ...ring(1.88, -.12, .1, .2)]; }
   // motorcycle and rider seen from above

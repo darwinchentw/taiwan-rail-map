@@ -43,7 +43,7 @@ import sys, os, json, re, math
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'docs', 'data', 'taipei-marks')
 TARGETS = os.path.join(HERE, '..', 'data', 'taipei-sv')
-KINDS, ARROWS, LINES, ZONES, SYMBOLS = set('GBMR'), {'S', 'L', 'R', 'SL', 'SR', 'U', 'LR', 'SLR', '-'}, {'D', 'W', 'WW', 'YY', 'Y', 'ISL', 'E'}, {'CH', 'MB', 'LT'}, {'MO', 'BI', 'aS', 'aL', 'aR'}
+KINDS, ARROWS, LINES, ZONES, SYMBOLS = set('GBMR'), {'S', 'L', 'R', 'SL', 'SR', 'U', 'LR', 'SLR', '-'}, {'D', 'W', 'WW', 'YY', 'Y', 'ISL', 'E'}, {'CH', 'MB', 'LT'}, {'MO', 'BI', 'SB', 'aS', 'aL', 'aR'}
 
 
 def parse(text):
@@ -113,6 +113,7 @@ def junctions():
                                          after it on the way out, before it on the way in
       BX|lat,lng;lat,lng;...|width       a 自行車穿越道 along its middle, with a point at each bend
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
+      SY|lat,lng|heading|SB              a symbol by its near end: SB 自行車 with chevrons (共用車道), MO, BI
       ?|...                              what is uncertain (not published)"""
     src = os.path.join(TARGETS, 'junctions.txt')
     if not os.path.exists(src): return
@@ -130,10 +131,13 @@ def junctions():
             Q = [ll(p) for p in f[1].split(';')]; k = math.cos(math.radians(Q[0][1]))
             it = ['cw', 0, round(math.degrees(math.atan2(Q[1][1] - Q[0][1], (Q[1][0] - Q[0][0]) * k)) * 10 + 900), Q]
         elif f[0] == 'BX': it = ['bx', [ll(p) for p in f[1].split(';')], float(f[2])]
+        elif f[0] == 'SY':
+            if f[3] not in SYMBOLS: sys.exit(f'junctions.txt: {raw}')
+            it = ['sy', ll(f[1]), float(f[2]), f[3]]
         elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]
         elif not f[0] or f[0][0] in '#?': continue
         else: sys.exit(f'junctions.txt: {raw}')
-        p = it[1] if f[0] in ('LT', 'AR', 'CX') else it[3][0] if f[0] == 'CW' else it[2][0] if f[0] == 'BL' else it[1][0]
+        p = it[1] if f[0] in ('LT', 'AR', 'CX', 'SY') else it[3][0] if f[0] == 'CW' else it[2][0] if f[0] == 'BL' else it[1][0]
         by.setdefault(f'{int(p[0] // T)}_{int(p[1] // T)}', []).append(it)
     json.dump(by, open(os.path.join(OUT, 'junctions.json'), 'w'), separators=(',', ':'))
     print(f'junctions.json: {sum(map(len, by.values()))} marks')
