@@ -5,7 +5,8 @@ A mark's line ends in " # number|when shot|by whom|how placed", e.g.  BX|25.03,1
   number      the mark's type and two digits, counted within its junction. In full: 公園凱達格蘭-BX02. A number is never
               used again: a mark taken out leaves "?刪除|BX02|why" behind. A BL goes by its own code (the block's key).
   when shot   YYYY-MM, YYYY-MM~MM, YYYY-MM~YYYY-MM, or YYYY; 未註明 where nobody wrote it down
-  by whom     使用者 (a user's panorama), 未註明
+  by whom     使用者 (a user's panorama), 航照 (the aerial photographs only), 未註明;
+              使用者+航照: what from the panorama, where from the photographs (scripts/taipei-ortho.py)
   how placed  實測 (laid flat and measured), 估計 (worked out from something else), 未註明
 
   python3 scripts/taipei-sv-marks.py number                    number the marks that have none (put does this by itself)
@@ -24,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); SV = os.path.join(HERE, '..',
 SRC, CSV = os.path.join(SV, 'junctions.txt'), os.path.join(SV, '路口標線清單.csv')
 TYPES = {'LT': '待轉格', 'GL': '引導虛線', 'WL': '左彎待轉區', 'SL': '停止線', 'CX': '移除市府行穿線', 'CW': '重畫行穿線', 'BL': '補車道路段', 'BX': '自行車穿越道',
          'AR': '箭頭', 'SY': '圖案', 'YB': '網狀線', 'CH': '槽化線', 'LN': '白實線', 'TX': '標字', 'WK': '重畫綠色鋪面'}
-WHO, HOW = ('使用者', '未註明'), ('實測', '估計', '未註明')
+WHO, HOW = ('使用者', '航照', '使用者+航照', '未註明'), ('實測', '估計', '未註明')
 WHEN = re.compile(r'^(未註明|\d{4}(-\d\d(~(\d{4}-)?\d\d)?)?)$')
 LL = re.compile(r'(\d\d\.\d{5,}),(\d{3}\.\d{5,})'); KY = 111132.95
 kx = lambda la: 111319.49 * math.cos(math.radians(la))
