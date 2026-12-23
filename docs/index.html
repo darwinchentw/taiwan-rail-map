@@ -1648,8 +1648,7 @@ function svView(lat,lng,hd,pitch=-15,hfov=90,eye=2.5){if(!isMB()||!isFinite(lat+
   try{map.transform.fov=SV0.fov}catch(e){}map.setMaxPitch(SV0.maxP);map.setMaxZoom(SV0.maxZ);SV0=null;
   const q=new URLSearchParams(location.hash.slice(1));q.delete("sv");history.replaceState(null,"","#"+q)})}
  const q=new URLSearchParams(location.hash.slice(1)),v=q.get('sv');if(!v||/^[\d.,-]+$/.test(v))q.set('sv',[lat,lng,hd,pitch,hfov].join(','));  // keep an id
- history.replaceState(null,'','#'+q);
- return `viewpoint=${lat},${lng}&heading=${hd}&pitch=${pitch}&fov=${hfov}`}
+ history.replaceState(null,'','#'+q)}
 // #sv=中正-158: the reading's pano (C| line, else the target's own camera) and heading, from docs/data/taipei-marks; falls back to nothing if unread.
 async function svTarget(id){try{const M=await(await fetch(`data/taipei-marks/${id.split('-')[0]}區.json`)).json();
  for(const v of Object.values(M))for(const r of Object.values(v))if(r.id===id&&(r.c||r.cam)&&r.h!=null){const c=r.c||r.cam;return svView(c[1],c[0],r.h)}}catch(e){}

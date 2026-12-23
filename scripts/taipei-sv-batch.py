@@ -11,6 +11,7 @@ import sys, os, json, glob, re, math
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SV = os.path.join(HERE, '..', 'data', 'taipei-sv')
+PANO = os.environ.get('PANO_URL', '')           # what goes before viewpoint=... in a panorama's address
 
 
 def nearer(t):
@@ -39,7 +40,7 @@ def main():
     for k, s in enumerate(b['shots'], 1):
         if all(i in read for i in s): continue
         t = T[s[0]]
-        far = t['url']; near = t.get('near') or nearer(t)
+        far = PANO + t['url']; near = PANO + (t.get('near') or nearer(t))
         print(f"{k:02d} {','.join(s)}{'  [方向存疑：先看車流方向]' if t.get('check') == 'dir' else ''}\n   35m {far}\n   17m {near}")
 
 

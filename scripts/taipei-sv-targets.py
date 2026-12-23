@@ -21,7 +21,7 @@ within 30 m) is a target:
   cam      where the camera stands: on the way's lanes (the middle of its share of the width), 35 m back from the stop
            line, facing the junction. The stop line is taken 2.5 m before the first surveyed crosswalk (part c) the way
            meets near the end of its block, else at the end of the block
-  url      street-level imagery there, pitch -15, field of view 90
+  url      the panorama's view there (viewpoint, heading, pitch -15, field of view 90)
 
 Readings go into docs/data/taipei-marks with scripts/taipei-marks.py.
 """

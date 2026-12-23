@@ -21,6 +21,7 @@ import sys, os, re, json, math, glob
 HERE = os.path.dirname(os.path.abspath(__file__))
 TILES = os.path.join(HERE, '..', 'docs', 'data', 'taipei')
 SV = os.path.join(HERE, '..', 'data', 'taipei-sv')
+PANO = os.environ.get('PANO_URL', '')          # what goes before viewpoint=... in a panorama's address
 R, PX = 34, 14                                   # half the plan's side in metres, pixels a metre
 KY = 111132.95
 kx = lambda lat: 111319.49 * math.cos(math.radians(lat))
@@ -33,7 +34,7 @@ def urls(ids):
         go = lambda d: (lat + math.cos(h) * d / KY, lng + math.sin(h) * d / kx(lat))
         P.append(go(52))
         for name, d, pitch in (('路口內', 30, -25), ('上游', -30, -15)):
-            a, b = go(d); print(f"{i} {name} viewpoint={a:.7f},{b:.7f}&heading={t['heading']}&pitch={pitch}&fov=90")
+            a, b = go(d); print(f"{i} {name} {PANO}viewpoint={a:.7f},{b:.7f}&heading={t['heading']}&pitch={pitch}&fov=90")
     print('center', json.dumps([round(sum(p[1] for p in P) / len(P), 7), round(sum(p[0] for p in P) / len(P), 7)]))
 
 
@@ -79,7 +80,7 @@ def shots(c):
     def go(name, h, along, right, look, pitch):
         r = math.radians(h); x = math.sin(r) * along + math.cos(r) * right; y = math.cos(r) * along - math.sin(r) * right
         print(f'{name} viewpoint={c[1] + y / KY:.7f},{c[0] + x / kx(c[1]):.7f}&heading={round(look) % 360}&pitch={pitch}')
-    print('<below>&fov=90')
+    print(f'{PANO}<below>&fov=90')
     for h in sorted(H): go(f'{h} in', h, -26, 6, h, -25); go(f'{h} upstream', h, -48, 6, h, -20); go(f'{h} back', h, -22, 6, h + 180, -20); go(f'{h} out', h, 26, 6, h, -20)
     for h in sorted(H)[:2]: go(f'{h + 60} middle', h, -6, 6, h + 60, -25)
 
