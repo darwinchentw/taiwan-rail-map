@@ -17,6 +17,7 @@ block in junctions.txt, or it is 漏:
   ?核|北|看不到|進入箭頭               could not be seen; also where some lanes were read and others not
   ?核|全|沒有|引導虛線,網狀線          things that belong to no side
   ?側|西巷|275                        one more side (an alley without lane data): its name and its bearing from the centre
+  ?側|北巷|335|25.07,121.57            an alley off to the side of the centre: the marks within 8 m of that point are its own
 進入 stands for all of an approach's own items, 駛離 for the exit's, 全部 for a side's every item. 沒有 where there is one is 矛盾.
 """
 import sys, os, re, json, math, glob, subprocess, shutil, importlib.util
@@ -96,7 +97,8 @@ def checklist(name, L, C, R):
     """-> (sides, {(side, item): answer}, problems)"""
     c = C[name]; M = [(k, b) for _, n, k, _, b, _ in mk.rows(L) if n == name]; gone = {b.split('|')[5] for k, b in M if k == 'BL' and b.count('|') > 4}
     A = [t for t in approaches(c) if t['id'] in R or t['key'] not in gone]; S = sides(name, L, c, A, M)
-    at = lambda h: min(S, key=lambda s: turn(S[s], h)); has, part, E = {}, {}, []
+    own = {f[1]: rel(c, *map(float, f[3].split(','))) for l, m in mk.walk(L) if m == name and l.startswith('?側|') and len(f := l.split('|')) > 3}
+    at = lambda h: min((s for s in S if s not in own), key=lambda s: turn(S[s], h)); has, part, E = {}, {}, []
     yes = lambda s, i, what='': has.setdefault((s, i), []).append(what)
     miss = lambda s, i, what: part.setdefault((s, i), []).append(what)
     for t in A:
@@ -113,8 +115,10 @@ def checklist(name, L, C, R):
         for i in r.get('i', []):
             if i[0] in ('MO', 'BI', 'SB'): yes(s, {'MO': '機車圖案', 'BI': '自行車圖案', 'SB': '路緣自行車'}[i[0]])
     for k, b in M:
-        f = b.split('|'); P = [rel(c, float(x), float(y)) for x, y in mk.LL.findall(b)]
-        if k == 'LT': yes(at((float(f[2]) + 180) % 360), '待轉格')
+        f = b.split('|'); P = [rel(c, float(x), float(y)) for x, y in mk.LL.findall(b)]; mid = [sum(p[i] for p in P) / len(P) for i in (0, 1)] if P else [0, 0]
+        a = next((s for s, p in own.items() if math.dist(mid, p) < 8), None); i = {'LT': '待轉格', 'SL': '停止線', 'BX': '自行車穿越道', 'CW': '行穿線', 'TX': '標字'}.get(k)
+        if a and i: yes(a, i)
+        elif k == 'LT': yes(at((float(f[2]) + 180) % 360), '待轉格')
         elif k == 'WL': q = [rel(c, float(x), float(y)) for x, y in mk.LL.findall(f[1])]; yes(at(bear(q[0][0] - q[-1][0], q[0][1] - q[-1][1])), '左彎待轉區')
         elif k == 'AR': out = leaving(c, b); yes(at(float(f[2]) if out else (float(f[2]) + 180) % 360), '駛離箭頭' if out else '進入箭頭')
         elif k == 'SL': yes(at(bear(*[sum(p[i] for p in P) / len(P) for i in (0, 1)])), '停止線')

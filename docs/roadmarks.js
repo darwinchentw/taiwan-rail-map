@@ -460,7 +460,8 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
           if (d > 0 ? s > 16 : s < r.len - 16) stops.push({ s, d, to: e }); } }
       for (const c of r.cw) if (c.sig && !r.zones.some(([a, b]) => c.s > a - 35 && c.s < b + 35)) for (const d of r.one ? [1] : [1, -1]) { const s = c.s - d * ((c.hb || hb) + RULE.stopGap); if (s > 4 && s < r.len - 4) stops.push({ s, d, to: c.s }); }
       // Traffic leaving a junction doesn't stop at the crosswalk right after it
-      for (let i = stops.length - 1; i >= 0; i--) { const t = stops[i]; if (r.zones.some(([a, b]) => { const q = t.d > 0 ? t.s - b : a - t.s; return q > -1 && q < 20; })) stops.splice(i, 1); }
+      for (let i = stops.length - 1; i >= 0; i--) { const t = stops[i]; if (r.tp && r.one && r.mk && r.mk.f && r.mk.f.s != null && (r.mk.f.z || []).some(z => z[0] === 'MB') && t.to >= r.len - .01) continue;   // a short block with its stop line read
+        if (r.zones.some(([a, b]) => { const q = t.d > 0 ? t.s - b : a - t.s; return q > -1 && q < 20; })) stops.splice(i, 1); }
       // A surveyed block's road draws its own stop lines; Mapbox's road doesn't add one at its mouth
       if (!r.tp && TL.length) for (let i = stops.length - 1; i >= 0; i--) { const c = at(r, stops[i].s); if (covered(c.x, c.y, c.dx, c.dy, 8)) stops.splice(i, 1); }
       const cross = [...r.zones.map(([a, b]) => [a, b]), ...r.cw.map(c => [c.s - (c.hb || hb) - .5, c.s + (c.hb || hb) + .5])];
