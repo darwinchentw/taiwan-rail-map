@@ -111,12 +111,15 @@ def junctions():
                                          like any other through a target in data/taipei-sv/補充區.json with that key.
                                          from (optional): the tile's block it stands in for, which keeps the rest: the part
                                          after it on the way out, before it on the way in; !block: it stands in for all of it
+      WK|lat,lng;...|lat,lng             綠色鋪面 (painted walkway) redrawn: its corners, and a point inside the city's one
+                                         it replaces
       BX|lat,lng;lat,lng;...|width       a 自行車穿越道 along its middle, with a point at each bend
       AR|lat,lng|heading|S               an arrow by its tip, e.g. on the way out of the junction
       SY|lat,lng|heading|SB              a symbol by its near end: SB 自行車 with chevrons (共用車道), MO, BI
       YB|lat,lng;lat,lng;...|spacing     a 網狀線 (yellow box): its corners in turn, the first two along its long side; the
                                          lines inside run at 45 degrees to that side, spacing metres apart
-      CH|lat,lng;...|heading|on,gap      a 槽化線 off the lanes: its outline, the way its bars point, their width and gap
+      CH|lat,lng;...|heading|on,gap      a 槽化線 off the lanes: its outline, the way its bars point, their width and gap;
+                                         a 4th field 無框 leaves the outline out (V bars are two halves, the outline then is LN)
       LN|lat,lng;lat,lng;...|width       a white solid line: 行人對角線's sides, 視障引導標線, a turn's edge line
       TX|lat,lng|heading|text|len|pitch  a 標字 off the lanes: the middle of its near end and the way its reader faces. Chinese
                                          runs along the way, each character len metres long, one every pitch metres; numerals
@@ -141,12 +144,13 @@ def junctions():
         elif f[0] == 'CW':
             Q = [ll(p) for p in f[1].split(';')]; k = math.cos(math.radians(Q[0][1]))
             it = ['cw', 0, round(math.degrees(math.atan2(Q[1][1] - Q[0][1], (Q[1][0] - Q[0][0]) * k)) * 10 + 900), Q]
+        elif f[0] == 'WK': it = ['wk', [ll(p) for p in f[1].split(';')], ll(f[2])]
         elif f[0] == 'BX': it = ['bx', [ll(p) for p in f[1].split(';')], float(f[2])]
         elif f[0] == 'SY':
             if f[3] not in SYMBOLS: sys.exit(f'junctions.txt: {raw}')
             it = ['sy', ll(f[1]), float(f[2]), f[3]]
         elif f[0] == 'YB': it = ['yb', [ll(p) for p in f[1].split(';')], float(f[2])]
-        elif f[0] == 'CH': it = ['ch', [ll(p) for p in f[1].split(';')], float(f[2]), [float(x) for x in f[3].split(',')]]
+        elif f[0] == 'CH': it = ['ch', [ll(p) for p in f[1].split(';')], float(f[2]), [float(x) for x in f[3].split(',')], *([1] if f[4:5] == ['無框'] else [])]
         elif f[0] == 'LN': it = ['ln', [ll(p) for p in f[1].split(';')], float(f[2])]
         elif f[0] == 'TX': it = ['tx', ll(f[1]), float(f[2]), f[3], float(f[4]), float(f[5])]
         elif f[0] == 'AR': it = ['ar', ll(f[1]), float(f[2]), f[3]]

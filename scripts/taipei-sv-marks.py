@@ -23,7 +23,7 @@ import sys, os, re, csv, math, json
 HERE = os.path.dirname(os.path.abspath(__file__)); SV = os.path.join(HERE, '..', 'data', 'taipei-sv')
 SRC, CSV = os.path.join(SV, 'junctions.txt'), os.path.join(SV, '路口標線清單.csv')
 TYPES = {'LT': '待轉格', 'GL': '引導虛線', 'WL': '左彎待轉區', 'SL': '停止線', 'CX': '移除市府行穿線', 'CW': '重畫行穿線', 'BL': '補車道路段', 'BX': '自行車穿越道',
-         'AR': '箭頭', 'SY': '圖案', 'YB': '網狀線', 'CH': '槽化線', 'LN': '白實線', 'TX': '標字'}
+         'AR': '箭頭', 'SY': '圖案', 'YB': '網狀線', 'CH': '槽化線', 'LN': '白實線', 'TX': '標字', 'WK': '重畫綠色鋪面'}
 WHO, HOW = ('使用者', '未註明'), ('實測', '估計', '未註明')
 WHEN = re.compile(r'^(未註明|\d{4}(-\d\d(~(\d{4}-)?\d\d)?)?)$')
 LL = re.compile(r'(\d\d\.\d{5,}),(\d{3}\.\d{5,})'); KY = 111132.95

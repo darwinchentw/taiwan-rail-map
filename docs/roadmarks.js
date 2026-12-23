@@ -129,6 +129,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   const WK = [], S0 = [], XW = [], CL = { r: [], yl: [] }, sGrid = new Grid(), xGrid = new Grid();
   const inRing0 = (Q, x, y) => { let c = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][1] > y) !== (Q[j][1] > y) && x < (Q[j][0] - Q[i][0]) * (y - Q[i][1]) / (Q[j][1] - Q[i][1]) + Q[i][0]) c = !c; return c; };
   const GONE = []; for (const t of city) for (const q of t.j || []) if (q[0] === 'cx') GONE.push(T.to(q[1]));
+  const MOVED = []; for (const t of city) for (const q of t.j || []) if (q[0] === 'wk') MOVED.push(T.to(q[2]));
   const close = (P, m) => P.some(([x, y]) => Math.hypot(x, y) < radius + m);
   for (const t of city) {
     for (const rings of t.s) { const L = rings.map(q => q.map(T.to)); if (!close(L[0], 60)) continue; const o = { ll: rings, L }; S0.push(o);
@@ -138,7 +139,8 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
       const th = ang / 10 * Math.PI / 180, u = [Math.cos(th), Math.sin(th)], n = [-u[1], u[0]], pu = L.map(q => q[0] * u[0] + q[1] * u[1]), pn = L.map(q => q[0] * n[0] + q[1] * n[1]);
       const o = { kind, L, u, n, u0: Math.min(...pu), u1: Math.max(...pu), n0: Math.min(...pn), n1: Math.max(...pn), sig: false }; o.cu = (o.u0 + o.u1) / 2; XW.push(o);
       const cx = L.reduce((q, v) => q + v[0], 0) / L.length, cy = L.reduce((q, v) => q + v[1], 0) / L.length; o.x = cx; o.y = cy; xGrid.add(cx, cy, cx, cy, o); }
-    for (const [w, ring] of t.w || []) { const L = ring.map(T.to); if (L.length > 2 && close(L, 0)) WK.push({ w, ring, L }); }
+    for (const [w, ring] of t.w || []) { const L = ring.map(T.to); if (L.length > 2 && close(L, 0) && !MOVED.some(([x, y]) => inRing0(L, x, y))) WK.push({ w, ring, L }); }
+    for (const [kind, ring] of t.j || []) if (kind === 'wk') { const L = ring.map(T.to); if (close(L, 0)) WK.push({ w: 300, ring, L }); }   // the city's painted walkway, where street-level imagery has it
     for (const [k, out] of [['r', 'r'], ['y', 'yl']]) for (const l of t[k]) if (Math.hypot(...T.to(l[0])) < radius || Math.hypot(...T.to(l[l.length - 1])) < radius) CL[out].push(l);
   }
   const inRing = (Q, x, y) => { let c = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) if ((Q[i][1] > y) !== (Q[j][1] > y) && x < (Q[j][0] - Q[i][0]) * (y - Q[i][1]) / (Q[j][1] - Q[i][1]) + Q[i][0]) c = !c; return c; };
@@ -630,10 +632,11 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
   // Junction marks read from street-level imagery (docs/data/taipei-marks/junctions.json), at their own coordinates:
   // lt 待轉區 [centre, heading, width across, depth along], gl 導引線 (dashed), wl 左彎待轉區 [lines from the right side to the left], bx 自行車穿越道 (two lines, a symbol at each
   // end), sy a symbol [near end, heading, kind], ar 指向線 away from any stop line [tip, heading, kinds], yb 網狀線 [corners, spacing],
-  // ch 槽化線 [outline, heading of the bars, [on, gap]], ln a white line [points, width], tx 標字 [near end, heading, text, length, pitch or width, glyphs]
+  // wk 綠色鋪面 [outline, a point of the city's one it stands in for],
+  // ch 槽化線 [outline, heading of the bars, [on, gap], 1 without its outline], ln a white line [points, width], tx 標字 [near end, heading, text, length, pitch or width, glyphs]
   if (!snap) { const PO = [], PY = [], put = (Q, out = PO) => { if (Q.length < 3) return; const c = Q.map(T.back); let A = 0; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) c.reverse(); c.push(c[0]); out.push([c]); };
     const place = ([x, y], h) => { const r = h * Math.PI / 180, f = [Math.sin(r), Math.cos(r)]; return ([u, v]) => [x + f[0] * u - f[1] * v, y + f[1] * u + f[0] * v]; };
-    for (const t of city) for (const [kind, ...a] of t.j || []) { if (kind === 'cw' || kind === 'cx' || kind === 'bl') continue;
+    for (const t of city) for (const [kind, ...a] of t.j || []) { if (kind === 'cw' || kind === 'cx' || kind === 'bl' || kind === 'wk') continue;
       const first = T.to('gl bx wl sl yb ch ln'.includes(kind) ? a[0][0] : a[0]); if (Math.hypot(...first) > radius) continue;
       if (kind === 'lt') { const f = place(first, a[1]), w = a[2] / 2, d = a[3] / 2; for (const Q of strokes([[-d, -w], [d, -w], [d, w], [-d, w], [-d, -w]], .15)) put(Q.map(f)); }
       else if (kind === 'sl') for (const q of strokes(a[0].map(T.to), RULE.stop)) put(q);
@@ -651,7 +654,7 @@ export function buildMarks({ roads, points, osm, city = [], fit = 'mapbox', cach
         const bars = (h, on, step) => { const n = [Math.cos(h), -Math.sin(h)], v = L.map(q => q[0] * n[0] + q[1] * n[1]), hi = Math.max(...v); for (let s = Math.min(...v) + step / 2; s < hi; s += step) put(band(L, n, s, s + on), out); };
         if (yb) { const h = Math.atan2(L[1][0] - L[0][0], L[1][1] - L[0][1]); for (const d of [1, -1]) bars(h + d * Math.PI / 4, .15, a[1]); }
         else bars(a[1] * Math.PI / 180, a[2][0], a[2][0] + a[2][1]);
-        for (const q of strokes([...L, L[0]], yb ? .2 : .15)) put(q, out); }
+        if (yb || !a[3]) for (const q of strokes([...L, L[0]], yb ? .2 : .15)) put(q, out); }
       else if (kind === 'ln') for (const q of strokes(a[0].map(T.to), a[1])) put(q);
       else if (kind === 'tx') { const f = place(first, a[1]), G = a[5] || {}, ch = [...a[2]], n = ch.length, num = /^[\d-]+$/.test(a[2]), out = a[2] === '禁行機車' || /^\d+$/.test(a[2]) ? PY : PO, len = a[3];
         const w = num ? a[4] / (n * 1.2 - .2) : Math.min(1, len / 1.4);
