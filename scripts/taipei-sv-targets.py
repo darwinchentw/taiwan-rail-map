@@ -17,11 +17,10 @@ within 30 m) is a target:
   sig      a signalled junction at that end
   check    'dir' where the block has no OpenStreetMap way of its own and its direction was inferred (flag 256): look at the
            traffic first, and don't read it if it runs the other way
-  near     a second camera 17 m from the stop line, where arrows, 機車停等區 and the stop line itself can be read
+  near     [lng, lat, heading]: a second camera 17 m from the stop line, where arrows, 機車停等區 and the stop line itself can be read
   cam      where the camera stands: on the way's lanes (the middle of its share of the width), 35 m back from the stop
            line, facing the junction. The stop line is taken 2.5 m before the first surveyed crosswalk (part c) the way
            meets near the end of its block, else at the end of the block
-  url      the panorama's view there (viewpoint, heading, pitch -15, field of view 90)
 
 Readings go into docs/data/taipei-marks with scripts/taipei-marks.py.
 """
@@ -40,10 +39,6 @@ AREAS = {'松山區': '63000010', '信義區': '63000020', '大安區': '6300003
          '萬華區': '63000070', '文山區': '63000080', '南港區': '63000090', '內湖區': '63000100', '士林區': '63000110', '北投區': '63000120'}
 BACK, NEAR, PITCH, FOV = 35.0, 17.0, -15, 90
 
-
-def url(lng, lat, heading):
-    return (f'viewpoint={lat:.7f},{lng:.7f}'
-            f'&heading={heading:.0f}&pitch={PITCH}&fov={FOV}')
 
 
 def bearing(dx, dy): return (math.degrees(math.atan2(dx, dy)) + 360) % 360
@@ -121,8 +116,8 @@ def main():
             lng, lat = LL(cx, cy)
             h = math.radians(heading); nlng, nlat = LL(cx + math.sin(h) * (BACK - NEAR), cy + math.cos(h) * (BACK - NEAR))
             out.append({'key': code, 'dir': d, 'heading': round(heading), 'width': round(w, 2), 'osm': n_me, 'sig': sig,
-                        'cam': [round(lng, 7), round(lat, 7)], 'url': url(lng, lat, heading),
-                        'near': url(nlng, nlat, heading), **({'check': 'dir'} if guess else {})})
+                        'cam': [round(lng, 7), round(lat, 7)],
+                        'near': [round(nlng, 7), round(nlat, 7), round(heading)], **({'check': 'dir'} if guess else {})})
     for i, t in enumerate(out): t['id'] = f'{name[:-1]}-{i + 1:03d}'
     out = [{'id': t.pop('id'), **t} for t in out]
     os.makedirs(OUT, exist_ok=True)
